@@ -130,7 +130,32 @@ jobs:
         run: |
           set -euo pipefail
           cd "$DSSH"
-          tooling/build-apk.sh --no-companion -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
+          tooling/build-apk.sh -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
+
+      - name: Re-sign APKs with the pinned Arabic key
+        run: |
+          set -euo pipefail
+          KSDIR="$GITHUB_WORKSPACE/dsh-apk/signing"
+          KS="$KSDIR/dsh-ar.keystore"
+          PASS=dsh-ar-sign-2026
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$KSDIR"
+            keytool -genkeypair -noprompt -keystore "$KS" -alias dsh-ar \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=DSH Go Arabic, O=DSH-Ar, C=QA"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f "$KS"
+            git commit -m "Signing keystore for stable Arabic-build upgrades"
+            git push || true
+          fi
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for apk in "$DSSH"/app/build/app/outputs/flutter-apk/app-*-release.apk; do
+            "$APKSIGNER" sign --ks "$KS" --ks-key-alias dsh-ar \
+              --ks-pass "pass:$PASS" --key-pass "pass:$PASS" "$apk"
+            "$APKSIGNER" verify --print-certs "$apk" | head -4
+          done
 
       - name: Collect and split outputs
         run: |
