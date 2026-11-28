@@ -1,0 +1,81 @@
+name: Inspect Official Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/363c92a1-repo]
+    paths:
+      - '.github/workflows/inspect-release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download official v1.4.1 assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p exam
+          gh release download v1.4.1 -R ccch1mneyyy/dsh-Go \
+            -p "SHA256SUMS" -p "update.json" -p "dsh-go-1.4.1-arm64.apk" \
+            --dir exam --clobber
+          cd exam
+          ls -la
+          sha256sum -c SHA256SUMS 2>&1 | tee sha-check.txt || true
+
+      - name: Extract companion pack and inspect APK
+        run: |
+          set -euo pipefail
+          cd exam
+          echo "== companion entries in official APK ==" | tee apk-companion.txt
+          unzip -l dsh-go-1.4.1-arm64.apk | grep -i -E "companion|whale" | tee -a apk-companion.txt
+          echo "== extract whale-girl.zip ==" | tee -a apk-companion.txt
+          if unzip -o -j dsh-go-1.4.1-arm64.apk "assets/companion/*" -d ../dsh-apk/companion/ 2>&1 | tee -a apk-companion.txt; then
+            echo "extracted ok" | tee -a apk-companion.txt
+          else
+            echo "NO COMPANION PACK FOUND IN APK" | tee -a apk-companion.txt
+          fi
+          ls -la ../dsh-apk/companion/ | tee -a apk-companion.txt
+          for z in ../dsh-apk/companion/*.zip; do
+            echo "== contents of $z ==" | tee -a apk-companion.txt
+            unzip -l "$z" | head -40 | tee -a apk-companion.txt
+            unzip -l "$z" | tail -3 | tee -a apk-companion.txt
+          done
+          echo "== official APK top-level ==" | tee apk-structure.txt
+          unzip -l dsh-go-1.4.1-arm64.apk | awk '{print $4}' | grep -v '^$' | awk -F/ '{print $1}' | sort | uniq -c | sort -rn | tee -a apk-structure.txt
+
+      - name: Compare signing certificates
+        run: |
+          set -euo pipefail
+          {
+            echo "===== OFFICIAL v1.4.1 APK certificate ====="
+            keytool -printcert -jarfile exam/dsh-go-1.4.1-arm64.apk 2>&1 || echo "(keytool failed)"
+            echo
+            echo "===== OUR Arabic build certificate ====="
+            cat build-output/app-arm64-release.apk.part00 \
+                build-output/app-arm64-release.apk.part01 \
+                build-output/app-arm64-release.apk.part02 > /tmp/ours.apk
+            keytool -printcert -jarfile /tmp/ours.apk 2>&1 || echo "(keytool failed)"
+          } | tee exam/certificates.txt
+          rm -f /tmp/ours.apk exam/dsh-go-1.4.1-arm64.apk
+          du -sh exam dsh-apk/companion 2>/dev/null || true
+
+      - name: Commit findings
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f exam/ dsh-apk/companion/
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Inspect official v1.4.1 release: companion pack + certificates"
+            git push || true
+          fi
