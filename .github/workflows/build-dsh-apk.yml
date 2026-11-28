@@ -1,8 +1,3 @@
-# Builds installable DSH Go Arabic APKs from the arabized source archive stored
-# on Google Drive (5 parts, link-shared). The runner downloads the parts, builds
-# the Android runtime bundles, then calls the project's own tooling/build-apk.sh
-# exactly as docs/release.md prescribes. Results are committed to
-# build-output/ on this branch so they can be fetched over plain git.
 name: Build DSH Go Arabic APK
 
 on:
@@ -22,8 +17,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # app/pubspec.lock was resolved against this registry; --enforce-lockfile needs it.
-  PUB_HOSTED_URL: https://pub.flutter-io.cn
+  # NOTE: lockfiles pin their own registries (dsh_client: pub.flutter-io.cn,
+  # app: pub.dev). Each resolve step sets PUB_HOSTED_URL accordingly.
   # Skip the Aliyun Maven mirrors (unreliable from a US runner, per upstream CI).
   DSH_MAVEN_MIRRORS: '0'
   FLUTTER_VERSION: 3.47.7
@@ -37,34 +32,45 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download source archive parts from Google Drive
+      - name: Download source archive parts (GitHub release, else Google Drive)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/dsh"
           mkdir -p "$work/parts"
           cd "$work/parts"
-          ids=(
-            1g6bo-LsJ8nufHvu4WClMkYR4vLjT3Tsl
-            1SNarn-feFyopXVwTZyZlcTtOlQ7FVWql
-            1M9fW30H4_PcqxwNBIzj3gmpXd2TBqt78
-            1dobRQGuDMs1hUPwRp0UQpf6nd_p7w-fu
-            1JAiGNNabszpN-XWsjVvVcubRyfcO_Zxk
-          )
-          i=0
-          for id in "${ids[@]}"; do
-            name=$(printf 'part%02d' "$i")
-            curl -fL --retry 3 --retry-delay 5 -o "$name" \
-              "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
-            echo "$name $(stat -c%s "$name") bytes"
-            i=$((i + 1))
-          done
-          cat part* > "$work/dsh-go-arabic.zip"
+          ok=0
+          if gh release download source-ar-v1 -R "$GITHUB_REPOSITORY" \
+               -p "dsh-go-arabic.zip.part*" --dir "$work/parts" --clobber >> "$work/gh-dl.log" 2>&1; then
+            ok=1
+            echo "downloaded from GitHub release source-ar-v1"
+          fi
+          if [ "$ok" != 1 ]; then
+            echo "GitHub release unavailable, falling back to Google Drive"
+            ids=(
+              1g6bo-LsJ8nufHvu4WClMkYR4vLjT3Tsl
+              1SNarn-feFyopXVwTZyZlcTtOlQ7FVWql
+              1M9fW30H4_PcqxwNBIzj3gmpXd2TBqt78
+              1dobRQGuDMs1hUPwRp0UQpf6nd_p7w-fu
+              1JAiGNNabszpN-XWsjVvVcubRyfcO_Zxk
+            )
+            i=0
+            for id in "${ids[@]}"; do
+              name=$(printf 'dsh-go-arabic.zip.part%02d' "$i")
+              curl -fL --retry 3 --retry-delay 5 -o "$name" \
+                "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+              echo "$name $(stat -c%s "$name") bytes"
+              i=$((i + 1))
+            done
+          fi
+          cat dsh-go-arabic.zip.part* > "$work/dsh-go-arabic.zip"
           echo "zip $(stat -c%s "$work/dsh-go-arabic.zip") bytes"
           unzip -q "$work/dsh-go-arabic.zip" -d "$work/src"
           ls "$work/src" | head
           echo "DSSH=$work/src/dsh-Go-main" >> "$GITHUB_ENV"
 
-      - name: Apply overlay patches (none by default)
+      - name: Apply overlay patches
         run: |
           if [ -d "$GITHUB_WORKSPACE/dsh-apk/overlay" ]; then
             cp -r "$GITHUB_WORKSPACE/dsh-apk/overlay/." "$DSSH/" && echo overlay applied
@@ -79,25 +85,26 @@ jobs:
       - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
 
       - name: Install the pinned NDK
         run: |
           set -euo pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
       - name: Build the Android runtime bundles
         run: |
           set -euo pipefail
           cd "$DSSH"
-          runtime/build-runtime.sh arm64-v8a
-          runtime/build-runtime.sh x86_64
+          runtime/build-runtime.sh arm64-v8a 2>&1 | tail -20
+          runtime/build-runtime.sh x86_64 2>&1 | tail -20
           python3 -I tooling/check_runtime_bundle.py arm64 x64
 
       - name: Resolve packages (dsh_client)
+        env:
+          PUB_HOSTED_URL: https://pub.flutter-io.cn  # registry its lockfile was resolved from
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
@@ -105,6 +112,8 @@ jobs:
           dart pub get --enforce-lockfile 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/pub-dsh-client.log"
 
       - name: Resolve packages (app)
+        env:
+          PUB_HOSTED_URL: https://pub.dev  # registry its lockfile was resolved from
         run: |
           set -euo pipefail
           cd "$DSSH/app"
@@ -123,11 +132,36 @@ jobs:
           flutter gen-l10n 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/gen-l10n.log"
           ls lib/l10n/gen/ | tee -a "$GITHUB_WORKSPACE/build-logs/gen-l10n.log"
 
-      - name: Build the APKs (release, arm64 + x64)
+      - name: Build the APKs (release, arm64 + x64, with companion pack)
         run: |
           set -euo pipefail
           cd "$DSSH"
-          tooling/build-apk.sh --no-companion -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
+          tooling/build-apk.sh -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
+
+      - name: Re-sign APKs with the pinned Arabic key
+        run: |
+          set -euo pipefail
+          KSDIR="$GITHUB_WORKSPACE/dsh-apk/signing"
+          KS="$KSDIR/dsh-ar.keystore"
+          PASS=dsh-ar-sign-2026
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$KSDIR"
+            keytool -genkeypair -noprompt -keystore "$KS" -alias dsh-ar \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=DSH Go Arabic, O=DSH-Ar, C=QA"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f "$KS"
+            git commit -m "Signing keystore for stable Arabic-build upgrades"
+            git push || true
+          fi
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for apk in "$DSSH"/app/build/app/outputs/flutter-apk/app-*-release.apk; do
+            "$APKSIGNER" sign --ks "$KS" --ks-key-alias dsh-ar \
+              --ks-pass "pass:$PASS" --key-pass "pass:$PASS" "$apk"
+            "$APKSIGNER" verify --print-certs "$apk" | head -4
+          done
 
       - name: Generate release assets and publish the versioned release
         env:
@@ -144,7 +178,7 @@ jobs:
             echo "- قناة تحديث عربية: التحديثات التالية تصل تلقائيًا داخل التطبيق."
             echo "- حزمة المرافقين مدمجة."
           } > notes.md
-          python3 tooling/release_assets.py --notes notes.md --delta-from 0
+          python3 tooling/release_assets.py --notes notes.md --delta-from 0 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/release-assets.log"
           ls -la dist/
           cp app/build/app/outputs/flutter-apk/app-x64-release.apk "dist/dsh-go-$VER-x64.apk"
           TAG="v$VER"
@@ -181,8 +215,8 @@ jobs:
         with:
           name: dsh-go-arabic-apks
           path: build-output/
-          retention-days: 7
           if-no-files-found: error
+          retention-days: 7
 
       - name: Commit outputs to the branch
         run: |
