@@ -36,32 +36,59 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download source archive parts from Google Drive
+      - name: Download source archive parts (GitHub release, else Google Drive)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/dsh"
           mkdir -p "$work/parts"
           cd "$work/parts"
-          ids=(
-            1g6bo-LsJ8nufHvu4WClMkYR4vLjT3Tsl
-            1SNarn-feFyopXVwTZyZlcTtOlQ7FVWql
-            1M9fW30H4_PcqxwNBIzj3gmpXd2TBqt78
-            1dobRQGuDMs1hUPwRp0UQpf6nd_p7w-fu
-            1JAiGNNabszpN-XWsjVvVcubRyfcO_Zxk
-          )
-          i=0
-          for id in "${ids[@]}"; do
-            name=$(printf 'part%02d' "$i")
-            curl -fL --retry 3 --retry-delay 5 -o "$name" \
-              "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
-            echo "$name $(stat -c%s "$name") bytes"
-            i=$((i + 1))
-          done
-          cat part* > "$work/dsh-go-arabic.zip"
+          ok=0
+          if gh release download source-ar-v1 -R "$GITHUB_REPOSITORY" \
+               -p "dsh-go-arabic.zip.part*" --dir "$work/parts" --clobber >> "$work/gh-dl.log" 2>&1; then
+            ok=1
+            echo "downloaded from GitHub release source-ar-v1"
+          fi
+          if [ "$ok" != 1 ]; then
+            echo "GitHub release unavailable, falling back to Google Drive"
+            ids=(
+              1g6bo-LsJ8nufHvu4WClMkYR4vLjT3Tsl
+              1SNarn-feFyopXVwTZyZlcTtOlQ7FVWql
+              1M9fW30H4_PcqxwNBIzj3gmpXd2TBqt78
+              1dobRQGuDMs1hUPwRp0UQpf6nd_p7w-fu
+              1JAiGNNabszpN-XWsjVvVcubRyfcO_Zxk
+            )
+            i=0
+            for id in "${ids[@]}"; do
+              name=$(printf 'dsh-go-arabic.zip.part%02d' "$i")
+              curl -fL --retry 3 --retry-delay 5 -o "$name" \
+                "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+              echo "$name $(stat -c%s "$name") bytes"
+              i=$((i + 1))
+            done
+          fi
+          cat dsh-go-arabic.zip.part* > "$work/dsh-go-arabic.zip"
           echo "zip $(stat -c%s "$work/dsh-go-arabic.zip") bytes"
           unzip -q "$work/dsh-go-arabic.zip" -d "$work/src"
           ls "$work/src" | head
           echo "DSSH=$work/src/dsh-Go-main" >> "$GITHUB_ENV"
+
+      - name: Mirror source parts to the GitHub release (once)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view source-ar-v1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "source-ar-v1 release already exists"
+          else
+            gh release create source-ar-v1 -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Arabic DSH Go source archive (split parts)" \
+              --notes "Source-only archive parts used by the build workflow. Reassemble: cat dsh-go-arabic.zip.part* > dsh-go-arabic.zip" \
+              "$RUNNER_TEMP/dsh/parts/dsh-go-arabic.zip.part"*
+            echo "mirrored source parts to GitHub"
+          fi
 
       - name: Apply overlay patches (none by default)
         run: |
