@@ -87,7 +87,7 @@ void main() {
     test('ours is down: GitHub\'s update.json, then the API, then accelerators', () async {
       var http = FakeHttp({_manifest: (_, _) => textResponse(fixture('update.json'))});
       var result = await UpdateChecker(http: http, sources: sources).check();
-      expect(http.urls, [_dlFeed]);
+      expect(http.urls, [_dlFeed, _dlFeed]);
       expect((result as CheckFound).endpoint.id, 'feed');
 
       // ghfast.top refusing a network (403) costs one request.

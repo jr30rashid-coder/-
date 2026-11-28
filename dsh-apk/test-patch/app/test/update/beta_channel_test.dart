@@ -160,7 +160,7 @@ void main() {
       for (final route in <Route?>[(_, _) => textResponse('Unauthorized', status: 401), null]) {
         var http = FakeHttp({_feed: ?route, _dlFeed: (_, _) => textResponse(fixture('update.json'))});
         var result = await UpdateChecker(http: http, sources: sources).check();
-        expect(http.urls, [_feed, _dlFeed]);
+        expect(http.urls, [_feed, _dlFeed, _dlFeed]);
         expect((result as CheckFound).endpoint.id, 'feed');
         _expectTokenOnlyOnChannel(http);
 
