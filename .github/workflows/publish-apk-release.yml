@@ -1,0 +1,50 @@
+name: Publish APK Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/363c92a1-repo]
+    paths:
+      - '.github/workflows/publish-apk-release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Reassemble the arm64 APK
+        run: |
+          set -euo pipefail
+          cat build-output/app-arm64-release.apk.part00 \
+              build-output/app-arm64-release.apk.part01 \
+              build-output/app-arm64-release.apk.part02 > app-arm64-release.apk
+          ls -la app-arm64-release.apk
+          python3 -c "import zipfile; z=zipfile.ZipFile('app-arm64-release.apk'); assert z.testzip() is None; print('zip OK,', len(z.namelist()), 'entries')"
+
+      - name: Create GitHub Release with the APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="apk-ar-v1.4.1"
+          NOTES="تطبيق DSH Go بالواجهة العربية الكاملة مع دعم RTL.
+          
+          - الملف: app-arm64-release.apk (229MB) — للهواتف (arm64).
+          - التثبيت: حمّل الملف واضغط عليه لتثبيته مباشرة.
+          
+          نسخة x64 (للمحاكيات) وملفات المصدر المعرّب في مجلد Google Drive."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" app-arm64-release.apk --clobber
+          else
+            gh release create "$TAG" app-arm64-release.apk \
+              --target "$GITHUB_SHA" \
+              --title "DSH Go v1.4.1 — النسخة العربية (APK)" \
+              --notes "$NOTES"
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url: .url, assets: [.assets[] | {name, size, url: .url}]}'
+          echo "## APK Release جاهز ✅" >> "$GITHUB_STEP_SUMMARY"
