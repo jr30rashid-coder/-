@@ -35,6 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           cp -r "$GITHUB_WORKSPACE/dsh-apk/overlay/." "$DSSH/"
+          if [ -d "$GITHUB_WORKSPACE/dsh-apk/test-patch" ]; then
+            cp -r "$GITHUB_WORKSPACE/dsh-apk/test-patch/." "$DSSH/"
+          fi
           if [ -d "$GITHUB_WORKSPACE/dsh-apk/goldens" ]; then
             cp -r "$GITHUB_WORKSPACE/dsh-apk/goldens/." "$DSSH/"
           fi
@@ -86,13 +89,14 @@ jobs:
             test/settings/settings_ia_golden_test.dart \
             test/settings/about_page_test.dart \
             test/chat/run_info_golden_test.dart \
-            test/chat/activity_strip_golden_test.dart 2>&1 | tail -15
+            test/chat/activity_strip_golden_test.dart \
+            test/share/share_card_golden_test.dart 2>&1 | tail -15
           exit 0
 
       - name: Collect goldens into dsh-apk/goldens
         run: |
           set -euo pipefail
-          for d in plugins shell settings chat; do
+          for d in plugins shell settings chat share; do
             src="$DSSH/app/test/$d/goldens"
             [ -d "$src" ] || continue
             dst="$GITHUB_WORKSPACE/dsh-apk/goldens/app/test/$d/goldens"
