@@ -56,5 +56,5 @@ Got dependencies!
 52 packages have newer versions incompatible with dependency constraints.
 Try `flutter pub outdated` for more information.
 Analyzing app...                                                
-No issues found! (ran in 51.2s)
+No issues found! (ran in 49.8s)
 analyze exit=0
