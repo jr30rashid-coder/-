@@ -1,0 +1,98 @@
+name: Review Arabic Source
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/363c92a1-repo]
+    paths:
+      - '.github/workflows/review-source.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get Arabic source (GitHub release mirror)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/dsh"
+          mkdir -p "$work/parts"
+          gh release download source-ar-v1 -R "$GITHUB_REPOSITORY" \
+            -p "dsh-go-arabic.zip.part*" --dir "$work/parts" --clobber
+          cat "$work/parts"/dsh-go-arabic.zip.part* > "$work/dsh-go-arabic.zip"
+          unzip -q "$work/dsh-go-arabic.zip" -d "$work/src"
+          echo "DSSH=$work/src/dsh-Go-main" >> "$GITHUB_ENV"
+
+      - name: Apply overlay
+        run: |
+          if [ -d "$GITHUB_WORKSPACE/dsh-apk/overlay" ]; then
+            cp -r "$GITHUB_WORKSPACE/dsh-apk/overlay/." "$DSSH/" && echo overlay applied
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+
+      - name: Resolve packages and generate localization
+        env:
+          PUB_HOSTED_URL: https://pub.dev
+        run: |
+          set -euo pipefail
+          (cd "$DSSH/packages/dsh_client" && PUB_HOSTED_URL=https://pub.flutter-io.cn dart pub get --enforce-lockfile)
+          cd "$DSSH/app"
+          flutter pub get --enforce-lockfile
+          python3 tool/l10n_merge.py --no-gen
+          flutter gen-l10n
+
+      - name: flutter analyze (app)
+        run: |
+          set +e
+          mkdir -p "$GITHUB_WORKSPACE/review-logs"
+          cd "$DSSH/app"
+          flutter analyze > "$GITHUB_WORKSPACE/review-logs/flutter-analyze.log" 2>&1
+          echo "analyze exit=$?" | tee -a "$GITHUB_WORKSPACE/review-logs/flutter-analyze.log"
+          tail -20 "$GITHUB_WORKSPACE/review-logs/flutter-analyze.log"
+          exit 0
+
+      - name: dart test (dsh_client)
+        run: |
+          set +e
+          cd "$DSSH/packages/dsh_client"
+          timeout 1500 dart test > "$GITHUB_WORKSPACE/review-logs/dsh-client-test.log" 2>&1
+          echo "dsh_client test exit=$?" | tee -a "$GITHUB_WORKSPACE/review-logs/dsh-client-test.log"
+          tail -15 "$GITHUB_WORKSPACE/review-logs/dsh-client-test.log"
+          exit 0
+
+      - name: flutter test (app)
+        run: |
+          set +e
+          cd "$DSSH/app"
+          timeout 3000 flutter test > "$GITHUB_WORKSPACE/review-logs/flutter-test.log" 2>&1
+          echo "flutter test exit=$?" | tee -a "$GITHUB_WORKSPACE/review-logs/flutter-test.log"
+          tail -25 "$GITHUB_WORKSPACE/review-logs/flutter-test.log"
+          exit 0
+
+      - name: Commit review logs
+        if: always()
+        run: |
+          set +e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f review-logs 2>/dev/null
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Review: analyze + tests on the Arabic source"
+            git push
+          fi
+          exit 0
