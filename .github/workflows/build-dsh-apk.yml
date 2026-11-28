@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # app/pubspec.lock was resolved against this registry; --enforce-lockfile needs it.
-  PUB_HOSTED_URL: https://pub.flutter-io.cn
+  # NOTE: lockfiles pin their own registries (dsh_client: pub.flutter-io.cn,
+  # app: pub.dev). Each resolve step sets PUB_HOSTED_URL accordingly.
   # Skip the Aliyun Maven mirrors (unreliable from a US runner, per upstream CI).
   DSH_MAVEN_MIRRORS: '0'
   FLUTTER_VERSION: 3.47.7
@@ -97,6 +97,8 @@ jobs:
           python3 -I tooling/check_runtime_bundle.py arm64 x64
 
       - name: Resolve packages (dsh_client)
+        env:
+          PUB_HOSTED_URL: https://pub.flutter-io.cn  # registry its lockfile was resolved from
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
@@ -104,6 +106,8 @@ jobs:
           dart pub get --enforce-lockfile 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/pub-dsh-client.log"
 
       - name: Resolve packages (app)
+        env:
+          PUB_HOSTED_URL: https://pub.dev  # registry its lockfile was resolved from
         run: |
           set -euo pipefail
           cd "$DSSH/app"
