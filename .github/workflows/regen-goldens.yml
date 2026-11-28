@@ -7,6 +7,11 @@ on:
     branches: [arena/363c92a1-repo]
     paths:
       - '.github/workflows/regen-goldens.yml'
+      - 'dsh-apk/overlay/**'
+      - 'dsh-apk/goldens/**'
+      - 'dsh-apk/test-patch/**'
+      - 'tooling/l10n/**'
+      - 'tooling/release_assets.py'
 
 permissions:
   contents: write

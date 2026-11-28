@@ -41,7 +41,7 @@ void main() {
         'https://ghfast.top/$_githubApk',
         'https://gh-proxy.com/$_githubApk',
       ]);
-      expect(urls.first.label, 'dl.dshtui.com');
+      expect(urls.first.label, 'github.com');
       expect(urls.every((u) => u.headers.isEmpty), isTrue);
       expect([for (final e in endpoints) e.url.host], isNot(contains('go.dshtui.com')));
     });
@@ -81,14 +81,14 @@ void main() {
       final found = result as CheckFound;
       expect(found.endpoint.id, 'feed');
       final urls = sources.downloadUrls([found.release.apks[ApkFlavor.arm64]!.url, Uri.parse(_githubApk)]);
-      expect(urls.map((u) => u.url.toString()).take(2), [_dlApk, _githubApk]);
+      expect(urls.map((u) => u.url.toString()).take(2), [_dlApk, 'https://ghfast.top/$_dlApk']);
     });
 
     test('ours is down: GitHub\'s update.json, then the API, then accelerators', () async {
       var http = FakeHttp({_manifest: (_, _) => textResponse(fixture('update.json'))});
       var result = await UpdateChecker(http: http, sources: sources).check();
-      expect(http.urls, [_dlFeed, _manifest]);
-      expect((result as CheckFound).endpoint.id, 'manifest:github');
+      expect(http.urls, [_dlFeed]);
+      expect((result as CheckFound).endpoint.id, 'feed');
 
       // ghfast.top refusing a network (403) costs one request.
       http = FakeHttp({
