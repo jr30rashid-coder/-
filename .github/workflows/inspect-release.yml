@@ -21,25 +21,39 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set +e
           set -uo pipefail
           mkdir -p exam
-          gh release download v1.4.1 -R ccch1mneyyy/dsh-Go \
-            -p "SHA256SUMS" -p "update.json" -p "dsh-go-1.4.1-arm64.apk" \
-            --dir exam --clobber 2>&1 | tee exam/download.log
-          (cd exam && ls -la && sha256sum -c SHA256SUMS) 2>&1 | tee exam/sha-check.txt
+          : > exam/download.log
+          for f in SHA256SUMS update.json dsh-go-1.4.1-arm64.apk; do
+            echo "== $f ==" >> exam/download.log
+            gh release download v1.4.1 -R ccch1mneyyy/dsh-Go -p "$f" --dir exam --clobber >> exam/download.log 2>&1
+            rc=$?
+            if [ $rc -ne 0 ] || [ ! -s "exam/$f" ]; then
+              echo "gh failed rc=$rc, trying curl" >> exam/download.log
+              curl -fsSL --retry 2 -o "exam/$f" "https://github.com/ccch1mneyyy/dsh-Go/releases/download/v1.4.1/$f" >> exam/download.log 2>&1
+              echo "curl rc=$?" >> exam/download.log
+            fi
+          done
+          ls -la exam >> exam/download.log 2>&1
+          (cd exam && sha256sum -c SHA256SUMS) > exam/sha-check.txt 2>&1
+          echo done
           exit 0
 
       - name: Extract companion pack and inspect APK
         run: |
+          set +e
           set -uo pipefail
           cd exam
-          unzip -l dsh-go-1.4.1-arm64.apk > apk-listing.txt 2>&1 || true
+          unzip -l dsh-go-1.4.1-arm64.apk > apk-listing.txt 2>&1
           {
             echo "== entries matching companion/whale =="
-            grep -i -E "companion|whale" apk-listing.txt || echo "(none)"
+            grep -i -E "companion|whale" apk-listing.txt
+            echo "(exit $?)"
             echo
             echo "== all .zip entries inside the APK =="
-            grep -E "\.zip" apk-listing.txt || echo "(none)"
+            grep -E "\.zip" apk-listing.txt
+            echo "(exit $?)"
             echo
             echo "== top-level dirs =="
             awk '{print $4}' apk-listing.txt | grep -v '^$' | awk -F/ '{print $1}' | sort | uniq -c | sort -rn
@@ -50,7 +64,7 @@ jobs:
             if unzip -o -j dsh-go-1.4.1-arm64.apk "assets/companion/*" -d ../dsh-apk/companion/; then
               echo "PATH1 assets/companion ok"
             elif unzip -o -j dsh-go-1.4.1-arm64.apk "assets/packages/*/companion/*" -d ../dsh-apk/companion/; then
-              echo "PATH2 assets/packages/*/companion ok"
+              echo "PATH2 ok"
             else
               echo "NO COMPANION PACK FOUND"
             fi
@@ -59,7 +73,7 @@ jobs:
             for z in ../dsh-apk/companion/*.zip; do
               [ -e "$z" ] || continue
               echo "== contents of $z =="
-              unzip -l "$z" | head -50
+              unzip -l "$z" | head -60
               unzip -l "$z" | tail -3
             done
           } > apk-companion.txt 2>&1
@@ -68,16 +82,19 @@ jobs:
 
       - name: Compare signing certificates
         run: |
+          set +e
           set -uo pipefail
           {
             echo "===== OFFICIAL v1.4.1 APK certificate ====="
-            keytool -printcert -jarfile exam/dsh-go-1.4.1-arm64.apk 2>&1 || echo "(keytool failed)"
+            keytool -printcert -jarfile exam/dsh-go-1.4.1-arm64.apk
+            echo "(exit $?)"
             echo
             echo "===== OUR Arabic build certificate ====="
             cat build-output/app-arm64-release.apk.part00 \
                 build-output/app-arm64-release.apk.part01 \
                 build-output/app-arm64-release.apk.part02 > "$RUNNER_TEMP/ours.apk"
-            keytool -printcert -jarfile "$RUNNER_TEMP/ours.apk" 2>&1 || echo "(keytool failed)"
+            keytool -printcert -jarfile "$RUNNER_TEMP/ours.apk"
+            echo "(exit $?)"
           } > exam/certificates.txt 2>&1
           cat exam/certificates.txt
           rm -f "$RUNNER_TEMP/ours.apk" exam/dsh-go-1.4.1-arm64.apk
@@ -86,14 +103,16 @@ jobs:
       - name: Commit findings
         if: always()
         run: |
+          set +e
           set -uo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f exam/ dsh-apk/companion/ 2>/dev/null || true
+          git add -f exam dsh-apk/companion 2>/dev/null
+          git status --short
           if git diff --cached --quiet; then
             echo "nothing to commit"
           else
-            git commit -m "Inspect official v1.4.1 release: companion pack + certificates" || true
-            git push || true
+            git commit -m "Inspect official v1.4.1 release: companion pack + certificates"
+            git push
           fi
           exit 0
