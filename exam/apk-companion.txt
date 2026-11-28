@@ -4,8 +4,8 @@ Archive:  dsh-go-1.4.1-arm64.apk
 PATH flutter_assets/assets/companion/whale-girl.zip ok
 
 total 4548
-drwxr-xr-x 2 runner runner    4096 Nov 28 15:25 .
-drwxr-xr-x 4 runner runner    4096 Nov 28 15:25 ..
+drwxr-xr-x 2 runner runner    4096 Nov 28 15:56 .
+drwxr-xr-x 5 runner runner    4096 Nov 28 15:56 ..
 -rw-r--r-- 1 runner runner 4647260 Jan  1  1981 whale-girl.zip
 == contents of ../dsh-apk/companion/whale-girl.zip ==
 Archive:  ../dsh-apk/companion/whale-girl.zip

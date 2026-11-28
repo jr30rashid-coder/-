@@ -28,10 +28,10 @@ KeyIdentifier [
 
 ===== OUR Arabic build certificate (apksigner) =====
 apksigner: /usr/local/lib/android/sdk/build-tools/37.0.0/apksigner
-V2 Signer: certificate DN: C=US, O=Android, CN=Android Debug
-V2 Signer: certificate SHA-256 digest: 2c253d42c5b726cee84b5bd7d257b43cb4a50372aeeeddba6c29a34f6f6db68a
-V2 Signer: certificate SHA-1 digest: 37c19a831279caf304729fc343687d9c70294c38
-V2 Signer: certificate MD5 digest: 8e4b481d07a6e200fb064aec2f8d27f6
+V3.0 Signer: certificate DN: CN=DSH Go Arabic, O=DSH-Ar, C=QA
+V3.0 Signer: certificate SHA-256 digest: 192053a941890e1ce13060253b836727386394a98af3a99b998a939ba7a31887
+V3.0 Signer: certificate SHA-1 digest: 8a348ec014cdc6eeb568717e365d9f7c8b021d44
+V3.0 Signer: certificate MD5 digest: 7e27c41871b392163817dccae639b45f
 (exit 0)
 
 ===== OFFICIAL v1.4.1 (apksigner) =====
