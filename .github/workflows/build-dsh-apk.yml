@@ -7,6 +7,11 @@ name: Build DSH Go Arabic APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/363c92a1-repo]
+    paths:
+      - '.github/workflows/build-dsh-apk.yml'
+      - 'dsh-apk/**'
 
 permissions:
   contents: write
