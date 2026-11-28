@@ -1,3 +1,4 @@
+# verification + golden regeneration for the Arabic build
 name: Regen Arabic Goldens
 
 on:
