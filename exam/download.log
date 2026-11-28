@@ -1,0 +1,10 @@
+== SHA256SUMS ==
+== update.json ==
+== dsh-go-1.4.1-arm64.apk ==
+total 228000
+drwxr-xr-x  2 runner runner      4096 Nov 28 15:22 .
+drwxr-xr-x 10 runner runner      4096 Nov 28 15:22 ..
+-rw-r--r--  1 runner runner       194 Nov 28 15:22 SHA256SUMS
+-rw-r--r--  1 runner runner        64 Nov 28 15:22 download.log
+-rw-r--r--  1 runner runner 233442996 Nov 28 15:22 dsh-go-1.4.1-arm64.apk
+-rw-r--r--  1 runner runner      9547 Nov 28 15:22 update.json

@@ -1,0 +1,103 @@
+== entries matching companion/whale ==
+      316  1981-01-01 01:01   assets/flutter_assets/assets/companion/bare.js
+     5660  1981-01-01 01:01   assets/flutter_assets/assets/companion/float.js
+     4929  1981-01-01 01:01   assets/flutter_assets/assets/companion/index.html
+     1975  1981-01-01 01:01   assets/flutter_assets/assets/companion/notice_triage.md
+    11414  1981-01-01 01:01   assets/flutter_assets/assets/companion/scene.js
+     7925  1981-01-01 01:01   assets/flutter_assets/assets/companion/stage.css
+    99554  1981-01-01 01:01   assets/flutter_assets/assets/companion/stage.js
+  4647260  1981-01-01 01:01   assets/flutter_assets/assets/companion/whale-girl.zip
+    16579  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/building.png
+     6501  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/carrying.png
+    22586  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/compacting.png
+    33816  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/conducting.png
+    32137  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/error.png
+    40936  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/happy.png
+    25431  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/idle-look.png
+    18173  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/idle-spout.png
+     4210  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/idle.png
+    26221  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/music.png
+     8724  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/notification.png
+    25505  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/pack.json
+    31691  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/react-double.png
+    14739  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/react-drag.png
+    14695  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/react-left.png
+    14163  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/react-right.png
+     5486  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/roam-hop.png
+    23066  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/sleeping.png
+    21795  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/thinking.png
+    28159  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/typing.png
+    17534  1981-01-01 01:01   assets/flutter_assets/assets/pets/deepy-whale/waking.png
+     3089  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/building.png
+     1686  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/carrying.png
+     2614  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/compacting.png
+     2567  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/conducting.png
+     1907  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/drag.png
+     1913  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/error.png
+     2225  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/happy.png
+     1776  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/idle-look.png
+     2177  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/idle-spout.png
+     2001  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/idle.png
+     1979  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/music.png
+     1466  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/notification.png
+    12738  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/pack.json
+     1707  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/poke-left.png
+     1745  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/poke-right.png
+     1570  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/sleeping.png
+     2550  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/smile-hearts.png
+     2360  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/swim.png
+     2326  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/thinking.png
+     2229  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/thumbs-up.png
+     2522  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/tickle.png
+     1835  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/typing.png
+     1989  1981-01-01 01:01   assets/flutter_assets/assets/pets/whale-girl/waking.png
+     2848  1981-01-01 01:01   assets/flutter_assets/assets/skills/companion-adapt/SKILL.md
+     4865  1981-01-01 01:01   assets/flutter_assets/assets/skills/companion-adapt/contract.txt
+      124  1981-01-01 01:01   assets/flutter_assets/assets/skills/companion-adapt/manifest.json
+   131192  1981-01-01 01:01   assets/flutter_assets/assets/star/star_whale.webp
+      617  1981-01-01 01:01   assets/flutter_assets/assets/whale/whale.json
+     4109  1981-01-01 01:01   assets/flutter_assets/assets/whale/whale_1.png
+    36844  1981-01-01 01:01   assets/flutter_assets/assets/whale/whale_2.png
+    41215  1981-01-01 01:01   assets/flutter_assets/assets/whale/whale_3.png
+    87934  1981-01-01 01:01   assets/flutter_assets/assets/whale/whale_4.png
+(exit 0)
+
+== all .zip entries inside the APK ==
+  4647260  1981-01-01 01:01   assets/flutter_assets/assets/companion/whale-girl.zip
+(exit 0)
+
+== top-level dirs ==
+    300 assets
+    299 res
+     84 META-INF
+     20 lib
+      8 kotlin
+      5 org
+      1 vision-interfaces.properties
+      1 vision-common.properties
+      1 transport-runtime.properties
+      1 transport-backend-cct.properties
+      1 transport-api.properties
+      1 text-recognition-chinese.properties
+      1 text-recognition-bundled-common.properties
+      1 resources.arsc
+      1 play-services-tasks.properties
+      1 play-services-mlkit-text-recognition-common.properties
+      1 play-services-mlkit-text-recognition-chinese.properties
+      1 play-services-mlkit-barcode-scanning.properties
+      1 play-services-basement.properties
+      1 play-services-base.properties
+      1 kotlin-tooling-metadata.json
+      1 image.properties
+      1 firebase-encoders.properties
+      1 firebase-encoders-json.properties
+      1 firebase-components.properties
+      1 firebase-annotations.properties
+      1 common.properties
+      1 classes.dex
+      1 barcode-scanning.properties
+      1 barcode-scanning-common.properties
+      1 Name
+      1 DebugProbesKt.bin
+      1 AndroidManifest.xml
+      1 ----

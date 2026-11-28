@@ -1,0 +1,4 @@
+dsh-go-1.4.1-arm64.apk: OK
+sha256sum: dsh-go-1.4.1-from-1.4.0-arm64.dshdelta: No such file or directory
+dsh-go-1.4.1-from-1.4.0-arm64.dshdelta: FAILED open or read
+sha256sum: WARNING: 1 listed file could not be read

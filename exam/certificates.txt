@@ -1,0 +1,31 @@
+===== OFFICIAL v1.4.1 APK certificate =====
+Signer #1:
+
+Certificate #1:
+Owner: CN=dsh-go, O=DSH-TUI, C=CN
+Issuer: CN=dsh-go, O=DSH-TUI, C=CN
+Serial number: 2484ba0912612909
+Valid from: Sun Oct 25 05:59:44 UTC 2026 until: Tue Oct 01 05:59:44 UTC 2126
+Certificate fingerprints:
+	 SHA1: 8A:BE:B3:35:18:83:FC:CF:90:BB:68:B2:CD:EB:3B:D8:B2:A6:EB:9B
+	 SHA256: 14:37:14:92:13:CD:81:14:B3:F8:48:DD:2A:0E:66:A8:68:58:77:64:1E:C3:27:D7:DD:6C:B7:00:24:34:52:B3
+Signature algorithm name: SHA384withRSA
+Subject Public Key Algorithm: 4096-bit RSA key
+Version: 3
+
+Extensions: 
+
+#1: ObjectId: 2.5.29.14 Criticality=false
+SubjectKeyIdentifier [
+KeyIdentifier [
+0000: 93 B4 4A 69 81 AC 2B 18   BA C5 8C 6E B9 76 F5 33  ..Ji..+....n.v.3
+0010: D2 BC 26 C8                                        ..&.
+]
+]
+
+
+(exit 0)
+
+===== OUR Arabic build certificate =====
+Not a signed jar file
+(exit 0)
