@@ -36,6 +36,9 @@ jobs:
           if [ -d "$GITHUB_WORKSPACE/dsh-apk/overlay" ]; then
             cp -r "$GITHUB_WORKSPACE/dsh-apk/overlay/." "$DSSH/" && echo overlay applied
           fi
+          if [ -d "$GITHUB_WORKSPACE/dsh-apk/goldens" ]; then
+            cp -r "$GITHUB_WORKSPACE/dsh-apk/goldens/." "$DSSH/" && echo goldens applied
+          fi
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2

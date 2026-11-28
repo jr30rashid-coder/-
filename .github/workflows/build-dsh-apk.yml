@@ -11,7 +11,8 @@ on:
     branches: [arena/363c92a1-repo]
     paths:
       - '.github/workflows/build-dsh-apk.yml'
-      - 'dsh-apk/**'
+      - 'dsh-apk/overlay/**'
+      - 'dsh-apk/README-APK-ar.txt'
 
 permissions:
   contents: write
@@ -21,8 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # NOTE: lockfiles pin their own registries (dsh_client: pub.flutter-io.cn,
-  # app: pub.dev). Each resolve step sets PUB_HOSTED_URL accordingly.
+  # app/pubspec.lock was resolved against this registry; --enforce-lockfile needs it.
+  PUB_HOSTED_URL: https://pub.flutter-io.cn
   # Skip the Aliyun Maven mirrors (unreliable from a US runner, per upstream CI).
   DSH_MAVEN_MIRRORS: '0'
   FLUTTER_VERSION: 3.47.7
@@ -36,59 +37,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download source archive parts (GitHub release, else Google Drive)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download source archive parts from Google Drive
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/dsh"
           mkdir -p "$work/parts"
           cd "$work/parts"
-          ok=0
-          if gh release download source-ar-v1 -R "$GITHUB_REPOSITORY" \
-               -p "dsh-go-arabic.zip.part*" --dir "$work/parts" --clobber >> "$work/gh-dl.log" 2>&1; then
-            ok=1
-            echo "downloaded from GitHub release source-ar-v1"
-          fi
-          if [ "$ok" != 1 ]; then
-            echo "GitHub release unavailable, falling back to Google Drive"
-            ids=(
-              1g6bo-LsJ8nufHvu4WClMkYR4vLjT3Tsl
-              1SNarn-feFyopXVwTZyZlcTtOlQ7FVWql
-              1M9fW30H4_PcqxwNBIzj3gmpXd2TBqt78
-              1dobRQGuDMs1hUPwRp0UQpf6nd_p7w-fu
-              1JAiGNNabszpN-XWsjVvVcubRyfcO_Zxk
-            )
-            i=0
-            for id in "${ids[@]}"; do
-              name=$(printf 'dsh-go-arabic.zip.part%02d' "$i")
-              curl -fL --retry 3 --retry-delay 5 -o "$name" \
-                "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
-              echo "$name $(stat -c%s "$name") bytes"
-              i=$((i + 1))
-            done
-          fi
-          cat dsh-go-arabic.zip.part* > "$work/dsh-go-arabic.zip"
+          ids=(
+            1g6bo-LsJ8nufHvu4WClMkYR4vLjT3Tsl
+            1SNarn-feFyopXVwTZyZlcTtOlQ7FVWql
+            1M9fW30H4_PcqxwNBIzj3gmpXd2TBqt78
+            1dobRQGuDMs1hUPwRp0UQpf6nd_p7w-fu
+            1JAiGNNabszpN-XWsjVvVcubRyfcO_Zxk
+          )
+          i=0
+          for id in "${ids[@]}"; do
+            name=$(printf 'part%02d' "$i")
+            curl -fL --retry 3 --retry-delay 5 -o "$name" \
+              "https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t"
+            echo "$name $(stat -c%s "$name") bytes"
+            i=$((i + 1))
+          done
+          cat part* > "$work/dsh-go-arabic.zip"
           echo "zip $(stat -c%s "$work/dsh-go-arabic.zip") bytes"
           unzip -q "$work/dsh-go-arabic.zip" -d "$work/src"
           ls "$work/src" | head
           echo "DSSH=$work/src/dsh-Go-main" >> "$GITHUB_ENV"
-
-      - name: Mirror source parts to the GitHub release (once)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if gh release view source-ar-v1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "source-ar-v1 release already exists"
-          else
-            gh release create source-ar-v1 -R "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "Arabic DSH Go source archive (split parts)" \
-              --notes "Source-only archive parts used by the build workflow. Reassemble: cat dsh-go-arabic.zip.part* > dsh-go-arabic.zip" \
-              "$RUNNER_TEMP/dsh/parts/dsh-go-arabic.zip.part"*
-            echo "mirrored source parts to GitHub"
-          fi
 
       - name: Apply overlay patches (none by default)
         run: |
@@ -124,8 +98,6 @@ jobs:
           python3 -I tooling/check_runtime_bundle.py arm64 x64
 
       - name: Resolve packages (dsh_client)
-        env:
-          PUB_HOSTED_URL: https://pub.flutter-io.cn  # registry its lockfile was resolved from
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
@@ -133,8 +105,6 @@ jobs:
           dart pub get --enforce-lockfile 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/pub-dsh-client.log"
 
       - name: Resolve packages (app)
-        env:
-          PUB_HOSTED_URL: https://pub.dev  # registry its lockfile was resolved from
         run: |
           set -euo pipefail
           cd "$DSSH/app"
@@ -157,32 +127,34 @@ jobs:
         run: |
           set -euo pipefail
           cd "$DSSH"
-          tooling/build-apk.sh -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
+          tooling/build-apk.sh --no-companion -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
 
-      - name: Re-sign APKs with the pinned Arabic key
+      - name: Generate release assets and publish the versioned release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          KSDIR="$GITHUB_WORKSPACE/dsh-apk/signing"
-          KS="$KSDIR/dsh-ar.keystore"
-          PASS=dsh-ar-sign-2026
-          if [ ! -f "$KS" ]; then
-            mkdir -p "$KSDIR"
-            keytool -genkeypair -noprompt -keystore "$KS" -alias dsh-ar \
-              -keyalg RSA -keysize 4096 -validity 10000 \
-              -storepass "$PASS" -keypass "$PASS" \
-              -dname "CN=DSH Go Arabic, O=DSH-Ar, C=QA"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -f "$KS"
-            git commit -m "Signing keystore for stable Arabic-build upgrades"
-            git push || true
+          cd "$DSSH"
+          VER=$(grep -m1 '^version:' app/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          echo "version: $VER"
+          {
+            echo "## DSH Go $VER — النسخة العربية"
+            echo
+            echo "- واجهة عربية كاملة (RTL) مع جميع الأدوات والبيانات الأصلية."
+            echo "- قناة تحديث عربية: التحديثات التالية تصل تلقائيًا داخل التطبيق."
+            echo "- حزمة المرافقين مدمجة."
+          } > notes.md
+          python3 tooling/release_assets.py --notes notes.md --delta-from 0
+          ls -la dist/
+          cp app/build/app/outputs/flutter-apk/app-x64-release.apk "dist/dsh-go-$VER-x64.apk"
+          TAG="v$VER"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "DSH Go $VER — العربية" --notes-file notes.md
           fi
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          for apk in "$DSSH"/app/build/app/outputs/flutter-apk/app-*-release.apk; do
-            "$APKSIGNER" sign --ks "$KS" --ks-key-alias dsh-ar \
-              --ks-pass "pass:$PASS" --key-pass "pass:$PASS" "$apk"
-            "$APKSIGNER" verify --print-certs "$apk" | head -4
-          done
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name,size}]}'
 
       - name: Collect and split outputs
         run: |
