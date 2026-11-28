@@ -96,20 +96,37 @@ jobs:
           runtime/build-runtime.sh x86_64
           python3 -I tooling/check_runtime_bundle.py arm64 x64
 
-      - name: Resolve packages and generate localization
+      - name: Resolve packages (dsh_client)
         run: |
           set -euo pipefail
-          (cd "$DSSH/packages/dsh_client" && dart pub get --enforce-lockfile)
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
+          cd "$DSSH/packages/dsh_client"
+          dart pub get --enforce-lockfile 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/pub-dsh-client.log"
+
+      - name: Resolve packages (app)
+        run: |
+          set -euo pipefail
           cd "$DSSH/app"
-          flutter pub get --enforce-lockfile
-          python3 tool/l10n_merge.py --no-gen
-          flutter gen-l10n
+          flutter pub get --enforce-lockfile 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/pub-app.log"
+
+      - name: Merge localization parts
+        run: |
+          set -euo pipefail
+          cd "$DSSH/app"
+          python3 tool/l10n_merge.py --no-gen 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/l10n-merge.log"
+
+      - name: Generate localization
+        run: |
+          set -euo pipefail
+          cd "$DSSH/app"
+          flutter gen-l10n 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/gen-l10n.log"
+          ls lib/l10n/gen/ | tee -a "$GITHUB_WORKSPACE/build-logs/gen-l10n.log"
 
       - name: Build the APKs (release, arm64 + x64)
         run: |
           set -euo pipefail
           cd "$DSSH"
-          tooling/build-apk.sh --no-companion -f all
+          tooling/build-apk.sh --no-companion -f all 2>&1 | tee "$GITHUB_WORKSPACE/build-logs/build-apk.log"
 
       - name: Collect and split outputs
         run: |
@@ -150,4 +167,18 @@ jobs:
           else
             git commit -m "Build: DSH Go Arabic APKs ($(date -u +%Y-%m-%dT%H:%MZ))"
             git push
+          fi
+
+      - name: Commit logs (always)
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f build-logs/ 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "no logs to commit"
+          else
+            git commit -m "Build logs ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git push || true
           fi
