@@ -1,10 +1,55 @@
 == extraction attempts ==
 Archive:  dsh-go-1.4.1-arm64.apk
-caution: filename not matched:  assets/companion/*
-Archive:  dsh-go-1.4.1-arm64.apk
-caution: filename not matched:  assets/packages/*/companion/*
-NO COMPANION PACK FOUND
+  inflating: ../dsh-apk/companion/whale-girl.zip  
+PATH flutter_assets/assets/companion/whale-girl.zip ok
 
-total 8
-drwxr-xr-x 2 runner runner 4096 Nov 28 15:22 .
-drwxr-xr-x 4 runner runner 4096 Nov 28 15:22 ..
+total 4548
+drwxr-xr-x 2 runner runner    4096 Nov 28 15:25 .
+drwxr-xr-x 4 runner runner    4096 Nov 28 15:25 ..
+-rw-r--r-- 1 runner runner 4647260 Jan  1  1981 whale-girl.zip
+== contents of ../dsh-apk/companion/whale-girl.zip ==
+Archive:  ../dsh-apk/companion/whale-girl.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+      212  1980-01-01 00:00   character/EXP/01 хПгхЮЛхИЗцНв.exp3.json
+      212  1980-01-01 00:00   character/EXP/02 3хШ┤.exp3.json
+      213  1980-01-01 00:00   character/EXP/02 щ╛ЗчЙЩ.exp3.json
+      212  1980-01-01 00:00   character/EXP/03 шД╕щ╗С.exp3.json
+      212  1980-01-01 00:00   character/EXP/04 шД╕ч║в.exp3.json
+      212  1980-01-01 00:00   character/EXP/05 O O.exp3.json
+      213  1980-01-01 00:00   character/EXP/05 уАЛуАК.exp3.json
+      212  1980-01-01 00:00   character/EXP/06 X X.exp3.json
+      212  1980-01-01 00:00   character/EXP/07 ц╡БхПгц░┤.exp3.json
+      212  1980-01-01 00:00   character/EXP/08 OхШ┤.exp3.json
+      213  1980-01-01 00:00   character/EXP/08 цЛЕх┐ГхШ┤.exp3.json
+      213  1980-01-01 00:00   character/EXP/08 цаЧхнРхШ┤.exp3.json
+      212  1980-01-01 00:00   character/EXP/11 х░╛х╖┤ц╢Ихд▒.exp3.json
+      212  1980-01-01 00:00   character/EXP/12 шА│цЬ╡ц╢Ихд▒.exp3.json
+      212  1980-01-01 00:00   character/EXP/13 ц░┤хН░ц╢ИщЩд.exp3.json
+     2144  1980-01-01 00:00   character/character.json
+     1611  1980-01-01 00:00   character/newfish.model3.json
+  4216243  1980-01-01 00:00   character/хдзшВещ▒╝.4096/texture_00.png
+    20438  1980-01-01 00:00   character/хдзшВещ▒╝.cdi3.json
+  1238848  1980-01-01 00:00   character/хдзшВещ▒╝.moc3
+    61061  1980-01-01 00:00   character/хдзшВещ▒╝.physics3.json
+     2234  1980-01-01 00:00   runtime/LICENSE-framework.md
+   194668  1980-01-01 00:00   runtime/cubism-framework.js
+   228042  1980-01-01 00:00   runtime/live2dcubismcore.min.js
+     2189  1980-01-01 00:00   runtime/shaders/fragshadersrcalphablend.frag
+     7525  1980-01-01 00:00   runtime/shaders/fragshadersrccolorblend.frag
+      429  1980-01-01 00:00   runtime/shaders/fragshadersrccopy.frag
+     1051  1980-01-01 00:00   runtime/shaders/fragshadersrcmaskinvertedpremultipliedalpha.frag
+     1043  1980-01-01 00:00   runtime/shaders/fragshadersrcmaskpremultipliedalpha.frag
+      747  1980-01-01 00:00   runtime/shaders/fragshadersrcpremultipliedalpha.frag
+     2038  1980-01-01 00:00   runtime/shaders/fragshadersrcpremultipliedalphablend.frag
+      736  1980-01-01 00:00   runtime/shaders/fragshadersrcsetupmask.frag
+      465  1980-01-01 00:00   runtime/shaders/vertshadersrc.vert
+      738  1980-01-01 00:00   runtime/shaders/vertshadersrcblend.vert
+      392  1980-01-01 00:00   runtime/shaders/vertshadersrccopy.vert
+      559  1980-01-01 00:00   runtime/shaders/vertshadersrcmasked.vert
+      536  1980-01-01 00:00   runtime/shaders/vertshadersrcsetupmask.vert
+---------                     -------
+  5986921                     37 files
+      536  1980-01-01 00:00   runtime/shaders/vertshadersrcsetupmask.vert
+---------                     -------
+  5986921                     37 files
