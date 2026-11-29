@@ -1,8 +1,8 @@
-dsh-go 1.4.1-ar.2 (11300636, 2026-11-30 06:36 UTC+8) · release · arm64 x64 · star prompt
+dsh-go 1.4.1-ar.2 (11300651, 2026-11-30 06:51 UTC+8) · release · arm64 x64 · star prompt
 runtime verified: arm64 (arm64-v8a), schema 1, 5 files
 runtime verified: x64 (x86_64), schema 1, 5 files
 tawcroot: /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out-tawcroot
-→ flutter build apk --release --flavor arm64 --target-platform android-arm64 --build-name 1.4.1-ar.2 --build-number 11300636 --dart-define=DSH_APP_VERSION=1.4.1-ar.2+11300636 --dart-define-from-file=../tooling/star-prompt-on.json
+→ flutter build apk --release --flavor arm64 --target-platform android-arm64 --build-name 1.4.1-ar.2 --build-number 11300651 --dart-define=DSH_APP_VERSION=1.4.1-ar.2+11300651 --dart-define-from-file=../tooling/star-prompt-on.json
 Resolving dependencies...
 Downloading packages...
   android_file_picker 2.1.2 (2.2.2 available)
@@ -79,141 +79,18 @@ lib/ui/theme/typography.dart:188:23: Error: '_even' is already declared in this 
 lib/ui/theme/typography.dart:170:16: Context: Previous declaration of '_even'.
   static const _even = TextLeadingDistribution.even;
                ^^^^^
-lib/ui/settings/appearance/theme_studio_preview.dart:72:61: Error: Member not found: 'isDataEnglish'.
-  late final _draft = TextEditingController(text: AppLocale.isDataEnglish ? 'Tidy up this folder' : '帮我整理一下这个文件夹');
-                                                            ^^^^^^^^^^^^^
-lib/ui/chat/dsh_ui/dsh_ui_model.dart:1311:17: Error: Member not found: 'isDataEnglish'.
-  if (AppLocale.isDataEnglish) {
-                ^^^^^^^^^^^^^
-lib/ui/bots/bot_format.dart:54:17: Error: Member not found: 'isDataEnglish'.
-  if (AppLocale.isDataEnglish) return NumberFormat.compact(locale: 'en').format(value);
-                ^^^^^^^^^^^^^
-lib/ui/theme/accent.dart:277:62: Error: Member not found: 'isDataEnglish'.
-    final displayLabel = label ?? pack.displayName(AppLocale.isDataEnglish ? 'en' : 'zh');
-                                                             ^^^^^^^^^^^^^
-lib/ui/theme/theme_style.dart:79:74: Error: Member not found: 'isDataEnglish'.
-  String? localized(ThemeLocalizedText? text) => text?.resolve(AppLocale.isDataEnglish ? 'en' : 'zh');
-                                                                         ^^^^^^^^^^^^^
-lib/phone/phone_channel.dart:904:53: Error: Member not found: 'isDataEnglish'.
-Map<String, String> get knownAppLabels => AppLocale.isDataEnglish ? _knownAppLabelsEn : _knownAppLabelsZh;
-                                                    ^^^^^^^^^^^^^
-lib/ui/chat/tool_view.dart:537:41: Error: Member not found: 'isDataEnglish'.
-      'reminder_refused' when AppLocale.isDataEnglish => appL10n.harmonyReminderRefused,
-                                        ^^^^^^^^^^^^^
-lib/ui/chat/tool_view.dart:539:22: Error: Member not found: 'isDataEnglish'.
-      _ => AppLocale.isDataEnglish ? appL10n.systemActionsResultNotRun : message,
-                     ^^^^^^^^^^^^^
-lib/ui/pets/pet_settings_page.dart:42:28: Error: Member not found: 'isDataEnglish'.
-    final name = AppLocale.isDataEnglish ? petNames[id] ?? packName ?? id : packName ?? petNames[id] ?? id;
-                           ^^^^^^^^^^^^^
 lib/ui/settings/appearance/appearance_page.dart:186:64: Error: No named parameter with the name 'right'.
               padding: EdgeInsetsDirectional.only(start: room, right: room, bottom: 8),
                                                                ^^^^^
 /opt/hostedtoolcache/flutter/stable-3.47.7-x64/flutter/packages/flutter/lib/src/painting/edge_insets.dart:756:9: Context: Found this candidate, but the arguments don't match.
   const EdgeInsetsDirectional.only({
         ^^^^^^^^^^^^^^^^^^^^^^^^^^
-lib/ui/workshop/workshop_browse.dart:117:56: Error: Member not found: 'isDataEnglish'.
-                  (WorkshopKindFilter.theme, AppLocale.isDataEnglish ? 'Themes' : '主题包'),
-                                                       ^^^^^^^^^^^^^
-lib/ui/engine_settings/namespace_copy.dart:17:18: Error: Member not found: 'isDataEnglish'.
-  if (!AppLocale.isDataEnglish) ...pluginNamespaceTitlesZh,
-                 ^^^^^^^^^^^^^
-lib/ui/engine_settings/namespace_copy.dart:52:18: Error: Member not found: 'isDataEnglish'.
-  if (!AppLocale.isDataEnglish) ...pluginNamespaceCopyZh,
-                 ^^^^^^^^^^^^^
-lib/ui/pets/pet_picker.dart:288:28: Error: Member not found: 'isDataEnglish'.
-    final name = AppLocale.isDataEnglish ? petNames[id] ?? pack?.name ?? id : pack?.name ?? petNames[id] ?? id;
-                           ^^^^^^^^^^^^^
-lib/ui/settings/media/media_settings_home.dart:199:71: Error: Member not found: 'isDataEnglish'.
-        title: mediaServiceTitle(service, presets, english: AppLocale.isDataEnglish),
-                                                                      ^^^^^^^^^^^^^
-lib/ui/settings/media/media_settings_home.dart:231:94: Error: Member not found: 'isDataEnglish'.
-                options: [for (final (preset, _) in addable) (preset, preset.title(AppLocale.isDataEnglish))],
-                                                                                          ^^^^^^^^^^^^^
-lib/state/ask_ai.dart:145:83: Error: Member not found: 'isDataEnglish'.
-        page = await read(guidePageAsset(guidePage, english: english ?? AppLocale.isDataEnglish));
-                                                                                  ^^^^^^^^^^^^^
-lib/ui/workshop/workshop_text.dart:83:24: Error: Member not found: 'isDataEnglish'.
-  'theme' => AppLocale.isDataEnglish ? 'Theme' : '主题包',
-                       ^^^^^^^^^^^^^
 lib/ui/shell/drawer/session_tile.dart:116:73: Error: No named parameter with the name 'right'.
                 padding: EdgeInsetsDirectional.only(start: 10 + indent, right: 10),
                                                                         ^^^^^
 /opt/hostedtoolcache/flutter/stable-3.47.7-x64/flutter/packages/flutter/lib/src/painting/edge_insets.dart:756:9: Context: Found this candidate, but the arguments don't match.
   const EdgeInsetsDirectional.only({
         ^^^^^^^^^^^^^^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_sheet.dart:97:30: Error: Member not found: 'isDataEnglish'.
-      glyphLocale: AppLocale.isDataEnglish ? AppLocale.zhCN : null,
-                             ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_sheet.dart:158:61: Error: Member not found: 'isDataEnglish'.
-    return themeImportProblemText(error, english: AppLocale.isDataEnglish);
-                                                            ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_sheet.dart:188:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_sheet.dart:325:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/settings/media/media_service_detail_page.dart:47:104: Error: Member not found: 'isDataEnglish'.
-    final title = service == null ? serviceId : mediaServiceTitle(service, presets, english: AppLocale.isDataEnglish);
-                                                                                          ^^^^^^^^^^^^^
-lib/ui/settings/media/media_service_detail_page.dart:80:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/chat/empty_state.dart:389:81: Error: Member not found: 'isDataEnglish'.
-                    title: Text(AppLocale.isArabic ? 'البدء السريع' : AppLocale.isDataEnglish ? 'Quick start' : '快速上手'),
-                                                                                ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_controller.dart:35:46: Error: Member not found: 'isDataEnglish'.
-String _t(String zh, String en) => AppLocale.isDataEnglish ? en : zh;
-                                             ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_controller.dart:145:23: Error: Member not found: 'isDataEnglish'.
-      name: AppLocale.isDataEnglish ? '${base.displayName('en')} · Custom' : '${base.name} · 自定义',
-                      ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_controller.dart:344:57: Error: Member not found: 'isDataEnglish'.
-      fail(themeImportProblemText(e, english: AppLocale.isDataEnglish));
-                                                        ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_controller.dart:400:57: Error: Member not found: 'isDataEnglish'.
-      fail(themeImportProblemText(e, english: AppLocale.isDataEnglish));
-                                                        ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_controls.dart:15:54: Error: Member not found: 'isDataEnglish'.
-String studioText(String zh, String en) => AppLocale.isDataEnglish ? en : zh;
-                                                     ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_json.dart:52:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_json.dart:91:51: Error: Member not found: 'isDataEnglish'.
-    if (mounted) setState(() => _note = AppLocale.isDataEnglish ? 'Copied.' : '已复制。');
-                                                  ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_json.dart:114:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_preview.dart:115:71: Error: Member not found: 'isDataEnglish'.
-                _Header(title: chat ? studioPreviewTitle : (AppLocale.isDataEnglish ? 'New chat' : '新对话')),
-                                                                      ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_preview.dart:164:30: Error: Member not found: 'isDataEnglish'.
-            label: AppLocale.isDataEnglish ? 'Theme preview' : '主题预览',
-                             ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_preview.dart:194:44: Error: Member not found: 'isDataEnglish'.
-String get studioPreviewTitle => AppLocale.isDataEnglish ? 'Live preview' : '实时预览';
-                                           ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_preview.dart:202:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_problems.dart:122:29: Error: Member not found: 'isDataEnglish'.
-  final english = AppLocale.isDataEnglish;
-                            ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_colors.dart:325:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_colors.dart:428:30: Error: Member not found: 'isDataEnglish'.
-            label: AppLocale.isDataEnglish ? 'Pick $name' : '选择$name',
-                             ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_colors.dart:483:40: Error: Member not found: 'isDataEnglish'.
-                    tooltip: AppLocale.isDataEnglish ? 'Follow the default' : '恢复默认',
-                                       ^^^^^^^^^^^^^
-lib/ui/settings/appearance/theme_studio_colors.dart:519:31: Error: Member not found: 'isDataEnglish'.
-    final english = AppLocale.isDataEnglish;
-                              ^^^^^^^^^^^^^
 Target kernel_snapshot_program failed: Exception
 
 
@@ -229,6 +106,6 @@ Execution failed for task ':app:compileFlutterBuildArm64Release'.
 > Run with --scan to get full insights from a Build Scan (powered by Develocity).
 > Get more help at https://help.gradle.org.
 
-BUILD FAILED in 2m 38s
-Running Gradle task 'assembleArm64Release'...                     159.0s
+BUILD FAILED in 2m 46s
+Running Gradle task 'assembleArm64Release'...                     167.4s
 Gradle task assembleArm64Release failed with exit code 1
