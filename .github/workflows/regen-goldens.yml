@@ -115,7 +115,7 @@ jobs:
           changed = 0
           for path, h in sorted(after.items()):
               if before.get(path) != h:
-                  dst = os.path.join(root, path)
+                  dst = os.path.join(root, 'app', path)
                   os.makedirs(os.path.dirname(dst), exist_ok=True)
                   shutil.copy2(path, dst)
                   changed += 1

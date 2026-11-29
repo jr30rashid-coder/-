@@ -228,7 +228,7 @@ jobs:
             echo "nothing to commit"
           else
             git commit -m "Build: DSH Go Arabic APKs ($(date -u +%Y-%m-%dT%H:%MZ))"
-            git push
+            git push || { git pull --rebase origin "$GITHUB_REF_NAME" || true; git push; }
           fi
 
       - name: Commit logs (always)
@@ -242,5 +242,5 @@ jobs:
             echo "no logs to commit"
           else
             git commit -m "Build logs ($(date -u +%Y-%m-%dT%H:%MZ))"
-            git push || true
+            git push || { git pull --rebase origin "$GITHUB_REF_NAME" || true; git push || true; }
           fi

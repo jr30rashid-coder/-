@@ -37,7 +37,7 @@ import 'package:flutter/material.dart';
 abstract final class AppType {
   /// 无衬线族。`null` = 系统默认(Android:Roboto + 系统中文字体)。
   /// 将来若打包拉丁 UI 字体,只改这一处。
-  static const String? sansFamily = 'NotoSansArabic';
+  static const String? sansFamily = 'Roboto';
 
   /// 打包的等宽族名(pubspec `fonts:` 里的 family)。
   static const monoFamily = 'JetBrainsMono';
@@ -47,6 +47,8 @@ abstract final class AppType {
   static const monoFeatures = [FontFeature.disable('calt'), FontFeature.disable('liga')];
 
   /// 等宽回退:系统等宽 → 中文(代码注释里的中文落到系统黑体)。
+  static const sansFallback = <String>['NotoSansArabic'];
+
   static const monoFallback = <String>['monospace', 'Noto Sans Mono CJK SC', 'Noto Sans CJK SC', 'NotoSansArabic'];
 
   /// [t] with every style's glyph locale set to [locale] (null: unchanged).
@@ -136,6 +138,7 @@ abstract final class AppType {
   /// 欢迎语 / 空状态大字:大而轻,不靠粗。
   static TextStyle display({double size = 28, Color? color}) => TextStyle(
     fontFamily: sansFamily,
+    fontFamilyFallback: sansFallback,
     fontSize: size,
     fontWeight: FontWeight.w300,
     height: 1.25,
@@ -146,6 +149,7 @@ abstract final class AppType {
   /// 字标「DSH」:无衬线粗体 + 轻微字距。
   static TextStyle wordmark({double size = 18, Color? color}) => TextStyle(
     fontFamily: sansFamily,
+    fontFamilyFallback: sansFallback,
     fontSize: size,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.6,
@@ -156,6 +160,7 @@ abstract final class AppType {
   /// 分区小标题(「最近会话」「引擎」):小字号 + 字距,替代粗分割线。
   static TextStyle eyebrow({Color? color}) => TextStyle(
     fontFamily: sansFamily,
+    fontFamilyFallback: sansFallback,
     fontSize: 12,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.8,
@@ -186,20 +191,21 @@ abstract final class AppType {
   /// | labelMedium | 12 / 1.35 w600 | Chip、胶囊 |
   /// | labelSmall | 11 / 1.35 | 时间戳、角标 |
   static const textTheme = TextTheme(
-    displayLarge: TextStyle(fontFamily: sansFamily, fontSize: 36, fontWeight: FontWeight.w300, height: 1.2, leadingDistribution: _even),
-    displayMedium: TextStyle(fontFamily: sansFamily, fontSize: 32, fontWeight: FontWeight.w300, height: 1.2, leadingDistribution: _even),
-    displaySmall: TextStyle(fontFamily: sansFamily, fontSize: 28, fontWeight: FontWeight.w300, height: 1.25, leadingDistribution: _even),
-    headlineLarge: TextStyle(fontFamily: sansFamily, fontSize: 26, fontWeight: FontWeight.w600, height: 1.3, leadingDistribution: _even),
-    headlineMedium: TextStyle(fontFamily: sansFamily, fontSize: 22, fontWeight: FontWeight.w600, height: 1.3, leadingDistribution: _even),
-    headlineSmall: TextStyle(fontFamily: sansFamily, fontSize: 20, fontWeight: FontWeight.w600, height: 1.35, leadingDistribution: _even),
-    titleLarge: TextStyle(fontFamily: sansFamily, fontSize: 18, fontWeight: FontWeight.w600, height: 1.4, leadingDistribution: _even),
-    titleMedium: TextStyle(fontFamily: sansFamily, fontSize: 16, fontWeight: FontWeight.w600, height: 1.45, leadingDistribution: _even),
-    titleSmall: TextStyle(fontFamily: sansFamily, fontSize: 14, fontWeight: FontWeight.w600, height: 1.45, leadingDistribution: _even),
-    bodyLarge: TextStyle(fontFamily: sansFamily, fontSize: 16, fontWeight: FontWeight.w400, height: 1.65, leadingDistribution: _even),
-    bodyMedium: TextStyle(fontFamily: sansFamily, fontSize: 14, fontWeight: FontWeight.w400, height: 1.55, leadingDistribution: _even),
-    bodySmall: TextStyle(fontFamily: sansFamily, fontSize: 12, fontWeight: FontWeight.w400, height: 1.5, leadingDistribution: _even),
+    displayLarge: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 36, fontWeight: FontWeight.w300, height: 1.2, leadingDistribution: _even),
+    displayMedium: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 32, fontWeight: FontWeight.w300, height: 1.2, leadingDistribution: _even),
+    displaySmall: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 28, fontWeight: FontWeight.w300, height: 1.25, leadingDistribution: _even),
+    headlineLarge: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 26, fontWeight: FontWeight.w600, height: 1.3, leadingDistribution: _even),
+    headlineMedium: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 22, fontWeight: FontWeight.w600, height: 1.3, leadingDistribution: _even),
+    headlineSmall: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 20, fontWeight: FontWeight.w600, height: 1.35, leadingDistribution: _even),
+    titleLarge: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 18, fontWeight: FontWeight.w600, height: 1.4, leadingDistribution: _even),
+    titleMedium: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 16, fontWeight: FontWeight.w600, height: 1.45, leadingDistribution: _even),
+    titleSmall: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 14, fontWeight: FontWeight.w600, height: 1.45, leadingDistribution: _even),
+    bodyLarge: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 16, fontWeight: FontWeight.w400, height: 1.65, leadingDistribution: _even),
+    bodyMedium: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 14, fontWeight: FontWeight.w400, height: 1.55, leadingDistribution: _even),
+    bodySmall: TextStyle(fontFamily: sansFamily, fontFamilyFallback: sansFallback, fontSize: 12, fontWeight: FontWeight.w400, height: 1.5, leadingDistribution: _even),
     labelLarge: TextStyle(
       fontFamily: sansFamily,
+      fontFamilyFallback: sansFallback,
       fontSize: 14,
       fontWeight: FontWeight.w600,
       height: 1.4,
@@ -208,6 +214,7 @@ abstract final class AppType {
     ),
     labelMedium: TextStyle(
       fontFamily: sansFamily,
+      fontFamilyFallback: sansFallback,
       fontSize: 12,
       fontWeight: FontWeight.w600,
       height: 1.35,
@@ -216,6 +223,7 @@ abstract final class AppType {
     ),
     labelSmall: TextStyle(
       fontFamily: sansFamily,
+      fontFamilyFallback: sansFallback,
       fontSize: 11,
       fontWeight: FontWeight.w400,
       height: 1.35,
