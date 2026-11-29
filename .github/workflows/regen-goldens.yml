@@ -82,33 +82,45 @@ jobs:
           python3 tool/l10n_merge.py --no-gen
           flutter gen-l10n
 
-      - name: Regenerate the affected goldens
+      - name: Regenerate golden baselines (font and RTL fixes)
         env:
           DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
         run: |
           set +e
           cd "$DSSH/app"
-          flutter test --update-goldens \
-            test/plugins/plugin_reload_widget_test.dart \
-            test/plugins/plugin_load_status_widget_test.dart \
-            test/shell/shell_golden_test.dart \
-            test/settings/settings_ia_golden_test.dart \
-            test/settings/about_page_test.dart \
-            test/chat/run_info_golden_test.dart \
-            test/chat/activity_strip_golden_test.dart \
-            test/share/share_card_golden_test.dart 2>&1 | tail -15
+          find test -path '*/goldens/*.png' | sort | xargs md5sum > /tmp/goldens-before.md5 2>/dev/null
+          files=$(grep -rl 'matchesGoldenFile' test --include='*.dart' | grep -vE 'support\.dart|golden_harness\.dart' | sort | tr '\n' ' ')
+          echo "golden test files: $(echo $files | wc -w)"
+          flutter test --update-goldens $files 2>&1 | tail -15
           exit 0
 
-      - name: Collect goldens into dsh-apk/goldens
+      - name: Collect changed goldens into dsh-apk/goldens
         run: |
           set -euo pipefail
-          for d in plugins shell settings chat share; do
-            src="$DSSH/app/test/$d/goldens"
-            [ -d "$src" ] || continue
-            dst="$GITHUB_WORKSPACE/dsh-apk/goldens/app/test/$d/goldens"
-            mkdir -p "$dst"
-            cp -u "$src"/*.png "$dst/" 2>/dev/null || true
-          done
+          cd "$DSSH/app"
+          find test -path '*/goldens/*.png' | sort | xargs md5sum > /tmp/goldens-after.md5 2>/dev/null
+          python3 - <<'EOF'
+          import os, shutil
+          def load(p):
+              out = {}
+              for line in open(p):
+                  line = line.rstrip('\n')
+                  if not line: continue
+                  h, path = line.split(None, 1)
+                  out[path.lstrip('*')] = h
+              return out
+          before = load('/tmp/goldens-before.md5')
+          after = load('/tmp/goldens-after.md5')
+          root = os.environ['GITHUB_WORKSPACE'] + '/dsh-apk/goldens'
+          changed = 0
+          for path, h in sorted(after.items()):
+              if before.get(path) != h:
+                  dst = os.path.join(root, path)
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  shutil.copy2(path, dst)
+                  changed += 1
+          print('changed goldens copied:', changed)
+          EOF
           find "$GITHUB_WORKSPACE/dsh-apk/goldens" -name '*.png' | wc -l
 
       - name: Commit goldens
