@@ -38,6 +38,10 @@ abstract final class AppLocale {
 
   static bool get isArabic => _locale.languageCode == 'ar';
 
+  /// Bilingual (zh/en) literals that have no dedicated l10n key — theme studio
+  /// labels and notes. Arabic reads English, never Chinese.
+  static bool get isDataEnglish => _locale.languageCode != 'zh';
+
   static L10n get l10n => _l10n;
 
   /// Switches [appL10n] to [locale] (zh_CN, en, or ar).
