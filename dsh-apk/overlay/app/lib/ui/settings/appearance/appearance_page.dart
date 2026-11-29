@@ -183,7 +183,7 @@ class ThemeModePicker extends ConsumerWidget {
         children: [
           if (mode.fromUiJson)
             const Padding(
-              padding: EdgeInsetsDirectional.only(start: room, right: room, bottom: 8),
+              padding: EdgeInsetsDirectional.only(start: room, end: room, bottom: 8),
               child: Align(alignment: AlignmentDirectional.centerStart, child: FromUiJsonBadge(UiSettingKey.themeMode)),
             ),
           Row(

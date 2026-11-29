@@ -185,24 +185,6 @@ abstract final class AppType {
   /// | labelLarge | 14 / 1.4 w600 | 按钮 |
   /// | labelMedium | 12 / 1.35 w600 | Chip、胶囊 |
   /// | labelSmall | 11 / 1.35 | 时间戳、角标 |
-  static static const _even = TextLeadingDistribution.even;
-
-  /// Material 3 字阶(颜色在 app_theme 里按方案统一 apply)。
-  ///
-  /// | 角色 | 字号 / 行高 | 用途 |
-  /// |---|---|---|
-  /// | displaySmall | 28 / 1.25 w300 | 欢迎语、安装完成大字 |
-  /// | headlineMedium | 22 / 1.3 w600 | 页面标题(设置、引擎) |
-  /// | headlineSmall | 20 / 1.35 w600 | 对话框标题 |
-  /// | titleLarge | 18 / 1.4 w600 | 弹层标题、顶栏会话名(展开态) |
-  /// | titleMedium | 16 / 1.45 w600 | 卡片 / 列表标题、正文小标题 |
-  /// | titleSmall | 14 / 1.45 w600 | 工具行名、分组名 |
-  /// | bodyLarge | 16 / 1.65 | 聊天正文 |
-  /// | bodyMedium | 14 / 1.55 | 界面正文 |
-  /// | bodySmall | 12 / 1.5 | 说明、元信息 |
-  /// | labelLarge | 14 / 1.4 w600 | 按钮 |
-  /// | labelMedium | 12 / 1.35 w600 | Chip、胶囊 |
-  /// | labelSmall | 11 / 1.35 | 时间戳、角标 |
   static const textTheme = TextTheme(
     displayLarge: TextStyle(fontFamily: sansFamily, fontSize: 36, fontWeight: FontWeight.w300, height: 1.2, leadingDistribution: _even),
     displayMedium: TextStyle(fontFamily: sansFamily, fontSize: 32, fontWeight: FontWeight.w300, height: 1.2, leadingDistribution: _even),

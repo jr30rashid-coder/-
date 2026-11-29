@@ -113,7 +113,7 @@ class SessionTile extends StatelessWidget {
                   shape: shape,
                 ),
                 height: height,
-                padding: EdgeInsetsDirectional.only(start: 10 + indent, right: 10),
+                padding: EdgeInsetsDirectional.only(start: 10 + indent, end: 10),
                 child: child,
               );
             },
