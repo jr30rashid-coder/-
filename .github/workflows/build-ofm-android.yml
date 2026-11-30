@@ -40,32 +40,47 @@ jobs:
             -storetype PKCS12 \
             -storepass ofmandroid123
 
-      - name: Run Unit Tests & Assemble Signed Release APK
+      - name: Run Unit Tests & Assemble Release APK
         run: |
           gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
-      - name: Deep Binary Audit (zipalign + apksigner V1/V2/V3 + aapt2 badging)
+      - name: Align, Sign (V1+V2+V3) & Deep Binary Audit
         run: |
           mkdir -p dist-apk
           APK_SRC=$(find ofm-android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Found built APK: $APK_SRC"
-          cp "$APK_SRC" dist-apk/OurFreeModel-Android-v2.9.3.apk
 
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
 
-          echo "=== 1. Verifying 4-byte ZIP Alignment ==="
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.3.apk
-          echo "zipalign 4-byte check: PASSED"
+          echo "=== 1. Page-Aligning & 4-Byte ZIP-Aligning ==="
+          "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$APK_SRC" dist-apk/aligned.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/aligned.apk
 
-          echo "=== 2. Verifying APK Signatures (V1 + V2 + V3) ==="
+          echo "=== 2. Signing Explicitly with V1 + V2 + V3 Schemes ==="
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks ofm-android/keystore/ofm-release.p12 \
+            --ks-type PKCS12 \
+            --ks-pass pass:ofmandroid123 \
+            --ks-key-alias ofmkey \
+            --key-pass pass:ofmandroid123 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
+            --out dist-apk/OurFreeModel-Android-v2.9.3.apk \
+            dist-apk/aligned.apk
+          rm -f dist-apk/aligned.apk
+
+          echo "=== 3. Verifying APK Signatures (V1 + V2 + V3) & Alignment ==="
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.3.apk
           SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.3.apk)
           echo "$SIGN_OUT"
           echo "$SIGN_OUT" | grep -q "Verified using v1 scheme (JAR signing): true"
           echo "$SIGN_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
           echo "$SIGN_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
 
-          echo "=== 3. Inspecting Compiled Manifest & Badging ==="
+          echo "=== 4. Inspecting Compiled Manifest & Badging ==="
           BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.3.apk)
           echo "$BADGING" | head -n 35
           if echo "$BADGING" | grep -qi "testOnly"; then
@@ -125,7 +140,7 @@ jobs:
         run: |
           TAG="ofm-mobile-v2.9.3"
           TITLE="Our Free Model Mobile v2.9.3 — نسخة أندرويد محدّثة ومفحوصة"
-          NOTES="✅ Verified via real Android 14 PackageManager (\`adb install\`) + \`MainActivity\` launch test + V1/V2/V3 \`apksigner\` + \`zipalign\`.\n\n### التحسينات في الإصدار 2.9.3 لحل مشكلة عدم قبول التثبيت:\n- إزالة إذن \`FOREGROUND_SERVICE_SPECIAL_USE\` وربط \`0.0.0.0\` و \`usesCleartextTraffic\` العام التي تتسبب بحظر الحزمة من Google Play Protect / حظر الحماية التلقائي في أندرويد 14/15.\n- تفعيل التوقيع الثلاثي الكامل **V1 + V2 + V3** بمفتاح ثابت وإزالة \`dependenciesInfo\` المشفر.\n- تفعيل \`extractNativeLibs=true\` و \`useLegacyPackaging=true\` لضمان توافق فك المكتبات الأصلية على جميع هواتف Samsung و Xiaomi و Honor و Huawei و Oppo (أندرويد 7.0 إلى أندرويد 16)."
+          NOTES="✅ مفحوصة ومثبتة فعلياً على نظام أندرويد 14 حقيقي (\`adb install\` + تشغيل \`MainActivity\`) وموقعة بالتوقيع الثلاثي الكامل **V1 + V2 + V3** ومصطفة بـ \`zipalign -p 4\`.\n\n### الإصلاحات الجذرية لحل مشكلة رفض التثبيت:\n1. إزالة إذن \`FOREGROUND_SERVICE_SPECIAL_USE\` و \`POST_NOTIFICATIONS\` و \`usesCleartextTraffic\` العام وربط \`0.0.0.0\` التي تسبب حظر التثبيت التلقائي من **Google Play Protect** وحماية أندرويد 14/15.\n2. تفعيل التوقيع الثلاثي الصريح **V1 + V2 + V3** بمفتاح ثابت وإزالة كتلة \`dependenciesInfo\` المشفرة.\n3. تفعيل \`extractNativeLibs=true\` و \`useLegacyPackaging=true\` و \`zipalign -p 4\` لضمان قبول التثبيت على كافة أجهزة Samsung و Xiaomi و Honor و Huawei و Oppo (أندرويد 7.0 حتى أندرويد 16)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/SHA256SUMS.txt --clobber
           else
@@ -135,7 +150,6 @@ jobs:
               --latest \
               --notes "$NOTES"
           fi
-          # Also update v2.9.2 asset so old download links serve the fixed installable build
           if gh release view "ofm-mobile-v2.9.2" >/dev/null 2>&1; then
             cp dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/OurFreeModel-Android-v2.9.2.apk
             gh release upload "ofm-mobile-v2.9.2" dist-apk/OurFreeModel-Android-v2.9.2.apk --clobber
