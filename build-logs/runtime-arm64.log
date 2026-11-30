@@ -1,78 +1,53 @@
-[1;34m[runtime 05:56:24][0m === arm64-v8a ===
-[1;34m[runtime 05:56:24][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz
-[1;34m[runtime 05:56:30][0m download https://npmmirror.com/mirrors/node/v24.22.1/node-v24.22.1-linux-arm64.tar.xz
-[1;34m[runtime 05:56:36][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/ca-certificates/ca-certificates_20260816ubuntu0.24.04.1_all.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:56:37][0m download https://launchpad.net/ubuntu/+archive/primary/+files/ca-certificates_20260816ubuntu0.24.04.1_all.deb
-[1;34m[runtime 05:56:38][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/git/git_2.43.0-1ubuntu7.4_arm64.deb
-[1;34m[runtime 05:56:41][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/git/git-man_2.43.0-1ubuntu7.4_all.deb
-[1;34m[runtime 05:56:44][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/b/brotli/libbrotli1_1.1.0-2build2_arm64.deb
-[1;34m[runtime 05:56:46][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/curl/libcurl3t64-gnutls_8.5.0-2ubuntu10.16_arm64.deb
-[1;34m[runtime 05:56:48][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libe/liberror-perl/liberror-perl_0.17029-2_all.deb
-[1;34m[runtime 05:56:50][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/e/expat/libexpat1_2.6.1-2ubuntu0.6_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:56:50][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libexpat1_2.6.1-2ubuntu0.6_arm64.deb
-curl: (22) The requested URL returned error: 503
-[1;34m[runtime 05:57:14][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/gdbm/libgdbm-compat4t64_1.23-5.1build1_arm64.deb
-[1;34m[runtime 05:57:15][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/gdbm/libgdbm6t64_1.23-5.1build1_arm64.deb
-[1;34m[runtime 05:57:16][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:57:17][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libgssapi-krb5-2_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 503
-[1;34m[runtime 05:57:40][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:57:42][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libk5crypto3_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 503
-[1;34m[runtime 05:58:15][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/keyutils/libkeyutils1_1.6.3-3build1_arm64.deb
-[1;34m[runtime 05:58:15][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:58:16][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libkrb5-3_1.20.1-6ubuntu2.10_arm64.deb
-[1;34m[runtime 05:58:19][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:58:20][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libkrb5support0_1.20.1-6ubuntu2.10_arm64.deb
-curl: (22) The requested URL returned error: 503
-[1;34m[runtime 05:59:04][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/o/openldap/libldap2_2.6.10+dfsg-0ubuntu0.24.04.1_arm64.deb
-[1;34m[runtime 05:59:07][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/n/nghttp2/libnghttp2-14_1.59.0-1ubuntu0.4_arm64.deb
-[1;34m[runtime 05:59:09][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/libperl5.38t64_5.38.2-3.2ubuntu0.6_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:59:10][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libperl5.38t64_5.38.2-3.2ubuntu0.6_arm64.deb
-[1;34m[runtime 05:59:19][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1build1_arm64.deb
-[1;34m[runtime 05:59:20][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2build7_arm64.deb
-[1;34m[runtime 05:59:22][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-5ubuntu3.1_arm64.deb
-[1;34m[runtime 05:59:23][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg1-5ubuntu3.1_arm64.deb
-[1;34m[runtime 05:59:24][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libs/libssh/libssh-4_0.10.6-2ubuntu0.5_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:59:25][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libssh-4_0.10.6-2ubuntu0.5_arm64.deb
-[1;34m[runtime 05:59:26][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/o/openssl/openssl_3.0.13-0ubuntu3.16_arm64.deb
-[1;34m[runtime 05:59:29][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/perl_5.38.2-3.2ubuntu0.6_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:59:30][0m download https://launchpad.net/ubuntu/+archive/primary/+files/perl_5.38.2-3.2ubuntu0.6_arm64.deb
-[1;34m[runtime 05:59:52][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/perl-base_5.38.2-3.2ubuntu0.6_arm64.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 05:59:53][0m download https://launchpad.net/ubuntu/+archive/primary/+files/perl-base_5.38.2-3.2ubuntu0.6_arm64.deb
-[1;34m[runtime 06:00:09][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/perl-modules-5.38_5.38.2-3.2ubuntu0.6_all.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 06:00:11][0m download https://launchpad.net/ubuntu/+archive/primary/+files/perl-modules-5.38_5.38.2-3.2ubuntu0.6_all.deb
-curl: (22) The requested URL returned error: 503
-curl: (22) The requested URL returned error: 503
-curl: (22) The requested URL returned error: 503
-[1;34m[runtime 06:02:38][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/t/tzdata/tzdata_2026e-0ubuntu0.24.04.1_all.deb
-curl: (22) The requested URL returned error: 404
-[1;34m[runtime 06:02:39][0m download https://launchpad.net/ubuntu/+archive/primary/+files/tzdata_2026e-0ubuntu0.24.04.1_all.deb
-curl: (22) The requested URL returned error: 503
-[1;34m[runtime 06:03:20][0m download https://registry.npmmirror.com/-/binary/python-build-standalone/20261021/cpython-3.12.15+20261021-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
-[1;34m[runtime 06:03:23][0m download https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.102_aarch64.deb
-[1;34m[runtime 06:03:23][0m download https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb
-[1;34m[runtime 06:03:24][0m download https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
-[1;34m[runtime 06:03:24][0m download https://github.com/termux/proot/archive/v5.1.107.102.zip
+[1;34m[runtime 06:12:37][0m === arm64-v8a ===
+[1;34m[runtime 06:12:37][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz
+[1;34m[runtime 06:12:42][0m download https://npmmirror.com/mirrors/node/v24.22.1/node-v24.22.1-linux-arm64.tar.xz
+[1;34m[runtime 06:12:51][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/dists/noble/InRelease
+[1;34m[runtime 06:12:53][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/dists/noble/main/binary-arm64/Packages.xz
+[1;34m[runtime 06:12:56][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/dists/noble-updates/InRelease
+[1;34m[runtime 06:12:58][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/dists/noble-updates/main/binary-arm64/Packages.xz
+[1;34m[runtime 06:13:03][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/dists/noble-security/InRelease
+[1;34m[runtime 06:13:04][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/dists/noble-security/main/binary-arm64/Packages.xz
+resolved 27 packages (17.4 MiB download, 90.8 MiB installed): ca-certificates git git-man libbrotli1 libcurl3t64-gnutls liberror-perl libexpat1 libgdbm-compat4t64 libgdbm6t64 libgssapi-krb5-2 libk5crypto3 libkeyutils1 libkrb5-3 libkrb5support0 libldap2 libnghttp2-14 libperl5.38t64 libpsl5t64 librtmp1 libsasl2-2 libsasl2-modules-db libssh-4 openssl perl perl-base perl-modules-5.38 tzdata
+[1;34m[runtime 06:13:09][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/ca-certificates/ca-certificates_20260816ubuntu0.24.04.2_all.deb
+[1;34m[runtime 06:13:10][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/git/git_2.43.0-1ubuntu7.4_arm64.deb
+[1;34m[runtime 06:13:15][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/git/git-man_2.43.0-1ubuntu7.4_all.deb
+[1;34m[runtime 06:13:18][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/b/brotli/libbrotli1_1.1.0-2ubuntu0.1_arm64.deb
+[1;34m[runtime 06:13:20][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/curl/libcurl3t64-gnutls_8.5.0-2ubuntu10.16_arm64.deb
+[1;34m[runtime 06:13:22][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libe/liberror-perl/liberror-perl_0.17029-2_all.deb
+[1;34m[runtime 06:13:24][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/e/expat/libexpat1_2.6.1-2ubuntu0.7_arm64.deb
+[1;34m[runtime 06:13:25][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/gdbm/libgdbm-compat4t64_1.23-5.1build1_arm64.deb
+[1;34m[runtime 06:13:26][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/gdbm/libgdbm6t64_1.23-5.1build1_arm64.deb
+[1;34m[runtime 06:13:27][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.12_arm64.deb
+[1;34m[runtime 06:13:29][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libk5crypto3_1.20.1-6ubuntu2.12_arm64.deb
+[1;34m[runtime 06:13:30][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/keyutils/libkeyutils1_1.6.3-3build1_arm64.deb
+[1;34m[runtime 06:13:31][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libkrb5-3_1.20.1-6ubuntu2.12_arm64.deb
+[1;34m[runtime 06:13:32][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libkrb5support0_1.20.1-6ubuntu2.12_arm64.deb
+[1;34m[runtime 06:13:35][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/o/openldap/libldap2_2.6.10+dfsg-0ubuntu0.24.04.1_arm64.deb
+[1;34m[runtime 06:13:36][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/n/nghttp2/libnghttp2-14_1.59.0-1ubuntu0.4_arm64.deb
+[1;34m[runtime 06:13:37][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/libperl5.38t64_5.38.2-3.2ubuntu0.7_arm64.deb
+[1;34m[runtime 06:13:44][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1build1_arm64.deb
+[1;34m[runtime 06:13:45][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2build7_arm64.deb
+[1;34m[runtime 06:13:47][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-5ubuntu3.1_arm64.deb
+[1;34m[runtime 06:13:48][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg1-5ubuntu3.1_arm64.deb
+[1;34m[runtime 06:13:49][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libs/libssh/libssh-4_0.10.6-2ubuntu0.6_arm64.deb
+[1;34m[runtime 06:13:51][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/o/openssl/openssl_3.0.13-0ubuntu3.16_arm64.deb
+[1;34m[runtime 06:13:57][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/perl_5.38.2-3.2ubuntu0.7_arm64.deb
+[1;34m[runtime 06:13:59][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/perl-base_5.38.2-3.2ubuntu0.7_arm64.deb
+[1;34m[runtime 06:14:01][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/p/perl/perl-modules-5.38_5.38.2-3.2ubuntu0.7_all.deb
+[1;34m[runtime 06:14:05][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/t/tzdata/tzdata_2026f-0ubuntu0.24.04.1_all.deb
+[1;34m[runtime 06:14:06][0m download https://registry.npmmirror.com/-/binary/python-build-standalone/20261021/cpython-3.12.15+20261021-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
+[1;34m[runtime 06:14:16][0m download https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.102_aarch64.deb
+[1;34m[runtime 06:14:17][0m download https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb
+[1;34m[runtime 06:14:17][0m download https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
+[1;34m[runtime 06:14:18][0m download https://github.com/termux/proot/archive/v5.1.107.102.zip
 patched /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out/arm64-v8a/jniLibs/arm64-v8a/libproot.so: 'libtalloc.so.2' -> 'libtalloc.so' at .dynstr+0x6e8
 patched /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out/arm64-v8a/jniLibs/arm64-v8a/libtalloc.so: 'libtalloc.so.2' -> 'libtalloc.so' at .dynstr+0x720
-[1;34m[runtime 06:03:25][0m download https://npmmirror.com/mirrors/node/v24.22.1/node-v24.22.1-linux-x64.tar.xz
-[1;34m[runtime 06:03:30][0m npm ci @deepseek-ai/dsh@0.2.2-rc.1 (cpu=arm64, pinned lock)
+[1;34m[runtime 06:14:19][0m download https://npmmirror.com/mirrors/node/v24.22.1/node-v24.22.1-linux-x64.tar.xz
+[1;34m[runtime 06:14:29][0m npm ci @deepseek-ai/dsh@0.2.2-rc.1 (cpu=arm64, pinned lock)
 npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
 
-added 594 packages in 19s
-[1;34m[runtime 06:03:49][0m patching DSH (runtime/patches, pinned for 0.2.2-rc.1)
+added 594 packages in 29s
+[1;34m[runtime 06:14:58][0m patching DSH (runtime/patches, pinned for 0.2.2-rc.1)
 DSH patch target: android; selected 229 of 266 declared patches
 cordis-effect-dispose-completion.diff: patched node_modules/@deepseek-ai/cordis/lib/index.js (627409afa06a -> b8b87360ebc6)
 cordis-effect-setup-retention.diff: patched node_modules/@deepseek-ai/cordis/lib/index.js (b8b87360ebc6 -> 88d38fb02b95)
@@ -377,14 +352,14 @@ ohos-piai-empty-models.diff: patched node_modules/@deepseek-ai/dsh-llm-pi-ai/lib
 projection-current-state.diff: patched node_modules/@deepseek-ai/dsh-session-projection/lib/index.js (6ed6c37be5e1 -> 0ac9591a6e67)
 brotli-packed-dictionary.diff: patched node_modules/brotli/dec/dictionary-data.js (e2a9bd8348d0 -> dc056ee845e0)
 
-added 1 package in 1s
-[1;34m[runtime 06:03:51][0m npm ci pnpm@11.28.5 (pinned lock)
+added 1 package in 3s
+[1;34m[runtime 06:15:01][0m npm ci pnpm@11.28.5 (pinned lock)
 
-added 1 package in 1s
+added 1 package in 2s
 pnpm lock: version=11.28.5 integrity=sha512-SEVj0wtMKtJ8t... installed=11.28.5 extra=[] -> ok
-[1;34m[runtime 06:03:53][0m assembling rootfs (xz)
+[1;34m[runtime 06:15:04][0m assembling rootfs (xz)
 rootfs /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out/arm64-v8a/assets/runtime/rootfs-arm64-v8a.tar.xz: 24568 files, 5354 dirs, 1681 symlinks, 745.4 MiB unpacked, 148.4 MiB archive
 wrote /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out/arm64-v8a/assets/runtime/manifest.json
 rootfs ELF objects: 835, wrong-arch: 0, warnings: 0
-[1;34m[runtime 06:05:20][0m arm64-v8a done: 149M archive total, version r15-dsh0.2.2-rc.1-node24.22.1-ubuntu24.04.5-3b2d0e0885ef
+[1;34m[runtime 06:16:23][0m arm64-v8a done: 149M archive total, version r15-dsh0.2.2-rc.1-node24.22.1-ubuntu24.04.5-8c262f00acb7
 wrote /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out/manifest.json

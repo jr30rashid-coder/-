@@ -1,8 +1,8 @@
-dsh-go 1.4.1-ar.3 (11300802, 2026-11-30 08:02 UTC+8) · release · arm64 x64 · star prompt
+dsh-go 1.4.1-ar.4 (11301419, 2026-11-30 14:19 UTC+8) · release · arm64 x64 · star prompt
 runtime verified: arm64 (arm64-v8a), schema 1, 5 files
 runtime verified: x64 (x86_64), schema 1, 5 files
 tawcroot: /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/out-tawcroot
-→ flutter build apk --release --flavor arm64 --target-platform android-arm64 --build-name 1.4.1-ar.3 --build-number 11300802 --dart-define=DSH_APP_VERSION=1.4.1-ar.3+11300802 --dart-define-from-file=../tooling/star-prompt-on.json
+→ flutter build apk --release --flavor arm64 --target-platform android-arm64 --build-name 1.4.1-ar.4 --build-number 11301419 --dart-define=DSH_APP_VERSION=1.4.1-ar.4+11301419 --dart-define-from-file=../tooling/star-prompt-on.json
 Resolving dependencies...
 Downloading packages...
   android_file_picker 2.1.2 (2.2.2 available)
@@ -83,10 +83,10 @@ Note: Recompile with -Xlint:deprecation for details.
 Note: Some input files use unchecked or unsafe operations.
 Note: Recompile with -Xlint:unchecked for details.
 Caught exception: Already watching path: /home/runner/work/_temp/dsh/src/dsh-Go-main/app/android
-Running Gradle task 'assembleArm64Release'...                     604.8s
+Running Gradle task 'assembleArm64Release'...                     576.7s
 ✓ Built build/app/outputs/flutter-apk/app-arm64-release.apk (234.0MB)
 APK JNI class definitions preserved
-→ flutter build apk --release --flavor x64 --target-platform android-x64 --build-name 1.4.1-ar.3 --build-number 11300802 --dart-define=DSH_APP_VERSION=1.4.1-ar.3+11300802 --dart-define-from-file=../tooling/star-prompt-on.json
+→ flutter build apk --release --flavor x64 --target-platform android-x64 --build-name 1.4.1-ar.4 --build-number 11301419 --dart-define=DSH_APP_VERSION=1.4.1-ar.4+11301419 --dart-define-from-file=../tooling/star-prompt-on.json
 Resolving dependencies...
 Downloading packages...
   android_file_picker 2.1.2 (2.2.2 available)
@@ -156,10 +156,10 @@ If you are a plugin author, please migrate your plugin to Built-in Kotlin using 
 Font asset "DshIcons.ttf" was tree-shaken, reducing it from 53796 to 49988 bytes (7.1% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.
 Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 1645184 to 4108 bytes (99.8% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.
 Caught exception: Already watching path: /home/runner/work/_temp/dsh/src/dsh-Go-main/app/android
-Running Gradle task 'assembleX64Release'...                       321.6s
+Running Gradle task 'assembleX64Release'...                       291.9s
 ✓ Built build/app/outputs/flutter-apk/app-x64-release.apk (247.6MB)
 APK JNI class definitions preserved
 
-dsh-go 1.4.1-ar.3 (11300802, 2026-11-30 08:02 UTC+8)
+dsh-go 1.4.1-ar.4 (11301419, 2026-11-30 14:19 UTC+8)
   app/build/app/outputs/flutter-apk/app-arm64-release.apk
   app/build/app/outputs/flutter-apk/app-x64-release.apk

@@ -1,6 +1,6 @@
-DSH Go 1.4.1-ar.3+11300802 (2026-11-30 08:02 UTC+8)
+DSH Go 1.4.1-ar.4+11301419 (2026-11-30 14:19 UTC+8)
 /home/runner/work/_temp/dsh/src/dsh-Go-main/dist:
-  60b672149d93a17d3023b626a16cdb875fdaa5c6d42da12229a9fd37e1235922  dsh-go-1.4.1-ar.3-arm64.apk
+  89155c7ed3979cdf0d5b1199c16d8ece8deeda6662fdfdcd230838b2eeef8960  dsh-go-1.4.1-ar.4-arm64.apk
   update.json
 
-gh release create v1.4.1-ar.3 /home/runner/work/_temp/dsh/src/dsh-Go-main/dist/* --repo jr30rashid-coder/- --title 'DSH Go 1.4.1-ar.3' --notes-file notes.md
+gh release create v1.4.1-ar.4 /home/runner/work/_temp/dsh/src/dsh-Go-main/dist/* --repo jr30rashid-coder/- --title 'DSH Go 1.4.1-ar.4' --notes-file notes.md
