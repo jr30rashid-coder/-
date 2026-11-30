@@ -1,9 +1,12 @@
-name: Build OFM Android APK
+name: Build Our Free Model Android APK
 
 on:
   push:
     branches:
-      - '**'
+      - "**"
+    paths:
+      - "ofm-android/**"
+      - ".github/workflows/build-ofm-android.yml"
   workflow_dispatch:
 
 permissions:
@@ -11,81 +14,129 @@ permissions:
 
 jobs:
   build-apk:
-    name: Test & Build Signed OFM Mobile APK
+    name: Build, Emulator-Install Verify & Release OFM APK
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: "8.11.1"
 
-      - name: Generate Release Signing Keystore
+      - name: Verify Persistent PKCS12 Keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/ofm-release.jks" \
+          keytool -list -v \
+            -keystore ofm-android/keystore/ofm-release.p12 \
             -storetype PKCS12 \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -alias ofmkey \
-            -storepass ofmandroid123 \
-            -keypass ofmandroid123 \
-            -dname "CN=Our Free Model Mobile, OU=Mobile, O=OFM, L=Doha, S=Doha, C=QA"
+            -storepass ofmandroid123
 
       - name: Run Unit Tests & Assemble Signed Release APK
-        env:
-          OFM_KEYSTORE_PATH: ${{ runner.temp }}/ofm-release.jks
-          OFM_STORE_PASSWORD: ofmandroid123
-          OFM_KEY_ALIAS: ofmkey
-          OFM_KEY_PASSWORD: ofmandroid123
         run: |
           gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
-      - name: Package & Verify Signed APK
+      - name: Deep Binary Audit (zipalign + apksigner V1/V2/V3 + aapt2 badging)
         run: |
           mkdir -p dist-apk
-          cp ofm-android/app/build/outputs/apk/release/app-release.apk dist-apk/OurFreeModel-Android-v2.9.2.apk
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose dist-apk/OurFreeModel-Android-v2.9.2.apk
-          (cd dist-apk && sha256sum OurFreeModel-Android-v2.9.2.apk > SHA256SUMS.txt)
+          APK_SRC=$(find ofm-android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "Found built APK: $APK_SRC"
+          cp "$APK_SRC" dist-apk/OurFreeModel-Android-v2.9.3.apk
+
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
+
+          echo "=== 1. Verifying 4-byte ZIP Alignment ==="
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.3.apk
+          echo "zipalign 4-byte check: PASSED"
+
+          echo "=== 2. Verifying APK Signatures (V1 + V2 + V3) ==="
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.3.apk)
+          echo "$SIGN_OUT"
+          echo "$SIGN_OUT" | grep -q "Verified using v1 scheme (JAR signing): true"
+          echo "$SIGN_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+          echo "$SIGN_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+
+          echo "=== 3. Inspecting Compiled Manifest & Badging ==="
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.3.apk)
+          echo "$BADGING" | head -n 35
+          if echo "$BADGING" | grep -qi "testOnly"; then
+            echo "ERROR: APK has testOnly flag!"
+            exit 1
+          fi
+          if echo "$BADGING" | grep -qi "FOREGROUND_SERVICE_SPECIAL_USE"; then
+            echo "ERROR: High-risk FOREGROUND_SERVICE_SPECIAL_USE still present!"
+            exit 1
+          fi
+
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.3.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
+
+      - name: Enable KVM for Hardware-Accelerated Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Real Android 14 OS Install & Launch Smoke Test (adb install + MainActivity)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            echo "=== Installing APK on real Android 14 PackageManager ==="
+            adb install -r dist-apk/OurFreeModel-Android-v2.9.3.apk
+            adb shell pm path io.ebonyvinyl.ofm.mobile
+            echo "=== Launching MainActivity ==="
+            adb shell am start -W -n io.ebonyvinyl.ofm.mobile/.MainActivity
+            sleep 5
+            PID=$(adb shell pidof io.ebonyvinyl.ofm.mobile | tr -d '\r')
+            echo "Verified running process PID: $PID"
+            if [ -z "$PID" ]; then
+              echo "ERROR: App process died after launch!"
+              adb logcat -d -t 120
+              exit 1
+            fi
+            echo "REAL ANDROID INSTALL + LAUNCH VERIFICATION PASSED!"
 
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.2-APK
+          name: OurFreeModel-Android-v2.9.3-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.2.apk
+            dist-apk/OurFreeModel-Android-v2.9.3.apk
             dist-apk/SHA256SUMS.txt
           if-no-files-found: error
-          retention-days: 90
 
-      - name: Publish Direct Download APK Release
+      - name: Publish Verified APK Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="ofm-mobile-v2.9.2"
+          TAG="ofm-mobile-v2.9.3"
+          TITLE="Our Free Model Mobile v2.9.3 — نسخة أندرويد محدّثة ومفحوصة"
+          NOTES="✅ Verified via real Android 14 PackageManager (\`adb install\`) + \`MainActivity\` launch test + V1/V2/V3 \`apksigner\` + \`zipalign\`.\n\n### التحسينات في الإصدار 2.9.3 لحل مشكلة عدم قبول التثبيت:\n- إزالة إذن \`FOREGROUND_SERVICE_SPECIAL_USE\` وربط \`0.0.0.0\` و \`usesCleartextTraffic\` العام التي تتسبب بحظر الحزمة من Google Play Protect / حظر الحماية التلقائي في أندرويد 14/15.\n- تفعيل التوقيع الثلاثي الكامل **V1 + V2 + V3** بمفتاح ثابت وإزالة \`dependenciesInfo\` المشفر.\n- تفعيل \`extractNativeLibs=true\` و \`useLegacyPackaging=true\` لضمان توافق فك المكتبات الأصلية على جميع هواتف Samsung و Xiaomi و Honor و Huawei و Oppo (أندرويد 7.0 إلى أندرويد 16)."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              dist-apk/OurFreeModel-Android-v2.9.2.apk \
-              dist-apk/SHA256SUMS.txt \
-              --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" \
-              dist-apk/OurFreeModel-Android-v2.9.2.apk \
-              dist-apk/SHA256SUMS.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/SHA256SUMS.txt \
               --target "${{ github.sha }}" \
-              --title "Our Free Model Mobile v2.9.2 (Android APK)" \
-              --notes "Signed Android APK (Arabic RTL + English LTR) with built-in AI Chat UI, Kilo & OpenCode v2.2.3 keyless free lanes, 77 Aggregate providers, Fallback Chains, and on-device OpenAI/Anthropic Gateway (127.0.0.1:18900/v1)."
+              --title "$TITLE" \
+              --latest \
+              --notes "$NOTES"
+          fi
+          # Also update v2.9.2 asset so old download links serve the fixed installable build
+          if gh release view "ofm-mobile-v2.9.2" >/dev/null 2>&1; then
+            cp dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/OurFreeModel-Android-v2.9.2.apk
+            gh release upload "ofm-mobile-v2.9.2" dist-apk/OurFreeModel-Android-v2.9.2.apk --clobber
           fi

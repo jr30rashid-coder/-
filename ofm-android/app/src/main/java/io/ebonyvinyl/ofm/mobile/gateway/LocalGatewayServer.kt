@@ -68,19 +68,24 @@ class LocalGatewayServer(
         return try {
             val lb = ServerSocket()
             lb.reuseAddress = true
-            lb.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), settings.gatewayPort))
+            lb.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), settings.gatewayPort))
             loopbackSocket = lb
             boundLoopbackPort = lb.localPort
 
             if (settings.lanRelayEnabled) {
-                runCatching {
-                    val lan = ServerSocket()
-                    lan.reuseAddress = true
-                    lan.bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), settings.lanPort))
-                    lanSocket = lan
-                    boundLanPort = lan.localPort
-                }.onFailure { err ->
-                    lastError = "LAN port ${settings.lanPort}: ${err.message}"
+                val wifiIp = detectLocalIpv4Addresses().firstOrNull()
+                if (wifiIp != null) {
+                    runCatching {
+                        val lan = ServerSocket()
+                        lan.reuseAddress = true
+                        lan.bind(InetSocketAddress(InetAddress.getByName(wifiIp), settings.lanPort))
+                        lanSocket = lan
+                        boundLanPort = lan.localPort
+                    }.onFailure { err ->
+                        lastError = "LAN port ${settings.lanPort}: ${err.message}"
+                    }
+                } else {
+                    lastError = "Connect to Wi-Fi first to bind LAN address"
                 }
             }
 

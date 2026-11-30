@@ -1,6 +1,19 @@
-# نماذجنا المجانية OFM — نسخة الهاتف (Android Mobile Edition)
+# نماذجنا المجانية OFM — نسخة الهاتف (Android Mobile Edition v2.9.3)
 
 نسخة أندرويد أصلية (`Kotlin` + `Jetpack Compose` + `Material 3`) مبنية على بروتوكولات ومحرك المستودع المفتوح المصدر [`Ebony-Vinyl/dsh-our-free-model`](https://github.com/Ebony-Vinyl/dsh-our-free-model) (`v2.9.2`)، ومصممة للعمل مباشرة على الهواتف الذكية بواجهة عربية (`RTL`) وإنجليزية (`LTR`).
+
+## 📥 التحميل المباشر لملف التثبيت (APK)
+- **التحميل المباشر (`v2.9.3` — مفحوص عبر `adb install` و `apksigner V1+V2+V3`):**
+  [`OurFreeModel-Android-v2.9.3.apk`](https://github.com/jr30rashid-coder/-/releases/download/ofm-mobile-v2.9.3/OurFreeModel-Android-v2.9.3.apk)
+- **صفحة الإصدار:**
+  [`ofm-mobile-v2.9.3`](https://github.com/jr30rashid-coder/-/releases/tag/ofm-mobile-v2.9.3)
+
+### ملاحظات التثبيت السلس على الهاتف:
+1. احذف أي نسخة سابقة غير مكتملة من مجلد **التنزيلات (Downloads)** ثم حمّل ملف `OurFreeModel-Android-v2.9.3.apk` عبر متصفح **Chrome** حتى يكتمل التحميل بالكامل (~11 ميجابايت).
+2. إذا ظهرت نافذة فحص **Google Play Protect** بسبب أن التطبيق من خارج متجر Play، اضغط **«مزيد من التفاصيل (More details)»** ثم **«التثبيت على أي حال (Install anyway)»**.
+3. على هواتف **Samsung الحديثة (One UI 6/7)**: تأكد من إيقاف خيار **«الحظر التلقائي / Auto Blocker»** مؤقتاً من *(الضبط ← الأمان والخصوصية ← الحظر التلقائي)* لأنه يمنع تثبيت جميع ملفات APK الخارجية.
+
+---
 
 ## أبرز المميزات المنفّذة في نسخة الهاتف
 1. **شاشة محادثة ذكاء اصطناعي متكاملة (Chat UI):**
@@ -15,8 +28,8 @@
    - يضم سجل المزودين الكامل (`providers_registry.json`) لإضافة مفاتيحك الخاصة واكتشاف النماذج عبر `/models`، مع دعم صيغتي OpenAI Chat و Anthropic Messages.
    - سلاسل تبديل تلقائي (`combo:<name>`) تنتقل للنموذج البديل تلقائياً عند ضغط الشبكة (`429`).
 4. **بوابة API محلية على الهاتف (`Local Gateway`):**
-   - خادم HTTP محلي يعمل على `http://127.0.0.1:18900/v1` مع خدمة خلفية (`Foreground Service`) ومفتاح حماية خاص (`ofm-...`) لتوصيل تطبيقات الهاتف الأخرى (مثل `Termux`، `Claude Code`، `ChatterUI`، `Maid`).
-   - دعم اختياري لمُرحّل الشبكة المحلية (`Wi-Fi LAN Relay`) بمفتاح مستقل.
+   - خادم HTTP محلي آمن يعمل على `http://127.0.0.1:18900/v1` بمفتاح حماية خاص (`ofm-...`) لتوصيل تطبيقات الهاتف الأخرى (مثل `Termux`، `Claude Code`، `ChatterUI`، `Maid`).
+   - دعم اختياري لمُرحّل الشبكة المحلية (`Wi-Fi LAN Relay`) عبر عنوان الواي فاي المحلي بمفتاح مستقل، مع أذونات نظيفة تماماً (`INTERNET` و `ACCESS_NETWORK_STATE` فقط).
 5. **الاستئناف التلقائي وموفر الـ Tokens ولوحة الإحصائيات:**
    - استئناف تلقائي عند انقطاع البث بعد التفكير الطويل، وضغط السجلات الطويلة، وسجل طلبات تفصيلي.
 
@@ -24,5 +37,5 @@
 ```bash
 gradle -p ofm-android testDebugUnitTest assembleRelease
 ```
-ينتج ملف التثبيت الموقع والجاهز للهاتف في المسار:
+ينتج ملف التثبيت الموقع (`V1 + V2 + V3`) والجاهز للهاتف في المسار:
 `ofm-android/app/build/outputs/apk/release/app-release.apk`

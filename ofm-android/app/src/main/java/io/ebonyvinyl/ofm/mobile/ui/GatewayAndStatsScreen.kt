@@ -247,7 +247,7 @@ fun GatewayScreen(
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             if (state.lanAddresses.isEmpty()) {
                                 Text(
-                                    text = "0.0.0.0:$lanPort/v1 (Connect Wi-Fi to view LAN IP)",
+                                    text = if (isAr) "اتصل بشبكة Wi-Fi لعرض عنوان الشبكة المحلية" else "Connect to Wi-Fi to view LAN endpoint",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp
                                 )

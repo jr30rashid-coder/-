@@ -1,15 +1,11 @@
 package io.ebonyvinyl.ofm.mobile.ui
 
 import android.app.Application
-import android.content.Intent
-import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.ebonyvinyl.ofm.mobile.data.OfmLocalStore
 import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
-import io.ebonyvinyl.ofm.mobile.gateway.GatewayForegroundService
-import io.ebonyvinyl.ofm.mobile.gateway.GatewayServiceBridge
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
@@ -117,10 +113,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             },
             onUsageRecorded = { record -> appendUsageRecord(record) }
         )
-
-        GatewayServiceBridge.onStopRequestedFromNotification = {
-            stopGateway()
-        }
 
         // Refresh upstream free rosters automatically on startup
         refreshCatalog()
@@ -676,20 +668,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     fun startGateway() {
         val settings = _uiState.value.settings
         val ok = gatewayServer.start(settings)
-        val app = getApplication<Application>()
-        if (ok) {
-            val svcIntent = Intent(app, GatewayForegroundService::class.java).apply {
-                putExtra(GatewayForegroundService.EXTRA_PORT, gatewayServer.boundLoopbackPort ?: settings.gatewayPort)
-                putExtra(GatewayForegroundService.EXTRA_IS_AR, settings.language == "ar")
-            }
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    app.startForegroundService(svcIntent)
-                } else {
-                    app.startService(svcIntent)
-                }
-            }
-        }
         _uiState.update {
             it.copy(
                 gatewayRunning = ok,
@@ -703,10 +681,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopGateway() {
         gatewayServer.stop()
-        val app = getApplication<Application>()
-        runCatching {
-            app.stopService(Intent(app, GatewayForegroundService::class.java))
-        }
         _uiState.update {
             it.copy(
                 gatewayRunning = false,

@@ -1,14 +1,9 @@
 package io.ebonyvinyl.ofm.mobile
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,9 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.ebonyvinyl.ofm.mobile.ui.ChatScreen
 import io.ebonyvinyl.ofm.mobile.ui.DashboardSettingsScreen
@@ -58,13 +51,6 @@ fun OfmMobileApp(vm: OfmViewModel) {
     val state by vm.uiState.collectAsState()
     val isAr = state.settings.language == "ar"
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    val context = LocalContext.current
-
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        vm.startGateway()
-    }
 
     OfmMobileTheme(
         themeMode = state.settings.themeMode,
@@ -142,18 +128,7 @@ fun OfmMobileApp(vm: OfmViewModel) {
 
                     3 -> GatewayScreen(
                         state = state,
-                        onStartGateway = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                vm.startGateway()
-                            }
-                        },
+                        onStartGateway = vm::startGateway,
                         onStopGateway = vm::stopGateway,
                         onRotateKey = vm::rotateGatewayKey,
                         onUpdateSettings = vm::updateSettings
