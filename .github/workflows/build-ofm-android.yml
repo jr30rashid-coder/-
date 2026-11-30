@@ -6,6 +6,9 @@ on:
       - '**'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Test & Build Signed OFM Mobile APK
@@ -17,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -67,3 +70,22 @@ jobs:
             dist-apk/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish Direct Download APK Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ofm-mobile-v2.9.2"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist-apk/OurFreeModel-Android-v2.9.2.apk \
+              dist-apk/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "$TAG" \
+              dist-apk/OurFreeModel-Android-v2.9.2.apk \
+              dist-apk/SHA256SUMS.txt \
+              --target "${{ github.sha }}" \
+              --title "Our Free Model Mobile v2.9.2 (Android APK)" \
+              --notes "Signed Android APK (Arabic RTL + English LTR) with built-in AI Chat UI, Kilo & OpenCode v2.2.3 keyless free lanes, 77 Aggregate providers, Fallback Chains, and on-device OpenAI/Anthropic Gateway (127.0.0.1:18900/v1)."
+          fi
