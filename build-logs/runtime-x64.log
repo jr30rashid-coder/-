@@ -1,0 +1,22 @@
+[1;34m[runtime 05:46:58][0m === x86_64 ===
+[1;34m[runtime 05:46:58][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-amd64.tar.gz
+[1;34m[runtime 05:47:03][0m download https://npmmirror.com/mirrors/node/v24.22.1/node-v24.22.1-linux-x64.tar.xz
+[1;34m[runtime 05:47:15][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/g/git/git_2.43.0-1ubuntu7.4_amd64.deb
+[1;34m[runtime 05:47:17][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/b/brotli/libbrotli1_1.1.0-2build2_amd64.deb
+[1;34m[runtime 05:47:19][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/c/curl/libcurl3t64-gnutls_8.5.0-2ubuntu10.16_amd64.deb
+[1;34m[runtime 05:47:21][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/e/expat/libexpat1_2.6.1-2ubuntu0.6_amd64.deb
+curl: (22) The requested URL returned error: 404
+[1;34m[runtime 05:47:22][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libexpat1_2.6.1-2ubuntu0.6_amd64.deb
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+[1;34m[runtime 05:48:20][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/g/gdbm/libgdbm-compat4t64_1.23-5.1build1_amd64.deb
+[1;34m[runtime 05:48:21][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/g/gdbm/libgdbm6t64_1.23-5.1build1_amd64.deb
+[1;34m[runtime 05:48:22][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.10_amd64.deb
+curl: (22) The requested URL returned error: 404
+[1;34m[runtime 05:48:23][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libgssapi-krb5-2_1.20.1-6ubuntu2.10_amd64.deb
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+[1;34m[runtime 05:49:56][0m 自留回落不可用：未配置 RUNTIME_INPUT_STORE_URL
+[1;31m[runtime] error:[0m download failed for /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/.cache/ubuntu/debs/libgssapi-krb5-2_1.20.1-6ubuntu2.10_amd64.deb

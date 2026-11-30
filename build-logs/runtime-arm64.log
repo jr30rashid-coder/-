@@ -1,0 +1,26 @@
+[1;34m[runtime 05:43:59][0m === arm64-v8a ===
+[1;34m[runtime 05:43:59][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz
+[1;34m[runtime 05:44:04][0m download https://npmmirror.com/mirrors/node/v24.22.1/node-v24.22.1-linux-arm64.tar.xz
+[1;34m[runtime 05:44:13][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/ca-certificates/ca-certificates_20260816ubuntu0.24.04.1_all.deb
+curl: (22) The requested URL returned error: 404
+[1;34m[runtime 05:44:14][0m download https://launchpad.net/ubuntu/+archive/primary/+files/ca-certificates_20260816ubuntu0.24.04.1_all.deb
+curl: (22) The requested URL returned error: 503
+[1;34m[runtime 05:44:45][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/git/git_2.43.0-1ubuntu7.4_arm64.deb
+[1;34m[runtime 05:44:48][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/git/git-man_2.43.0-1ubuntu7.4_all.deb
+[1;34m[runtime 05:44:51][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/b/brotli/libbrotli1_1.1.0-2build2_arm64.deb
+[1;34m[runtime 05:44:53][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/c/curl/libcurl3t64-gnutls_8.5.0-2ubuntu10.16_arm64.deb
+[1;34m[runtime 05:44:55][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/libe/liberror-perl/liberror-perl_0.17029-2_all.deb
+[1;34m[runtime 05:44:56][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/e/expat/libexpat1_2.6.1-2ubuntu0.6_arm64.deb
+curl: (22) The requested URL returned error: 404
+[1;34m[runtime 05:44:56][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libexpat1_2.6.1-2ubuntu0.6_arm64.deb
+[1;34m[runtime 05:44:58][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/gdbm/libgdbm-compat4t64_1.23-5.1build1_arm64.deb
+[1;34m[runtime 05:44:59][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/g/gdbm/libgdbm6t64_1.23-5.1build1_arm64.deb
+[1;34m[runtime 05:45:00][0m download https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/k/krb5/libgssapi-krb5-2_1.20.1-6ubuntu2.10_arm64.deb
+curl: (22) The requested URL returned error: 404
+[1;34m[runtime 05:45:01][0m download https://launchpad.net/ubuntu/+archive/primary/+files/libgssapi-krb5-2_1.20.1-6ubuntu2.10_arm64.deb
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+[1;34m[runtime 05:46:58][0m 自留回落不可用：未配置 RUNTIME_INPUT_STORE_URL
+[1;31m[runtime] error:[0m download failed for /home/runner/work/_temp/dsh/src/dsh-Go-main/runtime/.cache/ubuntu/debs/libgssapi-krb5-2_1.20.1-6ubuntu2.10_arm64.deb
