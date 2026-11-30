@@ -61,6 +61,7 @@ jobs:
             --ks-pass pass:ofmandroid123 \
             --ks-key-alias ofmkey \
             --key-pass pass:ofmandroid123 \
+            --min-sdk-version 21 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -71,7 +72,7 @@ jobs:
           "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.3.apk
           echo "::notice title=ZipAlign::4-byte ZIP alignment verified OK"
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.3.apk)
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.3.apk)
           echo "$SIGN_OUT"
           SIGN_SUMMARY=$(echo "$SIGN_OUT" | tr '\n' ' ' | cut -c1-450)
           echo "::notice title=ApkSigner::$SIGN_SUMMARY"
