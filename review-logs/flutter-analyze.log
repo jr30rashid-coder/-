@@ -56,5 +56,9 @@ Got dependencies!
 52 packages have newer versions incompatible with dependency constraints.
 Try `flutter pub outdated` for more information.
 Analyzing app...                                                
-No issues found! (ran in 49.8s)
-analyze exit=0
+
+warning • Two keys in a map literal shouldn't be equal. Change or remove the duplicate key • test/update/beta_channel_test.dart:135:9 • equal_keys_in_map
+warning • Two keys in a map literal shouldn't be equal. Change or remove the duplicate key • test/update/mirror_config_test.dart:78:73 • equal_keys_in_map
+
+2 issues found. (ran in 61.1s)
+analyze exit=1
