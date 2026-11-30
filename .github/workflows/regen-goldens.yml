@@ -89,7 +89,7 @@ jobs:
           set +e
           cd "$DSSH/app"
           find test -path '*/goldens/*.png' | sort | xargs md5sum > /tmp/goldens-before.md5 2>/dev/null
-          files=$(grep -rl 'matchesGoldenFile' test --include='*.dart' | grep -vE 'support\.dart|golden_harness\.dart' | sort | tr '\n' ' ')
+          files=$( { grep -rl 'matchesGoldenFile' test --include='*.dart' | grep -vE 'support\.dart|golden_harness\.dart'; find test -type d -name goldens -exec dirname {} \;; find test -type f -name '*golden*.dart' -not -path 'test/support/*'; } | sort -u | tr '\n' ' ')
           echo "golden test files: $(echo $files | wc -w)"
           flutter test --update-goldens $files 2>&1 | tail -15
           exit 0
