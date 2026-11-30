@@ -108,20 +108,19 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: default
+          target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
-            echo "=== Installing APK on real Android 14 PackageManager ==="
-            INSTALL_OUT=$(adb install -r dist-apk/OurFreeModel-Android-v2.9.3.apk 2>&1)
-            echo "$INSTALL_OUT"
+            echo "::notice title=EmulatorBoot::Android 14 (API 34) emulator booted"
+            INSTALL_OUT=$(adb install -r dist-apk/OurFreeModel-Android-v2.9.3.apk 2>&1 | tr '\n' ' ')
+            echo "adb install output: $INSTALL_OUT"
+            echo "::notice title=AdbInstall::$INSTALL_OUT"
             echo "$INSTALL_OUT" | grep -q "Success"
             PM_PATH=$(adb shell pm path io.ebonyvinyl.ofm.mobile | tr -d '\r')
-            echo "Installed path: $PM_PATH"
-            echo "=== Launching MainActivity ==="
             START_OUT=$(adb shell am start -W -n io.ebonyvinyl.ofm.mobile/.MainActivity 2>&1 | tr '\n' ' ')
-            echo "$START_OUT"
+            echo "am start output: $START_OUT"
             sleep 5
             PID=$(adb shell pidof io.ebonyvinyl.ofm.mobile | tr -d '\r')
             echo "Verified running process PID: $PID"
@@ -130,7 +129,7 @@ jobs:
               echo "::error title=LaunchCrash::App process died: $CRASH_LOG"
               exit 1
             fi
-            echo "::notice title=Android14EmulatorTest::adb install Success ($PM_PATH) & MainActivity running alive (PID=$PID)"
+            echo "::notice title=Android14EmulatorTest::adb install Success ($PM_PATH) | am start ($START_OUT) | Alive PID=$PID"
 
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
