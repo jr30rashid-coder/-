@@ -96,10 +96,19 @@ jobs:
 
       - name: Build the Android runtime bundles
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cd "$DSSH"
-          runtime/build-runtime.sh arm64-v8a 2>&1 | tail -20
-          runtime/build-runtime.sh x86_64 2>&1 | tail -20
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
+          set +e
+          runtime/build-runtime.sh arm64-v8a > "$GITHUB_WORKSPACE/build-logs/runtime-arm64.log" 2>&1
+          a=$?
+          runtime/build-runtime.sh x86_64 > "$GITHUB_WORKSPACE/build-logs/runtime-x64.log" 2>&1
+          b=$?
+          set -e
+          tail -20 "$GITHUB_WORKSPACE/build-logs/runtime-arm64.log"
+          tail -20 "$GITHUB_WORKSPACE/build-logs/runtime-x64.log"
+          echo "runtime exits: arm64=$a x64=$b"
+          [ "$a" = 0 ] && [ "$b" = 0 ]
           python3 -I tooling/check_runtime_bundle.py arm64 x64
 
       - name: Resolve packages (dsh_client)
