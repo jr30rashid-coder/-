@@ -173,8 +173,6 @@ ThemeData _build(
     scaffoldBackgroundColor: scheme.surface,
     canvasColor: scheme.surface,
     textTheme: textTheme,
-    // Arabic UI: bundled NotoSansArabic catches glyphs the device fonts lack.
-    fontFamilyFallback: const ['NotoSansArabic'],
     extensions: [colors, surfaces, themeStyle],
     pageTransitionsTheme: transitions,
     visualDensity: VisualDensity.standard,
