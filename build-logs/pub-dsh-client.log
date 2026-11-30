@@ -2,7 +2,7 @@ Resolving dependencies...
 Downloading packages...
   _fe_analyzer_shared 110.0.0 (111.0.0 available)
   analyzer 14.6.0 (14.7.0 available)
-  cli_util 0.6.0 (0.6.1 available)
+  cli_util 0.6.0 (0.6.2 available)
   coverage 1.16.0 (1.16.2 available)
   crypto 3.0.7 (3.0.8 available)
   sqlite3 3.9.1 (3.9.2 available)
