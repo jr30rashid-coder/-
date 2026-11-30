@@ -57,8 +57,12 @@ Got dependencies!
 Try `flutter pub outdated` for more information.
 Analyzing app...                                                
 
+   info • Type could be non-nullable. Try changing the type to be non-nullable • lib/ui/theme/typography.dart:40:24 • unnecessary_nullable_for_final_variable_declarations
+  error • The argument for the named parameter 'fontFamilyFallback' was already specified. Try removing one of the named arguments, or correcting one of the names to reference a different named parameter • lib/ui/theme/typography.dart:209:7 • duplicate_named_argument
+  error • The argument for the named parameter 'fontFamilyFallback' was already specified. Try removing one of the named arguments, or correcting one of the names to reference a different named parameter • lib/ui/theme/typography.dart:219:7 • duplicate_named_argument
+  error • The argument for the named parameter 'fontFamilyFallback' was already specified. Try removing one of the named arguments, or correcting one of the names to reference a different named parameter • lib/ui/theme/typography.dart:229:7 • duplicate_named_argument
 warning • Two keys in a map literal shouldn't be equal. Change or remove the duplicate key • test/update/beta_channel_test.dart:135:9 • equal_keys_in_map
 warning • Two keys in a map literal shouldn't be equal. Change or remove the duplicate key • test/update/mirror_config_test.dart:78:73 • equal_keys_in_map
 
-2 issues found. (ran in 61.1s)
+6 issues found. (ran in 49.3s)
 analyze exit=1
