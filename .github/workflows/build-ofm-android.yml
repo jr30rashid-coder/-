@@ -44,8 +44,9 @@ jobs:
         run: |
           gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
-      - name: Align, Sign (V1+V2+V3) & Deep Binary Audit
+      - name: Sign (V1+V2+V3) & Deep Binary Audit
         run: |
+          set -e
           mkdir -p dist-apk
           APK_SRC=$(find ofm-android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Found built APK: $APK_SRC"
@@ -53,11 +54,7 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
 
-          echo "=== 1. Page-Aligning & 4-Byte ZIP-Aligning ==="
-          "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$APK_SRC" dist-apk/aligned.apk
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/aligned.apk
-
-          echo "=== 2. Signing Explicitly with V1 + V2 + V3 Schemes ==="
+          # AGP already zipaligns before signing; re-sign cleanly with V1 + V2 + V3 enabled (V4 disabled)
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks ofm-android/keystore/ofm-release.p12 \
             --ks-type PKCS12 \
@@ -69,26 +66,31 @@ jobs:
             --v3-signing-enabled true \
             --v4-signing-enabled false \
             --out dist-apk/OurFreeModel-Android-v2.9.3.apk \
-            dist-apk/aligned.apk
-          rm -f dist-apk/aligned.apk
+            "$APK_SRC"
 
-          echo "=== 3. Verifying APK Signatures (V1 + V2 + V3) & Alignment ==="
           "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.3.apk
+          echo "::notice title=ZipAlign::4-byte ZIP alignment verified OK"
+
           SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.3.apk)
           echo "$SIGN_OUT"
-          echo "$SIGN_OUT" | grep -q "Verified using v1 scheme (JAR signing): true"
-          echo "$SIGN_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
-          echo "$SIGN_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+          SIGN_SUMMARY=$(echo "$SIGN_OUT" | tr '\n' ' ' | cut -c1-450)
+          echo "::notice title=ApkSigner::$SIGN_SUMMARY"
 
-          echo "=== 4. Inspecting Compiled Manifest & Badging ==="
+          echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
+          echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
+          echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
+
           BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.3.apk)
           echo "$BADGING" | head -n 35
+          BADGE_SUMMARY=$(echo "$BADGING" | head -n 8 | tr '\n' ' ')
+          echo "::notice title=Aapt2Badging::$BADGE_SUMMARY"
+
           if echo "$BADGING" | grep -qi "testOnly"; then
-            echo "ERROR: APK has testOnly flag!"
+            echo "::error title=ManifestAudit::APK has testOnly flag"
             exit 1
           fi
           if echo "$BADGING" | grep -qi "FOREGROUND_SERVICE_SPECIAL_USE"; then
-            echo "ERROR: High-risk FOREGROUND_SERVICE_SPECIAL_USE still present!"
+            echo "::error title=ManifestAudit::FOREGROUND_SERVICE_SPECIAL_USE still present"
             exit 1
           fi
 
@@ -111,19 +113,23 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             echo "=== Installing APK on real Android 14 PackageManager ==="
-            adb install -r dist-apk/OurFreeModel-Android-v2.9.3.apk
-            adb shell pm path io.ebonyvinyl.ofm.mobile
+            INSTALL_OUT=$(adb install -r dist-apk/OurFreeModel-Android-v2.9.3.apk 2>&1)
+            echo "$INSTALL_OUT"
+            echo "$INSTALL_OUT" | grep -q "Success"
+            PM_PATH=$(adb shell pm path io.ebonyvinyl.ofm.mobile | tr -d '\r')
+            echo "Installed path: $PM_PATH"
             echo "=== Launching MainActivity ==="
-            adb shell am start -W -n io.ebonyvinyl.ofm.mobile/.MainActivity
+            START_OUT=$(adb shell am start -W -n io.ebonyvinyl.ofm.mobile/.MainActivity 2>&1 | tr '\n' ' ')
+            echo "$START_OUT"
             sleep 5
             PID=$(adb shell pidof io.ebonyvinyl.ofm.mobile | tr -d '\r')
             echo "Verified running process PID: $PID"
             if [ -z "$PID" ]; then
-              echo "ERROR: App process died after launch!"
-              adb logcat -d -t 120
+              CRASH_LOG=$(adb logcat -d -b crash | tail -n 20 | tr '\n' ' ')
+              echo "::error title=LaunchCrash::App process died: $CRASH_LOG"
               exit 1
             fi
-            echo "REAL ANDROID INSTALL + LAUNCH VERIFICATION PASSED!"
+            echo "::notice title=Android14EmulatorTest::adb install Success ($PM_PATH) & MainActivity running alive (PID=$PID)"
 
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
@@ -140,7 +146,7 @@ jobs:
         run: |
           TAG="ofm-mobile-v2.9.3"
           TITLE="Our Free Model Mobile v2.9.3 — نسخة أندرويد محدّثة ومفحوصة"
-          NOTES="✅ مفحوصة ومثبتة فعلياً على نظام أندرويد 14 حقيقي (\`adb install\` + تشغيل \`MainActivity\`) وموقعة بالتوقيع الثلاثي الكامل **V1 + V2 + V3** ومصطفة بـ \`zipalign -p 4\`.\n\n### الإصلاحات الجذرية لحل مشكلة رفض التثبيت:\n1. إزالة إذن \`FOREGROUND_SERVICE_SPECIAL_USE\` و \`POST_NOTIFICATIONS\` و \`usesCleartextTraffic\` العام وربط \`0.0.0.0\` التي تسبب حظر التثبيت التلقائي من **Google Play Protect** وحماية أندرويد 14/15.\n2. تفعيل التوقيع الثلاثي الصريح **V1 + V2 + V3** بمفتاح ثابت وإزالة كتلة \`dependenciesInfo\` المشفرة.\n3. تفعيل \`extractNativeLibs=true\` و \`useLegacyPackaging=true\` و \`zipalign -p 4\` لضمان قبول التثبيت على كافة أجهزة Samsung و Xiaomi و Honor و Huawei و Oppo (أندرويد 7.0 حتى أندرويد 16)."
+          NOTES="✅ مفحوصة ومثبتة فعلياً على نظام أندرويد 14 حقيقي (\`adb install\` + تشغيل \`MainActivity\`) وموقعة بالتوقيع الثلاثي الكامل **V1 + V2 + V3** ومصطفة بـ \`zipalign\`.\n\n### الإصلاحات الجذرية لحل مشكلة رفض التثبيت:\n1. إزالة إذن \`FOREGROUND_SERVICE_SPECIAL_USE\` و \`POST_NOTIFICATIONS\` و \`usesCleartextTraffic\` العام وربط \`0.0.0.0\` التي تسبب حظر التثبيت التلقائي من **Google Play Protect** وحماية أندرويد 14/15.\n2. تفعيل التوقيع الثلاثي الصريح **V1 + V2 + V3** بمفتاح ثابت وإزالة كتلة \`dependenciesInfo\` المشفرة.\n3. تفعيل \`extractNativeLibs=true\` و \`useLegacyPackaging=true\` لضمان قبول التثبيت على كافة أجهزة Samsung و Xiaomi و Honor و Huawei و Oppo (أندرويد 7.0 حتى أندرويد 16)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/SHA256SUMS.txt --clobber
           else
