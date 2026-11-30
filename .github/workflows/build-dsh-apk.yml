@@ -95,6 +95,8 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
       - name: Build the Android runtime bundles
+        env:
+          UPDATE_DEB_LOCK: "1"  # re-resolve the pinned Ubuntu deb set (superseded versions leave mirrors)
         run: |
           set -uo pipefail
           cd "$DSSH"
