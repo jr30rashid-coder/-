@@ -1,0 +1,69 @@
+name: Build OFM Android APK
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Test & Build Signed OFM Mobile APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Generate Release Signing Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/ofm-release.jks" \
+            -storetype PKCS12 \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias ofmkey \
+            -storepass ofmandroid123 \
+            -keypass ofmandroid123 \
+            -dname "CN=Our Free Model Mobile, OU=Mobile, O=OFM, L=Doha, S=Doha, C=QA"
+
+      - name: Run Unit Tests & Assemble Signed Release APK
+        env:
+          OFM_KEYSTORE_PATH: ${{ runner.temp }}/ofm-release.jks
+          OFM_STORE_PASSWORD: ofmandroid123
+          OFM_KEY_ALIAS: ofmkey
+          OFM_KEY_PASSWORD: ofmandroid123
+        run: |
+          gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon --stacktrace
+
+      - name: Package & Verify Signed APK
+        run: |
+          mkdir -p dist-apk
+          cp ofm-android/app/build/outputs/apk/release/app-release.apk dist-apk/OurFreeModel-Android-v2.9.2.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose dist-apk/OurFreeModel-Android-v2.9.2.apk
+          (cd dist-apk && sha256sum OurFreeModel-Android-v2.9.2.apk > SHA256SUMS.txt)
+          ls -lh dist-apk/
+
+      - name: Upload Ready-to-Install APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OurFreeModel-Android-v2.9.2-APK
+          path: |
+            dist-apk/OurFreeModel-Android-v2.9.2.apk
+            dist-apk/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 90

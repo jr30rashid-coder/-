@@ -1,0 +1,461 @@
+package io.ebonyvinyl.ofm.mobile.data
+
+import android.content.Context
+import android.util.Base64
+import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
+import io.ebonyvinyl.ofm.mobile.model.AppSettings
+import io.ebonyvinyl.ofm.mobile.model.ChannelLane
+import io.ebonyvinyl.ofm.mobile.model.ChatConversation
+import io.ebonyvinyl.ofm.mobile.model.ChatMessage
+import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
+import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
+import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
+import io.ebonyvinyl.ofm.mobile.model.UsageRecord
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.SecureRandom
+
+class OfmLocalStore(private val context: Context) {
+
+    private val rootDir = File(context.filesDir, "ofm-mobile-store").apply { mkdirs() }
+    private val settingsFile = File(rootDir, "settings.json")
+    private val conversationsFile = File(rootDir, "conversations.json")
+    private val providersStateFile = File(rootDir, "providers_state.json")
+    private val combosFile = File(rootDir, "combos.json")
+    private val catalogCacheFile = File(rootDir, "catalog_cache.json")
+    private val usageFile = File(rootDir, "usage_log.json")
+    private val rng = SecureRandom()
+
+    fun mintKey(prefix: String = "ofm"): String {
+        val bytes = ByteArray(24).also { rng.nextBytes(it) }
+        val encoded = Base64.encodeToString(
+            bytes,
+            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+        )
+        return "$prefix-$encoded"
+    }
+
+    fun loadAssetText(name: String): String {
+        return context.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    fun loadSettings(): AppSettings {
+        val raw = readJsonObject(settingsFile)
+        val gwKey = raw?.optString("gatewayKey", "")?.takeIf { it.isNotBlank() } ?: mintKey("ofm")
+        val lanKey = raw?.optString("lanKey", "")?.takeIf { it.isNotBlank() } ?: mintKey("ofm-lan")
+        val favArr = raw?.optJSONArray("favoriteModelIds")
+        val favs = HashSet<String>()
+        if (favArr != null) {
+            for (i in 0 until favArr.length()) {
+                val id = favArr.optString(i, "").trim()
+                if (id.isNotEmpty()) favs.add(id)
+            }
+        }
+        val settings = if (raw == null) {
+            AppSettings(gatewayKey = gwKey, lanKey = lanKey)
+        } else {
+            AppSettings(
+                language = raw.optString("language", "ar"),
+                themeMode = raw.optString("themeMode", "dark"),
+                streamRecoveryEnabled = raw.optBoolean("streamRecoveryEnabled", true),
+                tokenSaverEnabled = raw.optBoolean("tokenSaverEnabled", true),
+                tokenSaverConcisePrompt = raw.optBoolean("tokenSaverConcisePrompt", false),
+                maxOutputTokens = raw.optInt("maxOutputTokens", 16384).coerceIn(256, 131072),
+                kiloBaseUrl = raw.optString("kiloBaseUrl", "https://ai-gateway.kilo.ai/api/v1")
+                    .ifBlank { "https://ai-gateway.kilo.ai/api/v1" },
+                opencodeBaseUrl = raw.optString("opencodeBaseUrl", "https://opencode.ai")
+                    .ifBlank { "https://opencode.ai" },
+                proxyUrl = raw.optString("proxyUrl", ""),
+                gatewayPort = raw.optInt("gatewayPort", 18900).coerceIn(1024, 65535),
+                gatewayKey = gwKey,
+                lanRelayEnabled = raw.optBoolean("lanRelayEnabled", false),
+                lanPort = raw.optInt("lanPort", 18901).coerceIn(1024, 65535),
+                lanKey = lanKey,
+                favoriteModelIds = favs
+            )
+        }
+        if (raw == null) saveSettings(settings)
+        return settings
+    }
+
+    fun saveSettings(settings: AppSettings) {
+        val favArr = JSONArray()
+        settings.favoriteModelIds.forEach { favArr.put(it) }
+        val obj = JSONObject()
+            .put("language", settings.language)
+            .put("themeMode", settings.themeMode)
+            .put("streamRecoveryEnabled", settings.streamRecoveryEnabled)
+            .put("tokenSaverEnabled", settings.tokenSaverEnabled)
+            .put("tokenSaverConcisePrompt", settings.tokenSaverConcisePrompt)
+            .put("maxOutputTokens", settings.maxOutputTokens)
+            .put("kiloBaseUrl", settings.kiloBaseUrl)
+            .put("opencodeBaseUrl", settings.opencodeBaseUrl)
+            .put("proxyUrl", settings.proxyUrl)
+            .put("gatewayPort", settings.gatewayPort)
+            .put("gatewayKey", settings.gatewayKey)
+            .put("lanRelayEnabled", settings.lanRelayEnabled)
+            .put("lanPort", settings.lanPort)
+            .put("lanKey", settings.lanKey)
+            .put("favoriteModelIds", favArr)
+        atomicWrite(settingsFile, obj.toString(2))
+    }
+
+    fun loadProviders(): List<ProviderConfig> {
+        val registryJson = runCatching { loadAssetText("providers_registry.json") }.getOrDefault("[]")
+        val baseList = CatalogEngine.parseProvidersRegistry(registryJson)
+        val savedRoot = readJsonObject(providersStateFile) ?: return baseList
+        val savedMap = savedRoot.optJSONObject("providers") ?: return baseList
+
+        val merged = baseList.map { base ->
+            val override = savedMap.optJSONObject(base.id) ?: return@map base
+            val discArr = override.optJSONArray("discoveredModelIds")
+            val disc = ArrayList<String>()
+            if (discArr != null) {
+                for (i in 0 until discArr.length()) {
+                    val v = discArr.optString(i, "").trim()
+                    if (v.isNotEmpty()) disc.add(v)
+                }
+            }
+            base.copy(
+                customBaseUrl = override.optString("customBaseUrl", ""),
+                apiKey = override.optString("apiKey", ""),
+                enabled = override.optBoolean("enabled", false),
+                discoveredModelIds = disc
+            )
+        }.toMutableList()
+
+        // Also restore any user-created custom providers
+        val customArr = savedRoot.optJSONArray("customProviders")
+        if (customArr != null) {
+            for (i in 0 until customArr.length()) {
+                val c = customArr.optJSONObject(i) ?: continue
+                val id = c.optString("id", "").trim()
+                if (id.isEmpty() || merged.any { it.id == id }) continue
+                val discArr = c.optJSONArray("discoveredModelIds")
+                val disc = ArrayList<String>()
+                if (discArr != null) {
+                    for (j in 0 until discArr.length()) {
+                        val v = discArr.optString(j, "").trim()
+                        if (v.isNotEmpty()) disc.add(v)
+                    }
+                }
+                merged.add(
+                    0,
+                    ProviderConfig(
+                        id = id,
+                        name = c.optString("name", id),
+                        baseUrl = c.optString("baseUrl", ""),
+                        customBaseUrl = c.optString("customBaseUrl", ""),
+                        apiKey = c.optString("apiKey", ""),
+                        enabled = c.optBoolean("enabled", true),
+                        format = c.optString("format", "openai-chat"),
+                        notes = "Custom OpenAI/Anthropic provider",
+                        discoveredModelIds = disc
+                    )
+                )
+            }
+        }
+        return merged
+    }
+
+    fun saveProviders(providers: List<ProviderConfig>, builtInIds: Set<String>) {
+        val mapObj = JSONObject()
+        val customArr = JSONArray()
+        for (p in providers) {
+            val discArr = JSONArray().apply { p.discoveredModelIds.forEach { put(it) } }
+            if (p.id in builtInIds) {
+                if (p.apiKey.isNotBlank() || p.customBaseUrl.isNotBlank() || p.enabled || p.discoveredModelIds.isNotEmpty()) {
+                    mapObj.put(
+                        p.id,
+                        JSONObject()
+                            .put("customBaseUrl", p.customBaseUrl)
+                            .put("apiKey", p.apiKey)
+                            .put("enabled", p.enabled)
+                            .put("discoveredModelIds", discArr)
+                    )
+                }
+            } else {
+                customArr.put(
+                    JSONObject()
+                        .put("id", p.id)
+                        .put("name", p.name)
+                        .put("baseUrl", p.baseUrl)
+                        .put("customBaseUrl", p.customBaseUrl)
+                        .put("apiKey", p.apiKey)
+                        .put("enabled", p.enabled)
+                        .put("format", p.format)
+                        .put("discoveredModelIds", discArr)
+                )
+            }
+        }
+        val root = JSONObject()
+            .put("providers", mapObj)
+            .put("customProviders", customArr)
+        atomicWrite(providersStateFile, root.toString(2))
+    }
+
+    fun loadCombos(): List<FallbackCombo> {
+        val root = readJsonObject(combosFile)
+        val arr = root?.optJSONArray("combos")
+        if (arr == null) {
+            val defaultCombo = listOf(
+                FallbackCombo(
+                    name = "smart-free",
+                    modelIds = listOf(
+                        "kilo-auto/free",
+                        "deepseek-v4.1-flash-free",
+                        "glm-5.3-flash-free",
+                        "big-pickle"
+                    ),
+                    enabled = true
+                )
+            )
+            saveCombos(defaultCombo)
+            return defaultCombo
+        }
+        val list = ArrayList<FallbackCombo>()
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            val mArr = c.optJSONArray("modelIds") ?: JSONArray()
+            val models = ArrayList<String>()
+            for (j in 0 until mArr.length()) {
+                val id = mArr.optString(j, "").trim()
+                if (id.isNotEmpty()) models.add(id)
+            }
+            val name = c.optString("name", "").trim()
+            if (name.isNotEmpty()) {
+                list.add(
+                    FallbackCombo(
+                        id = c.optString("id", name),
+                        name = name,
+                        modelIds = models,
+                        enabled = c.optBoolean("enabled", true)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun saveCombos(combos: List<FallbackCombo>) {
+        val arr = JSONArray()
+        for (c in combos) {
+            val mArr = JSONArray().apply { c.modelIds.forEach { put(it) } }
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("name", c.name)
+                    .put("enabled", c.enabled)
+                    .put("modelIds", mArr)
+            )
+        }
+        atomicWrite(combosFile, JSONObject().put("combos", arr).toString(2))
+    }
+
+    fun loadCachedFreeModels(): List<ModelEntry> {
+        val root = readJsonObject(catalogCacheFile) ?: return CatalogEngine.starterFreeModels()
+        val arr = root.optJSONArray("models") ?: return CatalogEngine.starterFreeModels()
+        val out = ArrayList<ModelEntry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val lane = runCatching { ChannelLane.valueOf(o.optString("lane", "KILO_FREE")) }
+                .getOrDefault(ChannelLane.KILO_FREE)
+            val efforts = ArrayList<String>()
+            val efArr = o.optJSONArray("efforts")
+            if (efArr != null) {
+                for (j in 0 until efArr.length()) efforts.add(efArr.optString(j))
+            }
+            val entry = ModelEntry(
+                id = o.optString("id"),
+                name = o.optString("name"),
+                lane = lane,
+                providerId = o.optString("providerId"),
+                wire = o.optString("wire", "chat"),
+                contextWindow = o.optInt("contextWindow", 131072),
+                maxOutput = o.optInt("maxOutput", 32768),
+                vision = o.optBoolean("vision", false),
+                reasoning = o.optBoolean("reasoning", true),
+                efforts = efforts,
+                effortDefault = o.optString("effortDefault", "high"),
+                canDisableThinking = o.optBoolean("canDisableThinking", true),
+                probeStatus = runCatching { ProbeStatus.valueOf(o.optString("probeStatus", "UNKNOWN")) }
+                    .getOrDefault(ProbeStatus.UNKNOWN),
+                latencyMs = if (o.has("latencyMs")) o.optLong("latencyMs") else null,
+                ttftMs = if (o.has("ttftMs")) o.optLong("ttftMs") else null
+            )
+            if (entry.id.isNotBlank()) out.add(entry.copy(tags = CatalogEngine.computeTags(entry)))
+        }
+        return out.ifEmpty { CatalogEngine.starterFreeModels() }
+    }
+
+    fun saveCachedFreeModels(models: List<ModelEntry>) {
+        val arr = JSONArray()
+        for (m in models) {
+            if (m.lane != ChannelLane.KILO_FREE && m.lane != ChannelLane.OPENCODE_FREE) continue
+            val efArr = JSONArray().apply { m.efforts.forEach { put(it) } }
+            val obj = JSONObject()
+                .put("id", m.id)
+                .put("name", m.name)
+                .put("lane", m.lane.name)
+                .put("providerId", m.providerId)
+                .put("wire", m.wire)
+                .put("contextWindow", m.contextWindow)
+                .put("maxOutput", m.maxOutput)
+                .put("vision", m.vision)
+                .put("reasoning", m.reasoning)
+                .put("efforts", efArr)
+                .put("effortDefault", m.effortDefault)
+                .put("canDisableThinking", m.canDisableThinking)
+                .put("probeStatus", m.probeStatus.name)
+            m.latencyMs?.let { obj.put("latencyMs", it) }
+            m.ttftMs?.let { obj.put("ttftMs", it) }
+            arr.put(obj)
+        }
+        atomicWrite(catalogCacheFile, JSONObject().put("models", arr).toString())
+    }
+
+    fun loadConversations(): List<ChatConversation> {
+        val root = readJsonObject(conversationsFile) ?: return emptyList()
+        val arr = root.optJSONArray("conversations") ?: return emptyList()
+        val list = ArrayList<ChatConversation>()
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            val msgsArr = c.optJSONArray("messages") ?: JSONArray()
+            val msgs = ArrayList<ChatMessage>()
+            for (j in 0 until msgsArr.length()) {
+                val m = msgsArr.optJSONObject(j) ?: continue
+                msgs.add(
+                    ChatMessage(
+                        id = m.optString("id"),
+                        role = m.optString("role", "user"),
+                        content = m.optString("content", ""),
+                        reasoning = m.optString("reasoning", ""),
+                        modelId = m.optString("modelId", ""),
+                        lane = m.optString("lane", ""),
+                        timestamp = m.optLong("timestamp", System.currentTimeMillis()),
+                        inputTokens = m.optInt("inputTokens", 0),
+                        outputTokens = m.optInt("outputTokens", 0),
+                        reasoningTokens = m.optInt("reasoningTokens", 0),
+                        ttftMs = if (m.has("ttftMs")) m.optLong("ttftMs") else null,
+                        tokensPerSec = if (m.has("tokensPerSec")) m.optDouble("tokensPerSec") else null,
+                        recovered = m.optBoolean("recovered", false),
+                        error = if (m.has("error") && !m.isNull("error")) m.optString("error") else null
+                    )
+                )
+            }
+            list.add(
+                ChatConversation(
+                    id = c.optString("id"),
+                    title = c.optString("title", "محادثة جديدة"),
+                    createdAt = c.optLong("createdAt", System.currentTimeMillis()),
+                    updatedAt = c.optLong("updatedAt", System.currentTimeMillis()),
+                    systemPrompt = c.optString("systemPrompt", ""),
+                    selectedModelId = c.optString("selectedModelId", ""),
+                    effort = c.optString("effort", "auto"),
+                    messages = msgs
+                )
+            )
+        }
+        return list.sortedByDescending { it.updatedAt }
+    }
+
+    fun saveConversations(conversations: List<ChatConversation>) {
+        val arr = JSONArray()
+        for (c in conversations.take(100)) {
+            val msgsArr = JSONArray()
+            for (m in c.messages) {
+                val mObj = JSONObject()
+                    .put("id", m.id)
+                    .put("role", m.role)
+                    .put("content", m.content)
+                    .put("reasoning", m.reasoning)
+                    .put("modelId", m.modelId)
+                    .put("lane", m.lane)
+                    .put("timestamp", m.timestamp)
+                    .put("inputTokens", m.inputTokens)
+                    .put("outputTokens", m.outputTokens)
+                    .put("reasoningTokens", m.reasoningTokens)
+                    .put("recovered", m.recovered)
+                m.ttftMs?.let { mObj.put("ttftMs", it) }
+                m.tokensPerSec?.let { if (it.isFinite()) mObj.put("tokensPerSec", it) }
+                m.error?.let { mObj.put("error", it) }
+                msgsArr.put(mObj)
+            }
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("title", c.title)
+                    .put("createdAt", c.createdAt)
+                    .put("updatedAt", c.updatedAt)
+                    .put("systemPrompt", c.systemPrompt)
+                    .put("selectedModelId", c.selectedModelId)
+                    .put("effort", c.effort)
+                    .put("messages", msgsArr)
+            )
+        }
+        atomicWrite(conversationsFile, JSONObject().put("conversations", arr).toString())
+    }
+
+    fun loadUsageRecords(): List<UsageRecord> {
+        val root = readJsonObject(usageFile) ?: return emptyList()
+        val arr = root.optJSONArray("records") ?: return emptyList()
+        val out = ArrayList<UsageRecord>()
+        for (i in 0 until arr.length()) {
+            val r = arr.optJSONObject(i) ?: continue
+            out.add(
+                UsageRecord(
+                    id = r.optString("id"),
+                    timestamp = r.optLong("timestamp"),
+                    modelId = r.optString("modelId"),
+                    lane = r.optString("lane"),
+                    success = r.optBoolean("success", true),
+                    recovered = r.optBoolean("recovered", false),
+                    durationMs = r.optLong("durationMs", 0L),
+                    ttftMs = if (r.has("ttftMs")) r.optLong("ttftMs") else null,
+                    inputTokens = r.optInt("inputTokens", 0),
+                    outputTokens = r.optInt("outputTokens", 0),
+                    reasoningTokens = r.optInt("reasoningTokens", 0),
+                    errorSummary = if (r.has("errorSummary")) r.optString("errorSummary") else null
+                )
+            )
+        }
+        return out
+    }
+
+    fun saveUsageRecords(records: List<UsageRecord>) {
+        val arr = JSONArray()
+        for (r in records.take(400)) {
+            val o = JSONObject()
+                .put("id", r.id)
+                .put("timestamp", r.timestamp)
+                .put("modelId", r.modelId)
+                .put("lane", r.lane)
+                .put("success", r.success)
+                .put("recovered", r.recovered)
+                .put("durationMs", r.durationMs)
+                .put("inputTokens", r.inputTokens)
+                .put("outputTokens", r.outputTokens)
+                .put("reasoningTokens", r.reasoningTokens)
+            r.ttftMs?.let { o.put("ttftMs", it) }
+            r.errorSummary?.let { o.put("errorSummary", it) }
+            arr.put(o)
+        }
+        atomicWrite(usageFile, JSONObject().put("records", arr).toString())
+    }
+
+    private fun readJsonObject(file: File): JSONObject? {
+        if (!file.exists()) return null
+        return runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    private fun atomicWrite(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
+            tmp.delete()
+        }
+    }
+}

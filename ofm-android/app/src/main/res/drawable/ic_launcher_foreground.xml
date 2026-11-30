@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer soft glowing ring inspired by OFM green/emerald console identity -->
+    <path
+        android:fillColor="#1E3528"
+        android:pathData="M54,24A30,30 0 1,1 54,84A30,30 0 1,1 54,24Z" />
+    <!-- O -->
+    <path
+        android:fillColor="#7CE09B"
+        android:pathData="M34,46A8,8 0 1,1 34,62A8,8 0 1,1 34,46ZM34,50A4,4 0 1,0 34,58A4,4 0 1,0 34,50Z" />
+    <!-- f -->
+    <path
+        android:fillColor="#F5F7F2"
+        android:pathData="M48,43C48,39.5 50.2,38 53.5,38H55.5V41.5H53.8C52.5,41.5 52,42.1 52,43.4V46H55.5V49.3H52V62H48V49.3H45.5V46H48V43Z" />
+    <!-- m -->
+    <path
+        android:fillColor="#F5F7F2"
+        android:pathData="M58,46H61.8V48.1C62.8,46.7 64.2,45.8 66,45.8C67.9,45.8 69.3,46.6 70.1,48.2C71.2,46.6 72.8,45.8 74.8,45.8C77.8,45.8 79.8,47.8 79.8,51.3V62H75.8V52.1C75.8,50.3 74.9,49.4 73.5,49.4C72,49.4 71,50.5 71,52.3V62H67V52.1C67,50.3 66.1,49.4 64.7,49.4C63.2,49.4 62.2,50.5 62.2,52.3V62H58V46Z" />
+    <!-- Accent dot -->
+    <path
+        android:fillColor="#5CD685"
+        android:pathData="M82.5,42A3,3 0 1,1 82.5,48A3,3 0 1,1 82.5,42Z" />
+</vector>
