@@ -206,7 +206,6 @@ abstract final class AppType {
     labelLarge: TextStyle(
       fontFamily: sansFamily,
       fontFamilyFallback: sansFallback,
-      fontFamilyFallback: sansFallback,
       fontSize: 14,
       fontWeight: FontWeight.w600,
       height: 1.4,
@@ -216,7 +215,6 @@ abstract final class AppType {
     labelMedium: TextStyle(
       fontFamily: sansFamily,
       fontFamilyFallback: sansFallback,
-      fontFamilyFallback: sansFallback,
       fontSize: 12,
       fontWeight: FontWeight.w600,
       height: 1.35,
@@ -225,7 +223,6 @@ abstract final class AppType {
     ),
     labelSmall: TextStyle(
       fontFamily: sansFamily,
-      fontFamilyFallback: sansFallback,
       fontFamilyFallback: sansFallback,
       fontSize: 11,
       fontWeight: FontWeight.w400,
