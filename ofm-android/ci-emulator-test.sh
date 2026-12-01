@@ -17,18 +17,25 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
   exit 1
 fi
 
-# Inspect Android 14 PackageManager's exact Packages: section + LauncherApps for io.ebonyvinyl.ofm.mobile
+# Inspect User 0 state, direct-boot flags, and LauncherApps visibility
 set +e
-PKG_SEC=$(adb shell dumpsys package io.ebonyvinyl.ofm.mobile 2>&1 | grep -A 60 "^Packages:" | sed 's/  */ /g' | tr '\r\n' '|')
-MATCH_ALL=$(adb shell cmd package query-activities -f 0x00020000 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep -C 2 "ofm" | tr '\r\n' '|')
+# Wait for Android user 0 unlock (sys.boot_completed=1 + user unlocked)
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  BOOT_OK=$(adb shell getprop sys.boot_completed | tr -d '\r\n')
+  if [ "$BOOT_OK" = "1" ]; then break; fi
+  sleep 2
+done
+adb shell wm dismiss-keyguard || true
+sleep 2
+
+USER0_STATE=$(adb shell dumpsys package io.ebonyvinyl.ofm.mobile 2>&1 | grep -A 25 "User 0:" | sed 's/  */ /g' | tr '\r\n' '|')
+QUERY_NORMAL=$(adb shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep -i "ofm" | tr '\r\n' '|')
+QUERY_FLAGS=$(adb shell cmd package query-activities -f 786944 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep -i "ofm" | tr '\r\n' '|')
 MONKEY_OUT=$(adb shell monkey -p io.ebonyvinyl.ofm.mobile -c android.intent.category.LAUNCHER 1 2>&1 | tr '\r\n' ' ')
 set -e
 
-echo "::notice title=PkgSection1::$(echo "$PKG_SEC" | cut -c1-450)"
-echo "::notice title=PkgSection2::$(echo "$PKG_SEC" | cut -c451-900)"
-echo "::notice title=PkgSection3::$(echo "$PKG_SEC" | cut -c901-1350)"
-echo "::notice title=PkgSection4::$(echo "$PKG_SEC" | cut -c1351-1800)"
-echo "::notice title=MatchAllDisabled::$MATCH_ALL"
+echo "::notice title=User0State::$(echo "$USER0_STATE" | cut -c1-450)"
+echo "::notice title=QueryCompare::normal=($QUERY_NORMAL) | with_flags_786944=($QUERY_FLAGS)"
 echo "::notice title=MonkeyLauncherTap::$MONKEY_OUT"
 
 echo "$MONKEY_OUT" | grep -q "Events injected: 1"

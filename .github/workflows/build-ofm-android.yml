@@ -80,12 +80,9 @@ jobs:
           XMLTREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree dist-apk/OurFreeModel-Android-v2.9.4.apk --file AndroidManifest.xml 2>&1)
           set -e
 
-          CLEAN_XML=$(echo "$XMLTREE" | sed 's|http://schemas.android.com/apk/res/android:||g' | tr '\n' '|' | sed 's/  */ /g')
-          echo "::notice title=XmlTree1::$(echo "$CLEAN_XML" | cut -c1-450)"
-          echo "::notice title=XmlTree2::$(echo "$CLEAN_XML" | cut -c451-900)"
-          echo "::notice title=XmlTree3::$(echo "$CLEAN_XML" | cut -c901-1350)"
-          echo "::notice title=XmlTree4::$(echo "$CLEAN_XML" | cut -c1351-1800)"
-          echo "::notice title=XmlTree5::$(echo "$CLEAN_XML" | cut -c1801-2250)"
+          AAPT1_LAUNCH=$("$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk 2>&1 | grep "launchable" | tr '\n' '|' || true)
+          AAPT2_LAUNCH=$(echo "$BADGING" | grep "launchable" | tr '\n' '|' || true)
+          echo "::notice title=Aapt1VsAapt2::aapt1=($AAPT1_LAUNCH) | aapt2=($AAPT2_LAUNCH)"
 
           sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
