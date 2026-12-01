@@ -17,15 +17,18 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
   exit 1
 fi
 
-# Inspect Android 14 PackageManager's exact parsed state for io.ebonyvinyl.ofm.mobile
+# Inspect Android 14 PackageManager's exact Packages: section + LauncherApps for io.ebonyvinyl.ofm.mobile
 set +e
-DUMPSYS_PKG=$(adb shell dumpsys package io.ebonyvinyl.ofm.mobile 2>&1 | sed 's/  */ /g' | tr '\r\n' '|')
+PKG_SEC=$(adb shell dumpsys package io.ebonyvinyl.ofm.mobile 2>&1 | grep -A 60 "^Packages:" | sed 's/  */ /g' | tr '\r\n' '|')
+MATCH_ALL=$(adb shell cmd package query-activities -f 0x00020000 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep -C 2 "ofm" | tr '\r\n' '|')
 MONKEY_OUT=$(adb shell monkey -p io.ebonyvinyl.ofm.mobile -c android.intent.category.LAUNCHER 1 2>&1 | tr '\r\n' ' ')
 set -e
 
-echo "::notice title=DumpsysPkg1::$(echo "$DUMPSYS_PKG" | cut -c1-450)"
-echo "::notice title=DumpsysPkg2::$(echo "$DUMPSYS_PKG" | cut -c451-900)"
-echo "::notice title=DumpsysPkg3::$(echo "$DUMPSYS_PKG" | cut -c901-1350)"
+echo "::notice title=PkgSection1::$(echo "$PKG_SEC" | cut -c1-450)"
+echo "::notice title=PkgSection2::$(echo "$PKG_SEC" | cut -c451-900)"
+echo "::notice title=PkgSection3::$(echo "$PKG_SEC" | cut -c901-1350)"
+echo "::notice title=PkgSection4::$(echo "$PKG_SEC" | cut -c1351-1800)"
+echo "::notice title=MatchAllDisabled::$MATCH_ALL"
 echo "::notice title=MonkeyLauncherTap::$MONKEY_OUT"
 
 echo "$MONKEY_OUT" | grep -q "Events injected: 1"
