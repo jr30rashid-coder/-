@@ -80,10 +80,10 @@ jobs:
           XMLTREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree dist-apk/OurFreeModel-Android-v2.9.4.apk --file AndroidManifest.xml 2>&1)
           set -e
 
-          SHORT_BADGING=$(echo "$BADGING" | grep -v "^application-label-" | grep -v "^locales:" | grep -v "^densities:" | tr '\n' ' ' | cut -c1-450)
-          echo "::notice title=BadgingSummary::rc=$BADGE_RC | $SHORT_BADGING"
+          TAIL_BADGING=$(echo "$BADGING" | tail -n 18 | tr '\n' ' ' | cut -c1-450)
+          echo "::notice title=BadgingTail::rc=$BADGE_RC | $TAIL_BADGING"
 
-          ACT_TREE=$(echo "$XMLTREE" | grep -A 25 "E: activity" | tr '\n' ' ' | cut -c1-450)
+          ACT_TREE=$(echo "$XMLTREE" | sed 's|http://schemas.android.com/apk/res/android:||g' | grep -A 30 "E: activity" | tr '\n' ' ' | cut -c1-450)
           echo "::notice title=ManifestActivityTree::$ACT_TREE"
 
           sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt

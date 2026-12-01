@@ -18,12 +18,13 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
 fi
 
 # Verify Android's Launcher subsystem resolves our MAIN + CATEGORY_LAUNCHER icon!
+# Note: in Android Intent.parseCommandArgs, bare package without -a/-c defaults to ACTION_MAIN + CATEGORY_LAUNCHER + setPackage(pkg)
 set +e
-LAUNCHER_RES=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER io.ebonyvinyl.ofm.mobile 2>&1 | tr '\r\n' ' ')
-QUERY_RES=$(adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | tr '\r\n' ' ' | cut -c1-400)
+LAUNCHER_RES=$(adb shell cmd package resolve-activity --brief io.ebonyvinyl.ofm.mobile 2>&1 | tr '\r\n' ' ')
+IN_DRAWER=$(adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep "ofm" | tr '\r\n' ' ')
 set -e
-echo "::notice title=LauncherQuery::resolve=($LAUNCHER_RES) | all_launchers=($QUERY_RES)"
-echo "$LAUNCHER_RES" | grep -q "io.ebonyvinyl.ofm.mobile"
+echo "::notice title=LauncherQuery::resolve=($LAUNCHER_RES) | in_drawer=($IN_DRAWER)"
+echo "$IN_DRAWER" | grep -q "io.ebonyvinyl.ofm.mobile/.MainActivity"
 
 # Launch strictly via CATEGORY_LAUNCHER (simulates tapping the icon in the phone's App Drawer)
 set +e
