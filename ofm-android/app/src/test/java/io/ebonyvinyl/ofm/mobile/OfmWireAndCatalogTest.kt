@@ -132,4 +132,29 @@ class OfmWireAndCatalogTest {
         assertTrue(OfmTransportEngine.sniffIsSse("data: {\"choices\":[]}"))
         assertFalse(OfmTransportEngine.sniffIsSse("{\"id\":\"chatcmpl-1\"}"))
     }
+
+    @Test
+    fun `manifest declares valid MAIN action and LAUNCHER category for MainActivity`() {
+        val candidates = listOf(
+            File("src/main/AndroidManifest.xml"),
+            File("app/src/main/AndroidManifest.xml"),
+            File("ofm-android/app/src/main/AndroidManifest.xml")
+        )
+        val manifestFile = candidates.firstOrNull { it.exists() }
+            ?: error("AndroidManifest.xml not found from working dir ${File(".").absolutePath}")
+        val xml = manifestFile.readText(Charsets.UTF_8)
+
+        assertTrue(
+            "AndroidManifest.xml must declare android.intent.action.MAIN",
+            xml.contains("""<action android:name="android.intent.action.MAIN" />""")
+        )
+        assertTrue(
+            "AndroidManifest.xml must declare android.intent.category.LAUNCHER",
+            xml.contains("""<category android:name="android.intent.category.LAUNCHER" />""")
+        )
+        assertFalse(
+            "AndroidManifest.xml must never use typo android.intent.action.LAUNCHER",
+            xml.contains("android.intent.action.LAUNCHER")
+        )
+    }
 }

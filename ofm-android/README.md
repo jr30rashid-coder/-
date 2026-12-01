@@ -1,4 +1,4 @@
-# نماذجنا المجانية OFM — نسخة الهاتف (Android Mobile Edition v2.9.3)
+# نماذجنا المجانية OFM — نسخة الهاتف (Android Mobile Edition v2.9.4)
 
 نسخة أندرويد أصلية (`Kotlin` + `Jetpack Compose` + `Material 3`) مبنية على بروتوكولات ومحرك المستودع المفتوح المصدر [`Ebony-Vinyl/dsh-our-free-model`](https://github.com/Ebony-Vinyl/dsh-our-free-model) (`v2.9.2`)، ومصممة للعمل مباشرة على الهواتف الذكية بواجهة عربية (`RTL`) وإنجليزية (`LTR`).
 
@@ -9,7 +9,7 @@
   [`ofm-mobile-v2.9.4`](https://github.com/jr30rashid-coder/-/releases/tag/ofm-mobile-v2.9.4)
 
 ### ملاحظات التثبيت السلس على الهاتف:
-1. احذف أي نسخة سابقة غير مكتملة من مجلد **التنزيلات (Downloads)** ثم حمّل ملف `OurFreeModel-Android-v2.9.3.apk` عبر متصفح **Chrome** حتى يكتمل التحميل بالكامل (~11 ميجابايت).
+1. ثبّت ملف `OurFreeModel-Android-v2.9.4.apk` مباشرة (يُحدّث أي نسخة سابقة بسلاسة وتظهر أيقونة **`OFM — نماذجنا المجانية`** فوراً في قائمة التطبيقات الرئيسية).
 2. إذا ظهرت نافذة فحص **Google Play Protect** بسبب أن التطبيق من خارج متجر Play، اضغط **«مزيد من التفاصيل (More details)»** ثم **«التثبيت على أي حال (Install anyway)»**.
 3. على هواتف **Samsung الحديثة (One UI 6/7)**: تأكد من إيقاف خيار **«الحظر التلقائي / Auto Blocker»** مؤقتاً من *(الضبط ← الأمان والخصوصية ← الحظر التلقائي)* لأنه يمنع تثبيت جميع ملفات APK الخارجية.
 

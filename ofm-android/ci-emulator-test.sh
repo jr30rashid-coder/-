@@ -4,6 +4,13 @@ set -euo pipefail
 APK_PATH="dist-apk/OurFreeModel-Android-v2.9.4.apk"
 echo "::notice title=EmulatorBoot::Android 14 (API 34) emulator booted; starting adb install"
 
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  BOOT_OK=$(adb shell getprop sys.boot_completed | tr -d '\r\n' || true)
+  if [ "$BOOT_OK" = "1" ]; then break; fi
+  sleep 2
+done
+adb shell wm dismiss-keyguard || true
+
 set +e
 INSTALL_OUT=$(adb install -r "$APK_PATH" 2>&1)
 INSTALL_RC=$?
@@ -17,28 +24,21 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
   exit 1
 fi
 
-# Inspect User 0 state, direct-boot flags, and LauncherApps visibility
-set +e
-# Wait for Android user 0 unlock (sys.boot_completed=1 + user unlocked)
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  BOOT_OK=$(adb shell getprop sys.boot_completed | tr -d '\r\n')
-  if [ "$BOOT_OK" = "1" ]; then break; fi
-  sleep 2
-done
-adb shell wm dismiss-keyguard || true
-sleep 2
+# Verify Android Launcher (Intent.ACTION_MAIN + Intent.CATEGORY_LAUNCHER) discovers MainActivity
+LAUNCHER_RES=$(adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | grep "io.ebonyvinyl.ofm.mobile/.MainActivity" | tr -d '\r\n' || true)
+echo "Launcher query result: $LAUNCHER_RES"
+if [ -z "$LAUNCHER_RES" ]; then
+  echo "::error title=LauncherNotDiscoverable::MainActivity not returned by CATEGORY_LAUNCHER query"
+  exit 1
+fi
 
-USER0_STATE=$(adb shell dumpsys package io.ebonyvinyl.ofm.mobile 2>&1 | grep -A 25 "User 0:" | sed 's/  */ /g' | tr '\r\n' '|')
-QUERY_NORMAL=$(adb shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep -i "ofm" | tr '\r\n' '|')
-QUERY_FLAGS=$(adb shell cmd package query-activities -f 786944 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep -i "ofm" | tr '\r\n' '|')
+# Simulate real user tapping the app icon in the Android Launcher
 MONKEY_OUT=$(adb shell monkey -p io.ebonyvinyl.ofm.mobile -c android.intent.category.LAUNCHER 1 2>&1 | tr '\r\n' ' ')
-set -e
-
-echo "::notice title=User0State::$(echo "$USER0_STATE" | cut -c1-450)"
-echo "::notice title=QueryCompare::normal=($QUERY_NORMAL) | with_flags_786944=($QUERY_FLAGS)"
-echo "::notice title=MonkeyLauncherTap::$MONKEY_OUT"
-
-echo "$MONKEY_OUT" | grep -q "Events injected: 1"
+echo "Monkey launcher tap output: $MONKEY_OUT"
+if ! echo "$MONKEY_OUT" | grep -q "Events injected: 1"; then
+  echo "::error title=LauncherTapFailed::$MONKEY_OUT"
+  exit 1
+fi
 
 sleep 5
 PID=$(adb shell pidof io.ebonyvinyl.ofm.mobile | tr -d '\r\n' || true)

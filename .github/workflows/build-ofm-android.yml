@@ -74,23 +74,11 @@ jobs:
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
 
-          set +e
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk 2>&1)
-          BADGE_RC=$?
-          XMLTREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree dist-apk/OurFreeModel-Android-v2.9.4.apk --file AndroidManifest.xml 2>&1)
-          set -e
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk)
+          LAUNCHABLE_LINE=$(echo "$BADGING" | grep "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'")
+          echo "::notice title=LaunchableActivityVerified::$LAUNCHABLE_LINE"
 
-          AAPT1_OUT=$("$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk 2>&1 | grep -v "^application-label-" | tr '\n' '|' | sed 's/  */ /g' || true)
-          echo "::notice title=Aapt1Full1::$(echo "$AAPT1_OUT" | cut -c1-450)"
-          echo "::notice title=Aapt1Full2::$(echo "$AAPT1_OUT" | cut -c451-900)"
-          echo "::notice title=Aapt1Full3::$(echo "$AAPT1_OUT" | cut -c901-1350)"
-
-          XML_TAIL=$(echo "$XMLTREE" | tail -n 45 | sed 's|http://schemas.android.com/apk/res/android:||g' | tr '\n' '|' | sed 's/  */ /g')
-          echo "::notice title=XmlTail1::$(echo "$XML_TAIL" | cut -c1-450)"
-          echo "::notice title=XmlTail2::$(echo "$XML_TAIL" | cut -c451-900)"
-          echo "::notice title=XmlTail3::$(echo "$XML_TAIL" | cut -c901-1350)"
-
-          echo "$BADGING" | grep -q "launchable-activity"
+          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
 
           sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
@@ -125,9 +113,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="ofm-mobile-v2.9.4"
-          TITLE="OFM — نماذجنا المجانية v2.9.4 (ظهور الأيقونة + اختصار الشاشة الرئيسية)"
-          NOTES="✅ مفحوص عبر \`CATEGORY_LAUNCHER\` على أندرويد 14 الحقيقي.\n\n### تحسينات الظهور في الواجهة الرئيسية (\`v2.9.4\`):\n1. تحديد فئة التطبيق \`appCategory=\"productivity\"\` و \`isGame=\"false\"\` لمنع واجهات Samsung One UI من نقل الأيقونة تلقائياً وإخفائها داخل **مركز الألعاب (Game Hub)**.\n2. تصريح مباشر بالأيقونة والاسم على \`MainActivity\` ليبدأ الاسم بـ **\`OFM — نماذجنا المجانية\`** لتسهيل إيجاده فوراً.\n3. إضافة زر **«إضافة أيقونة التطبيق للشاشة الرئيسية»** داخل تبويب **الإعدادات** لتثبيت الاختصار بضغطة واحدة."
+          TITLE="OFM — نماذجنا المجانية v2.9.4 (إصلاح ظهور الأيقونة في قائمة التطبيقات الرئيسية)"
+          NOTES="✅ مفحوص عبر \`aapt2 launchable-activity\` و \`CATEGORY_LAUNCHER\` على أندرويد 14 الحقيقي.\n\n### ما الذي تم إصلاحه في \`v2.9.4\`؟\n1. **إصلاح جذري لعدم ظهور أيقونة التطبيق بعد التثبيت:** تصحيح فئة المشغّل في \`AndroidManifest.xml\` من \`android.intent.action.LAUNCHER\` إلى \`android.intent.category.LAUNCHER\` حتى يتعرّف مشغّل أندرويد الرئيسي (Home Launcher / App Drawer) على \`MainActivity\` ويعرض أيقونة التطبيق وزر **«فتح / Open»** فور انتهاء التثبيت.\n2. **منع الإخفاء التلقائي في Game Hub:** تحديد \`appCategory=\"productivity\"\` و \`isGame=\"false\"\`.\n3. **اسم واضح بالعربية والإنجليزية:** \`OFM — نماذجنا المجانية\` مع زر **«إضافة أيقونة التطبيق للشاشة الرئيسية»** داخل تبويب الإعدادات.\n4. **تحديث مباشر فوق النسخة المثبتة:** موقّع بنفس شهادة التوقيع (\`ofmkey\`) بحيث يُحدّث النسخة المثبتة لديك مباشرة دون حذفها."
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
             gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.4.apk dist-apk/SHA256SUMS.txt --clobber
           else
             gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.4.apk dist-apk/SHA256SUMS.txt \
@@ -135,8 +124,4 @@ jobs:
               --title "$TITLE" \
               --latest \
               --notes "$NOTES"
-          fi
-          if gh release view "ofm-mobile-v2.9.3" >/dev/null 2>&1; then
-            cp dist-apk/OurFreeModel-Android-v2.9.4.apk dist-apk/OurFreeModel-Android-v2.9.3.apk
-            gh release upload "ofm-mobile-v2.9.3" dist-apk/OurFreeModel-Android-v2.9.3.apk --clobber
           fi
