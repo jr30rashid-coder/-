@@ -3,10 +3,10 @@
 نسخة أندرويد أصلية (`Kotlin` + `Jetpack Compose` + `Material 3`) مبنية على بروتوكولات ومحرك المستودع المفتوح المصدر [`Ebony-Vinyl/dsh-our-free-model`](https://github.com/Ebony-Vinyl/dsh-our-free-model) (`v2.9.2`)، ومصممة للعمل مباشرة على الهواتف الذكية بواجهة عربية (`RTL`) وإنجليزية (`LTR`).
 
 ## 📥 التحميل المباشر لملف التثبيت (APK)
-- **التحميل المباشر (`v2.9.3` — مفحوص عبر `adb install` و `apksigner V1+V2+V3`):**
-  [`OurFreeModel-Android-v2.9.3.apk`](https://github.com/jr30rashid-coder/-/releases/download/ofm-mobile-v2.9.3/OurFreeModel-Android-v2.9.3.apk)
+- **التحميل المباشر (`v2.9.4` — مفحوص عبر `adb install` و `CATEGORY_LAUNCHER` و `apksigner V1+V2+V3`):**
+  [`OurFreeModel-Android-v2.9.4.apk`](https://github.com/jr30rashid-coder/-/releases/download/ofm-mobile-v2.9.4/OurFreeModel-Android-v2.9.4.apk)
 - **صفحة الإصدار:**
-  [`ofm-mobile-v2.9.3`](https://github.com/jr30rashid-coder/-/releases/tag/ofm-mobile-v2.9.3)
+  [`ofm-mobile-v2.9.4`](https://github.com/jr30rashid-coder/-/releases/tag/ofm-mobile-v2.9.4)
 
 ### ملاحظات التثبيت السلس على الهاتف:
 1. احذف أي نسخة سابقة غير مكتملة من مجلد **التنزيلات (Downloads)** ثم حمّل ملف `OurFreeModel-Android-v2.9.3.apk` عبر متصفح **Chrome** حتى يكتمل التحميل بالكامل (~11 ميجابايت).

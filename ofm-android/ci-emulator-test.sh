@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APK_PATH="dist-apk/OurFreeModel-Android-v2.9.3.apk"
+APK_PATH="dist-apk/OurFreeModel-Android-v2.9.4.apk"
 echo "::notice title=EmulatorBoot::Android 14 (API 34) emulator booted; starting adb install"
 
 set +e
@@ -17,9 +17,15 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
   exit 1
 fi
 
-PM_PATH=$(adb shell pm path io.ebonyvinyl.ofm.mobile | tr -d '\r\n')
-START_OUT=$(adb shell am start -W -n io.ebonyvinyl.ofm.mobile/.MainActivity 2>&1 | tr '\r\n' ' ')
-echo "am start output: $START_OUT"
+# Verify Android's Launcher subsystem resolves our MAIN + CATEGORY_LAUNCHER icon!
+LAUNCHER_RES=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER io.ebonyvinyl.ofm.mobile | tr '\r\n' ' ')
+echo "Launcher resolve-activity: $LAUNCHER_RES"
+echo "$LAUNCHER_RES" | grep -q "io.ebonyvinyl.ofm.mobile/.MainActivity"
+
+# Launch strictly via CATEGORY_LAUNCHER (simulates tapping the icon in the phone's App Drawer)
+MONKEY_OUT=$(adb shell monkey -p io.ebonyvinyl.ofm.mobile -c android.intent.category.LAUNCHER 1 2>&1 | tr '\r\n' ' ')
+echo "Launcher monkey output: $MONKEY_OUT"
+echo "$MONKEY_OUT" | grep -q "Events injected: 1"
 
 sleep 5
 PID=$(adb shell pidof io.ebonyvinyl.ofm.mobile | tr -d '\r\n' || true)
@@ -31,4 +37,4 @@ if [ -z "$PID" ]; then
   exit 1
 fi
 
-echo "::notice title=Android14Verified::adb install Success ($PM_PATH) | MainActivity launched ($START_OUT) | Alive PID=$PID"
+echo "::notice title=LauncherAndInstallVerified::Launcher resolved ($LAUNCHER_RES) | Tapped via CATEGORY_LAUNCHER | Alive PID=$PID"

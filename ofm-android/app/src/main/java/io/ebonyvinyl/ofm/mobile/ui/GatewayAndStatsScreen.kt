@@ -1,5 +1,11 @@
 package io.ebonyvinyl.ofm.mobile.ui
 
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon as AndroidIcon
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -47,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -54,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.ebonyvinyl.ofm.mobile.MainActivity
+import io.ebonyvinyl.ofm.mobile.R
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 
 @Composable
@@ -348,6 +358,7 @@ fun DashboardSettingsScreen(
     onUpdateSettings: (AppSettings) -> Unit,
     onClearUsage: () -> Unit
 ) {
+    val context = LocalContext.current
     val isAr = state.settings.language == "ar"
     val totalTurns = state.usageRecords.size
     val successTurns = state.usageRecords.count { it.success }
@@ -367,6 +378,56 @@ fun DashboardSettingsScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    val launchIntent = Intent(context, MainActivity::class.java).apply {
+                        action = Intent.ACTION_MAIN
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val sm = context.getSystemService(ShortcutManager::class.java)
+                        if (sm != null && sm.isRequestPinShortcutSupported) {
+                            val info = ShortcutInfo.Builder(context, "ofm_home_pin")
+                                .setShortLabel(if (isAr) "OFM نماذجنا" else "OFM AI")
+                                .setLongLabel(if (isAr) "OFM — نماذجنا المجانية" else "OFM — Our Free Model")
+                                .setIcon(AndroidIcon.createWithResource(context, R.mipmap.ic_launcher))
+                                .setIntent(launchIntent)
+                                .build()
+                            sm.requestPinShortcut(info, null)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                if (isAr) "التطبيق موجود في درج التطبيقات باسم OFM" else "Find OFM in your App Drawer",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val addIntent = Intent("com.android.launcher.action.INSTALL_SHORTCUT").apply {
+                            putExtra(Intent.EXTRA_SHORTCUT_INTENT, launchIntent)
+                            putExtra(Intent.EXTRA_SHORTCUT_NAME, if (isAr) "OFM نماذجنا" else "OFM AI")
+                            putExtra(
+                                Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
+                                Intent.ShortcutIconResource.fromContext(context, R.mipmap.ic_launcher)
+                            )
+                        }
+                        context.sendBroadcast(addIntent)
+                        Toast.makeText(
+                            context,
+                            if (isAr) "تم إرسال اختصار الشاشة الرئيسية" else "Home screen shortcut requested",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.AddToHomeScreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (isAr) "إضافة أيقونة التطبيق للشاشة الرئيسية" else "Add App Icon to Home Screen"
+                )
+            }
         }
 
         // Stats Grid

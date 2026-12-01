@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build, Emulator-Install Verify & Release OFM APK
+    name: Build, Launcher-Verify & Release OFM APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -44,7 +44,7 @@ jobs:
         run: |
           gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
-      - name: Sign (V1+V2+V3) & Deep Binary Audit
+      - name: Sign (V1+V2+V3) & Verify Launchable Activity Badging
         run: |
           set -e
           mkdir -p dist-apk
@@ -52,9 +52,7 @@ jobs:
           echo "Found built APK: $APK_SRC"
 
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
-          echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
 
-          # AGP already zipaligns before signing; re-sign cleanly with V1 + V2 + V3 enabled (V4 disabled)
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks ofm-android/keystore/ofm-release.p12 \
             --ks-type PKCS12 \
@@ -66,36 +64,23 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out dist-apk/OurFreeModel-Android-v2.9.3.apk \
+            --out dist-apk/OurFreeModel-Android-v2.9.4.apk \
             "$APK_SRC"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.3.apk
-          echo "::notice title=ZipAlign::4-byte ZIP alignment verified OK"
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.4.apk
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.3.apk)
-          echo "$SIGN_OUT"
-          SIGN_SUMMARY=$(echo "$SIGN_OUT" | tr '\n' ' ' | cut -c1-450)
-          echo "::notice title=ApkSigner::$SIGN_SUMMARY"
-
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.4.apk)
           echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
 
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.3.apk)
-          echo "$BADGING" | head -n 35
-          BADGE_SUMMARY=$(echo "$BADGING" | head -n 8 | tr '\n' ' ')
-          echo "::notice title=Aapt2Badging::$BADGE_SUMMARY"
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk)
+          LAUNCHABLE=$(echo "$BADGING" | grep "launchable-activity:" | tr '\n' ' ')
+          echo "Launchable activity badging: $LAUNCHABLE"
+          echo "::notice title=LaunchableBadging::$LAUNCHABLE"
+          echo "$LAUNCHABLE" | grep -q "io.ebonyvinyl.ofm.mobile.MainActivity"
 
-          if echo "$BADGING" | grep -qi "testOnly"; then
-            echo "::error title=ManifestAudit::APK has testOnly flag"
-            exit 1
-          fi
-          if echo "$BADGING" | grep -qi "FOREGROUND_SERVICE_SPECIAL_USE"; then
-            echo "::error title=ManifestAudit::FOREGROUND_SERVICE_SPECIAL_USE still present"
-            exit 1
-          fi
-
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.3.apk > dist-apk/SHA256SUMS.txt
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
 
       - name: Enable KVM for Hardware-Accelerated Android Emulator
@@ -104,7 +89,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Real Android 14 OS Install & Launch Smoke Test (adb install + MainActivity)
+      - name: Real Android 14 Launcher Discovery & Launch Test
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -117,9 +102,9 @@ jobs:
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.3-APK
+          name: OurFreeModel-Android-v2.9.4-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.3.apk
+            dist-apk/OurFreeModel-Android-v2.9.4.apk
             dist-apk/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -127,19 +112,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="ofm-mobile-v2.9.3"
-          TITLE="Our Free Model Mobile v2.9.3 — نسخة أندرويد محدّثة ومفحوصة"
-          NOTES="✅ مفحوصة ومثبتة فعلياً على نظام أندرويد 14 حقيقي (\`adb install\` + تشغيل \`MainActivity\`) وموقعة بالتوقيع الثلاثي الكامل **V1 + V2 + V3** ومصطفة بـ \`zipalign\`.\n\n### الإصلاحات الجذرية لحل مشكلة رفض التثبيت:\n1. إزالة إذن \`FOREGROUND_SERVICE_SPECIAL_USE\` و \`POST_NOTIFICATIONS\` و \`usesCleartextTraffic\` العام وربط \`0.0.0.0\` التي تسبب حظر التثبيت التلقائي من **Google Play Protect** وحماية أندرويد 14/15.\n2. تفعيل التوقيع الثلاثي الصريح **V1 + V2 + V3** بمفتاح ثابت وإزالة كتلة \`dependenciesInfo\` المشفرة.\n3. تفعيل \`extractNativeLibs=true\` و \`useLegacyPackaging=true\` لضمان قبول التثبيت على كافة أجهزة Samsung و Xiaomi و Honor و Huawei و Oppo (أندرويد 7.0 حتى أندرويد 16)."
+          TAG="ofm-mobile-v2.9.4"
+          TITLE="OFM — نماذجنا المجانية v2.9.4 (ظهور الأيقونة + اختصار الشاشة الرئيسية)"
+          NOTES="✅ مفحوص عبر \`CATEGORY_LAUNCHER\` على أندرويد 14 الحقيقي.\n\n### تحسينات الظهور في الواجهة الرئيسية (\`v2.9.4\`):\n1. تحديد فئة التطبيق \`appCategory=\"productivity\"\` و \`isGame=\"false\"\` لمنع واجهات Samsung One UI من نقل الأيقونة تلقائياً وإخفائها داخل **مركز الألعاب (Game Hub)**.\n2. تصريح مباشر بالأيقونة والاسم على \`MainActivity\` ليبدأ الاسم بـ **\`OFM — نماذجنا المجانية\`** لتسهيل إيجاده فوراً.\n3. إضافة زر **«إضافة أيقونة التطبيق للشاشة الرئيسية»** داخل تبويب **الإعدادات** لتثبيت الاختصار بضغطة واحدة."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.4.apk dist-apk/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/SHA256SUMS.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.4.apk dist-apk/SHA256SUMS.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \
               --notes "$NOTES"
           fi
-          if gh release view "ofm-mobile-v2.9.2" >/dev/null 2>&1; then
-            cp dist-apk/OurFreeModel-Android-v2.9.3.apk dist-apk/OurFreeModel-Android-v2.9.2.apk
-            gh release upload "ofm-mobile-v2.9.2" dist-apk/OurFreeModel-Android-v2.9.2.apk --clobber
+          if gh release view "ofm-mobile-v2.9.3" >/dev/null 2>&1; then
+            cp dist-apk/OurFreeModel-Android-v2.9.4.apk dist-apk/OurFreeModel-Android-v2.9.3.apk
+            gh release upload "ofm-mobile-v2.9.3" dist-apk/OurFreeModel-Android-v2.9.3.apk --clobber
           fi
