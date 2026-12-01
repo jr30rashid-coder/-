@@ -80,11 +80,20 @@ jobs:
           XMLTREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree dist-apk/OurFreeModel-Android-v2.9.4.apk --file AndroidManifest.xml 2>&1)
           set -e
 
-          TAIL_BADGING=$(echo "$BADGING" | tail -n 18 | tr '\n' ' ' | cut -c1-450)
-          echo "::notice title=BadgingTail::rc=$BADGE_RC | $TAIL_BADGING"
+          MERGED_MF=$(find ofm-android/app/build/intermediates/merged_manifests/release -name "AndroidManifest.xml" | head -n 1)
+          if [ -n "$MERGED_MF" ]; then
+            MF_CONTENT=$(tr '\n' ' ' < "$MERGED_MF" | sed 's/  */ /g')
+            echo "::notice title=MergedManifest1::$(echo "$MF_CONTENT" | cut -c1-450)"
+            echo "::notice title=MergedManifest2::$(echo "$MF_CONTENT" | cut -c451-900)"
+            echo "::notice title=MergedManifest3::$(echo "$MF_CONTENT" | cut -c901-1350)"
+            echo "::notice title=MergedManifest4::$(echo "$MF_CONTENT" | cut -c1351-1800)"
+          fi
 
-          ACT_TREE=$(echo "$XMLTREE" | sed 's|http://schemas.android.com/apk/res/android:||g' | grep -A 30 "E: activity" | tr '\n' ' ' | cut -c1-450)
-          echo "::notice title=ManifestActivityTree::$ACT_TREE"
+          ACT_TREE=$(echo "$XMLTREE" | sed 's|http://schemas.android.com/apk/res/android:||g' | grep -A 35 "E: activity" | tr '\n' ' ' | sed 's/  */ /g')
+          echo "::notice title=ManifestActivityTree1::$(echo "$ACT_TREE" | cut -c1-450)"
+          echo "::notice title=ManifestActivityTree2::$(echo "$ACT_TREE" | cut -c451-900)"
+
+          echo "$BADGING" | grep -q "launchable-activity"
 
           sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
