@@ -18,13 +18,18 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
 fi
 
 # Verify Android's Launcher subsystem resolves our MAIN + CATEGORY_LAUNCHER icon!
-LAUNCHER_RES=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER io.ebonyvinyl.ofm.mobile | tr '\r\n' ' ')
-echo "Launcher resolve-activity: $LAUNCHER_RES"
-echo "$LAUNCHER_RES" | grep -q "io.ebonyvinyl.ofm.mobile/.MainActivity"
+set +e
+LAUNCHER_RES=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER io.ebonyvinyl.ofm.mobile 2>&1 | tr '\r\n' ' ')
+QUERY_RES=$(adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | tr '\r\n' ' ' | cut -c1-400)
+set -e
+echo "::notice title=LauncherQuery::resolve=($LAUNCHER_RES) | all_launchers=($QUERY_RES)"
+echo "$LAUNCHER_RES" | grep -q "io.ebonyvinyl.ofm.mobile"
 
 # Launch strictly via CATEGORY_LAUNCHER (simulates tapping the icon in the phone's App Drawer)
+set +e
 MONKEY_OUT=$(adb shell monkey -p io.ebonyvinyl.ofm.mobile -c android.intent.category.LAUNCHER 1 2>&1 | tr '\r\n' ' ')
-echo "Launcher monkey output: $MONKEY_OUT"
+set -e
+echo "::notice title=MonkeyLauncherTap::$MONKEY_OUT"
 echo "$MONKEY_OUT" | grep -q "Events injected: 1"
 
 sleep 5

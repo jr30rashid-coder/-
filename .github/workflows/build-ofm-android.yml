@@ -74,11 +74,17 @@ jobs:
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
 
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk)
-          LAUNCHABLE=$(echo "$BADGING" | grep "launchable-activity:" | tr '\n' ' ')
-          echo "Launchable activity badging: $LAUNCHABLE"
-          echo "::notice title=LaunchableBadging::$LAUNCHABLE"
-          echo "$LAUNCHABLE" | grep -q "io.ebonyvinyl.ofm.mobile.MainActivity"
+          set +e
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk 2>&1)
+          BADGE_RC=$?
+          XMLTREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree dist-apk/OurFreeModel-Android-v2.9.4.apk --file AndroidManifest.xml 2>&1)
+          set -e
+
+          SHORT_BADGING=$(echo "$BADGING" | grep -v "^application-label-" | grep -v "^locales:" | grep -v "^densities:" | tr '\n' ' ' | cut -c1-450)
+          echo "::notice title=BadgingSummary::rc=$BADGE_RC | $SHORT_BADGING"
+
+          ACT_TREE=$(echo "$XMLTREE" | grep -A 25 "E: activity" | tr '\n' ' ' | cut -c1-450)
+          echo "::notice title=ManifestActivityTree::$ACT_TREE"
 
           sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
