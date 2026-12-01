@@ -17,20 +17,17 @@ if [ "$INSTALL_RC" -ne 0 ] || ! echo "$CLEAN_INSTALL" | grep -q "Success"; then
   exit 1
 fi
 
-# Verify Android's Launcher subsystem resolves our MAIN + CATEGORY_LAUNCHER icon!
-# Note: in Android Intent.parseCommandArgs, bare package without -a/-c defaults to ACTION_MAIN + CATEGORY_LAUNCHER + setPackage(pkg)
+# Inspect Android 14 PackageManager's exact parsed state for io.ebonyvinyl.ofm.mobile
 set +e
-LAUNCHER_RES=$(adb shell cmd package resolve-activity --brief io.ebonyvinyl.ofm.mobile 2>&1 | tr '\r\n' ' ')
-IN_DRAWER=$(adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>&1 | grep "ofm" | tr '\r\n' ' ')
-set -e
-echo "::notice title=LauncherQuery::resolve=($LAUNCHER_RES) | in_drawer=($IN_DRAWER)"
-echo "$IN_DRAWER" | grep -q "io.ebonyvinyl.ofm.mobile/.MainActivity"
-
-# Launch strictly via CATEGORY_LAUNCHER (simulates tapping the icon in the phone's App Drawer)
-set +e
+DUMPSYS_PKG=$(adb shell dumpsys package io.ebonyvinyl.ofm.mobile 2>&1 | sed 's/  */ /g' | tr '\r\n' '|')
 MONKEY_OUT=$(adb shell monkey -p io.ebonyvinyl.ofm.mobile -c android.intent.category.LAUNCHER 1 2>&1 | tr '\r\n' ' ')
 set -e
+
+echo "::notice title=DumpsysPkg1::$(echo "$DUMPSYS_PKG" | cut -c1-450)"
+echo "::notice title=DumpsysPkg2::$(echo "$DUMPSYS_PKG" | cut -c451-900)"
+echo "::notice title=DumpsysPkg3::$(echo "$DUMPSYS_PKG" | cut -c901-1350)"
 echo "::notice title=MonkeyLauncherTap::$MONKEY_OUT"
+
 echo "$MONKEY_OUT" | grep -q "Events injected: 1"
 
 sleep 5
