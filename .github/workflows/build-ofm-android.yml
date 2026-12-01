@@ -80,9 +80,17 @@ jobs:
           XMLTREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree dist-apk/OurFreeModel-Android-v2.9.4.apk --file AndroidManifest.xml 2>&1)
           set -e
 
-          AAPT1_LAUNCH=$("$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk 2>&1 | grep "launchable" | tr '\n' '|' || true)
-          AAPT2_LAUNCH=$(echo "$BADGING" | grep "launchable" | tr '\n' '|' || true)
-          echo "::notice title=Aapt1VsAapt2::aapt1=($AAPT1_LAUNCH) | aapt2=($AAPT2_LAUNCH)"
+          AAPT1_OUT=$("$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.4.apk 2>&1 | grep -v "^application-label-" | tr '\n' '|' | sed 's/  */ /g' || true)
+          echo "::notice title=Aapt1Full1::$(echo "$AAPT1_OUT" | cut -c1-450)"
+          echo "::notice title=Aapt1Full2::$(echo "$AAPT1_OUT" | cut -c451-900)"
+          echo "::notice title=Aapt1Full3::$(echo "$AAPT1_OUT" | cut -c901-1350)"
+
+          XML_TAIL=$(echo "$XMLTREE" | tail -n 45 | sed 's|http://schemas.android.com/apk/res/android:||g' | tr '\n' '|' | sed 's/  */ /g')
+          echo "::notice title=XmlTail1::$(echo "$XML_TAIL" | cut -c1-450)"
+          echo "::notice title=XmlTail2::$(echo "$XML_TAIL" | cut -c451-900)"
+          echo "::notice title=XmlTail3::$(echo "$XML_TAIL" | cut -c901-1350)"
+
+          echo "$BADGING" | grep -q "launchable-activity"
 
           sha256sum dist-apk/OurFreeModel-Android-v2.9.4.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
