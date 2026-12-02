@@ -199,7 +199,7 @@ const en: Dict = {
 };
 
 const ar: Dict = {
-  "app.title": "أقطاب الشمس",
+  "app.title": "بارونات الشمس",
   "app.tagline": "تجارة أملاك في المنظومة الشمسية، لعب بتمرير الهاتف",
 
   "setup.title": "لعبة جديدة",
