@@ -11,9 +11,11 @@
   import { rollDice } from "../engine/rng";
   import type { Dice as DiceValue, GameState } from "../engine/types";
   import Sheet from "./Sheet.svelte";
-  import Track from "./Track.svelte";
   import DiceView from "./Dice.svelte";
   import NodeGlyph from "./NodeGlyph.svelte";
+  import Icon from "./Icon.svelte";
+  import DeedCard from "./DeedCard.svelte";
+  import OrbitMap from "./OrbitMap.svelte";
   import DeedsSheet from "./DeedsSheet.svelte";
   import PlayersSheet from "./PlayersSheet.svelte";
   import LogSheet from "./LogSheet.svelte";
@@ -35,7 +37,7 @@
     oninstall?: (() => void) | null;
   } = $props();
 
-  type Panel = "players" | "deeds" | "log" | "stations" | "refuel" | "menu" | null;
+  type Panel = "players" | "deeds" | "log" | "stations" | "refuel" | "menu" | "map" | null;
 
   let panel = $state<Panel>(null);
   let peekNode = $state<string | null>(null);
@@ -56,6 +58,37 @@
   const rentHere = $derived(rentAt(player.nodeId));
   const canAct = $derived(game.phase === "pre_roll" || game.phase === "post_roll");
   const shownDice = $derived(rolling ? preview : game.lastRoll);
+
+  let handoff = $state<{ name: string; color: string } | null>(null);
+  let creditsFlash = $state<{ delta: number } | null>(null);
+  let lastTurn = $state(-1);
+  let lastCredits = $state<{ id: string; credits: number } | null>(null);
+
+  $effect(() => {
+    if (lastTurn < 0) {
+      lastTurn = game.turnIndex;
+      return;
+    }
+    if (game.turnIndex === lastTurn) return;
+    lastTurn = game.turnIndex;
+    handoff = { name: player.name, color: playerColor(game.turnIndex) };
+    const timer = setTimeout(() => (handoff = null), 1900);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const watched = { id: player.id, credits: player.credits };
+    if (!lastCredits || lastCredits.id !== watched.id) {
+      lastCredits = watched;
+      return;
+    }
+    if (lastCredits.credits === watched.credits) return;
+    const delta = watched.credits - lastCredits.credits;
+    lastCredits = watched;
+    creditsFlash = { delta };
+    const timer = setTimeout(() => (creditsFlash = null), 1350);
+    return () => clearTimeout(timer);
+  });
 
   const movePending = $derived(game.pending?.kind === "choose_move" ? game.pending : null);
   const buyPending = $derived(game.pending?.kind === "buy" ? game.pending : null);
@@ -116,6 +149,23 @@
       return defaultBoard.byId.get(id)?.deed?.group === node.deed?.group;
     }).length;
     return Math.min(Math.max(count - 1, 0), node.deed.rent.length - 1);
+  }
+
+  function spaceNote(nodeId: string): string {
+    const node = defaultBoard.byId.get(nodeId);
+    if (!node) return "";
+    if (node.bonus) {
+      return node.bonus.type === "free_station"
+        ? t("space.freeStation")
+        : t("space.bonus", { amount: n(node.bonus.amount) });
+    }
+    if (node.start) {
+      return `${t("space.land", { amount: n(rules.landEarthCredits) })} · ${t("space.pass", { amount: n(rules.passEarthCredits) })}`;
+    }
+    if (node.kind === "space") return t("space.lane");
+    if (node.kind === "lab") return t("space.lab");
+    if (node.kind === "dock") return t("space.dock");
+    return t("space.well");
   }
 
   function fuelLabel(nodeId: string): string {
@@ -208,153 +258,156 @@
 <div class="game">
   <header class="top">
     <div class="turn">
-      <span class="avatar" style="background: {playerColor(playerIndex)}">
+      <span class="avatar" style="background: {playerColor(playerIndex)}" aria-hidden="true">
         {player.name.slice(0, 1)}
       </span>
       <div class="who">
         <span class="name">{player.name}</span>
-        <span class="phase">
-          {t(`phase.${game.phase}`)} · {t("hud.turn", { n: n(game.turnIndex + 1) })}
-        </span>
+        <span class="phase">{t(`phase.${game.phase}`)} · {t("hud.turn", { n: n(game.turnIndex + 1) })}</span>
       </div>
     </div>
-    <button class="icon" type="button" aria-label={t("btn.players")} onclick={() => (panel = "players")}>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-        <circle cx="9" cy="9" r="3.2" />
-        <path d="M3.6 20c0-3.1 2.4-5.2 5.4-5.2s5.4 2.1 5.4 5.2" />
-        <path d="M16 6.4a3 3 0 0 1 0 5.6M17.6 20c0-2.1-.6-3.7-1.8-4.8" />
-      </svg>
-    </button>
+    <div class="tools">
+      <button class="icon-btn" type="button" aria-label={t("btn.map")} onclick={() => (panel = "map")}>
+        <Icon name="map" size={19} />
+      </button>
+      <button class="icon-btn" type="button" aria-label={t("btn.players")} onclick={() => (panel = "players")}>
+        <Icon name="users" size={19} />
+      </button>
+    </div>
   </header>
 
-  <div class="scroll">
-    <Track {game} onpick={(nodeId) => (peekNode = nodeId)} />
+  {#if handoff}
+    <div class="handoff" aria-live="polite">
+      <span class="h-dot" style="background: {handoff.color}"></span>
+      <span>{t("turn.pass", { name: handoff.name })}</span>
+    </div>
+  {/if}
 
-    <section class="space-card" aria-label={nodeName(player.nodeId)}>
+  <div class="scroll">
+    <section
+      class="space-card glass"
+      aria-label={nodeName(player.nodeId)}
+      style="--band: {here?.deed ? groupColor(defaultBoard.data.groups[here.deed.group].color) : 'var(--muted-2)'}"
+    >
+      <span class="band" aria-hidden="true"></span>
       <div class="space-head">
-        <span
-          class="glyph"
-          style="--tone: {here?.deed
-            ? groupColor(defaultBoard.data.groups[here.deed.group].color)
-            : 'var(--muted)'}"
-        >
-          <NodeGlyph kind={here?.kind ?? "space"} size={24} />
-        </span>
+        <span class="glyph"><NodeGlyph kind={here?.kind ?? "space"} size={24} /></span>
         <div class="titles">
-          <span class="kind">{kindLabel(here?.kind ?? "space")}</span>
+          <span class="micro">{kindLabel(here?.kind ?? "space")}</span>
           <h2>{nodeName(player.nodeId)}</h2>
         </div>
-        {#if deedHere}
-          <span class="owner" class:mine={ownerHere?.id === player.id}>
-            {#if ownerHere}
-              {ownerHere.id === player.id ? t("space.yours") : t("space.owned", { name: ownerHere.name })}
-            {:else}
-              {t("space.empty")}
-            {/if}
-          </span>
-        {/if}
+        <span class="stamp" class:mine={ownerHere?.id === player.id}>
+          {#if ownerHere}
+            {ownerHere.id === player.id ? t("space.yours") : ownerHere.name}
+          {:else if here?.deed}
+            {t("space.empty")}
+          {:else}
+            {t("space.here")}
+          {/if}
+        </span>
       </div>
 
-      <div class="facts">
-        {#if here?.deed}
-          <div class="fact">
-            <span class="k">{t("space.price")}</span>
-            <span class="v num">{n(here.deed.price)}</span>
+      {#if here?.deed}
+        <div class="meters">
+          <div class="meter">
+            <span class="micro">{t("space.price")}</span>
+            <strong class="num">{n(here.deed.price)}</strong>
           </div>
-          <div class="fact">
-            <span class="k">{t("space.rent")}</span>
-            <span class="v num">{n(rentHere)}</span>
+          <div class="meter">
+            <span class="micro">{t("space.rent")}</span>
+            <strong class="num">{n(rentHere)}</strong>
           </div>
-          <div class="fact">
-            <span class="k">{t("hud.pellets")}</span>
-            <span class="v num">{fuelLabel(player.nodeId)}</span>
+          <div class="meter">
+            <span class="micro">{t("hud.pellets")}</span>
+            <strong class="num">{fuelLabel(player.nodeId)}</strong>
           </div>
-        {:else if here?.bonus}
-          <div class="fact wide">
-            <span class="k">
-              {here.bonus.type === "free_station"
-                ? t("space.freeStation")
-                : t("space.bonus", { amount: n(here.bonus.amount) })}
-            </span>
-          </div>
-        {:else if here?.start}
-          <div class="fact wide">
-            <span class="k">{t("space.land", { amount: n(rules.landEarthCredits) })}</span>
-            <span class="v muted">{t("space.pass", { amount: n(rules.passEarthCredits) })}</span>
-          </div>
-        {:else}
-          <div class="fact wide"><span class="k">{kindLabel(here?.kind ?? "space")}</span></div>
-        {/if}
+        </div>
+      {:else}
+        <p class="note">{spaceNote(player.nodeId)}</p>
+      {/if}
 
-        {#if here?.arrivalMinFuel}
-          <div class="fact wide warn">
-            <span class="k">{t("space.arrival", { n: n(here.arrivalMinFuel) })}</span>
-          </div>
-        {/if}
-      </div>
+      {#if here?.arrivalMinFuel}
+        <p class="warnline">{t("space.arrival", { n: n(here.arrivalMinFuel) })}</p>
+      {/if}
 
       <button class="link" type="button" onclick={() => (peekNode = player.nodeId)}>
-        {t("space.tap")} →
+        <Icon name="deed" size={14} /> {t("space.tap")}
       </button>
     </section>
   </div>
 
   <footer class="dock">
-    <div class="stats">
-      <div class="stat">
-        <span class="k">{t("hud.credits")}</span>
-        <span class="v num">{n(player.credits)}</span>
+    <div class="gauges">
+      <div class="gauge">
+        <span class="micro">{t("hud.credits")}</span>
+        <strong class="num">{n(player.credits)}</strong>
+        {#if creditsFlash}
+          <span class="flash" class:down={creditsFlash.delta < 0}>
+            {creditsFlash.delta > 0 ? "+" : "−"}{n(Math.abs(creditsFlash.delta))}
+          </span>
+        {/if}
       </div>
-      <div class="stat">
-        <span class="k">{t("hud.pellets")}</span>
-        <span class="v num">{n(player.fuel)}<small>/{n(rules.maxFuel)}</small></span>
+      <div class="gauge">
+        <span class="micro">{t("hud.pellets")}</span>
+        <strong class="num">{n(player.fuel)}<small>/{n(rules.maxFuel)}</small></strong>
+        <span class="fuel-bar" aria-hidden="true">
+          <i style="width: {Math.min(100, (player.fuel / Math.max(rules.maxFuel, 1)) * 100)}%"></i>
+        </span>
       </div>
-      <div class="stat">
-        <span class="k">{t("hud.stations")}</span>
-        <span class="v num">{n(player.unplacedStations)}</span>
+      <div class="gauge">
+        <span class="micro">{t("hud.stations")}</span>
+        <strong class="num">{n(player.unplacedStations)}</strong>
       </div>
     </div>
 
     <div class="roll-row">
-      <DiceView value={shownDice} {rolling} compact />
+      <div class="tray" class:live={game.phase === "pre_roll"}>
+        <DiceView value={shownDice} {rolling} compact />
+        <span class="tray-label">
+          {#if game.lastRoll}
+            <span class="num">{n(game.lastRoll[0])} + {n(game.lastRoll[1])}</span>
+          {:else}
+            {t("dice.ready")}
+          {/if}
+        </span>
+      </div>
       {#if game.phase === "pre_roll"}
-        <button
-          class="btn btn--primary btn--block cta"
-          type="button"
-          disabled={rolling}
-          onclick={handleRoll}
-        >
+        <button class="btn btn--primary cta" type="button" disabled={rolling} onclick={handleRoll}>
+          {#if !rolling}<Icon name="dice" size={18} />{/if}
           {rolling ? "…" : t("btn.roll")}
         </button>
       {:else if game.phase === "post_roll"}
-        <button class="btn btn--primary btn--block cta" type="button" onclick={() => act({ type: "endTurn" })}>
+        <button class="btn btn--primary cta" type="button" onclick={() => act({ type: "endTurn" })}>
           {t("btn.endTurn")}
+          <Icon name="arrow" size={18} />
         </button>
       {:else if game.phase !== "game_over"}
         <span class="waiting">{t(`phase.${game.phase}`)}</span>
       {/if}
     </div>
 
-    <div class="chips">
+    <nav class="chips" aria-label={t("hud.controls")}>
       <button class="chip-btn" type="button" disabled={!canAct} onclick={() => (panel = "refuel")}>
-        {t("btn.refuel")}
+        <Icon name="fuel" size={16} /><span>{t("btn.refuel")}</span>
       </button>
       <button class="chip-btn" type="button" disabled={!canAct} onclick={() => (panel = "stations")}>
-        {t("btn.stations")}
+        <Icon name="station" size={16} /><span>{t("btn.stations")}</span>
       </button>
-      <button
-        class="chip-btn"
-        type="button"
-        disabled={!canAct || player.unplacedStations < 1}
-        onclick={() => (panel = "stations")}
-      >
-        {t("btn.place")}
+      <button class="chip-btn" type="button" onclick={() => (panel = "map")}>
+        <Icon name="map" size={16} /><span>{t("btn.map")}</span>
       </button>
-      <button class="chip-btn" type="button" onclick={() => (panel = "deeds")}>{t("btn.deeds")}</button>
-      <button class="chip-btn" type="button" onclick={() => (panel = "log")}>{t("btn.log")}</button>
-      <button class="chip-btn" type="button" onclick={() => (panel = "menu")}>{t("btn.menu")}</button>
-    </div>
+      <button class="chip-btn" type="button" onclick={() => (panel = "deeds")}>
+        <Icon name="deed" size={16} /><span>{t("btn.deeds")}</span>
+      </button>
+      <button class="chip-btn" type="button" onclick={() => (panel = "log")}>
+        <Icon name="log" size={16} /><span>{t("btn.log")}</span>
+      </button>
+      <button class="chip-btn icon-only" type="button" aria-label={t("btn.menu")} onclick={() => (panel = "menu")}>
+        <Icon name="menu" size={18} />
+      </button>
+    </nav>
   </footer>
+
 </div>
 
 <!-- Decisions: blocking sheets, one per phase. -->
@@ -401,20 +454,7 @@
     })}
     blocking
   >
-    <div class="offer">
-      <div class="fact">
-        <span class="k">{t("space.price")}</span>
-        <span class="v num">{n(buyPending.price)}</span>
-      </div>
-      <div class="fact">
-        <span class="k">{t("space.rent")}</span>
-        <span class="v num">{n(rentAt(buyPending.nodeId))}</span>
-      </div>
-      <div class="fact">
-        <span class="k">{t("hud.credits")}</span>
-        <span class="v num">{n(player.credits)}</span>
-      </div>
-    </div>
+    <DeedCard game={game} nodeId={buyPending.nodeId} compact />
     <div class="foot-row">
       <button
         class="btn btn--primary"
@@ -441,20 +481,7 @@
     })}
     blocking
   >
-    <div class="offer">
-      <div class="fact">
-        <span class="k">{t("space.price")}</span>
-        <span class="v num">{n(takeoverPending.price)}</span>
-      </div>
-      <div class="fact">
-        <span class="k">{t("space.rent")}</span>
-        <span class="v num">{n(rentHere)}</span>
-      </div>
-      <div class="fact">
-        <span class="k">{t("hud.pellets")}</span>
-        <span class="v num">{n(player.fuel)}</span>
-      </div>
-    </div>
+    <DeedCard game={game} nodeId={takeoverPending.nodeId} compact />
     <div class="foot-row">
       <button
         class="btn btn--primary"
@@ -658,59 +685,15 @@
   </Sheet>
 {/if}
 
+{#if panel === "map"}
+  <Sheet title={t("map.title")} subtitle={t("map.subtitle")} wide onclose={() => (panel = null)}>
+    <OrbitMap {game} />
+  </Sheet>
+{/if}
+
 {#if peeked}
   <Sheet title={peeked.name} subtitle={kindLabel(peeked.kind)} onclose={() => (peekNode = null)}>
-    <div class="offer">
-      {#if peeked.deed}
-        <div class="fact">
-          <span class="k">{t("space.price")}</span>
-          <span class="v num">{n(peeked.deed.price)}</span>
-        </div>
-        <div class="fact">
-          <span class="k">{t("space.rent")}</span>
-          <span class="v num">{n(rentAt(peeked.id))}</span>
-        </div>
-      {/if}
-      <div class="fact">
-        <span class="k">{t("hud.pellets")}</span>
-        <span class="v num">{fuelLabel(peeked.id)}</span>
-      </div>
-    </div>
-
-    {#if peeked.deed}
-      <h4>{t("space.rentTable")}</h4>
-      <div class="tiers">
-        {#each peeked.deed.rent as rent, index (index)}
-          <span class="tier num" class:on={index === tierIndex(peeked.id)}>{n(rent)}</span>
-        {/each}
-      </div>
-      {#if peeked.deed.fuel.length > 0}
-        <h4>{t("space.fuelTable")}</h4>
-        <div class="tiers">
-          {#each peeked.deed.fuel as price, index (index)}
-            <span class="tier num" class:on={index === tierIndex(peeked.id)}>{n(price)}</span>
-          {/each}
-        </div>
-      {/if}
-      <p class="hint">
-        {#if game.deeds[peeked.id]?.ownerId}
-          {t("space.owned", {
-            name: playerName(game, game.deeds[peeked.id].ownerId ?? undefined),
-          })}
-        {:else}
-          {t("space.empty")}
-        {/if}
-        {#if game.deeds[peeked.id]?.hasStation} · {t("space.station")}{/if}
-      </p>
-    {:else if peeked.bonus}
-      <p class="hint">
-        {peeked.bonus.type === "free_station"
-          ? t("space.freeStation")
-          : t("space.bonus", { amount: n(peeked.bonus.amount) })}
-      </p>
-    {:else if peeked.start}
-      <p class="hint">{t("space.land", { amount: n(rules.landEarthCredits) })}</p>
-    {/if}
+    <DeedCard game={game} nodeId={peeked.id} />
   </Sheet>
 {/if}
 
@@ -721,50 +704,61 @@
 <div class="sr-only" aria-live="polite">{t(`phase.${game.phase}`)} · {player.name}</div>
 
 <style>
+  /* The play screen is a single column that never scrolls as a whole: a fixed
+     header, one scrollable stage for the space you stand on, and a dock that
+     keeps the dice and the primary action under the thumb. */
+
   .game {
-    height: 100%;
+    position: relative;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding-top: calc(var(--safe-top) + 6px);
+    padding-inline: max(12px, var(--safe-left)) max(12px, var(--safe-right));
   }
+
+  /* ── turn ribbon ───────────────────────────────────────────── */
 
   .top {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: calc(10px + var(--safe-top)) 16px 8px;
-    padding-inline: max(16px, var(--safe-left)) max(16px, var(--safe-right));
+    padding: 6px 2px 10px;
   }
 
   .turn {
     display: flex;
     align-items: center;
     gap: 10px;
-    flex: 1;
     min-width: 0;
+    flex: 1;
   }
 
   .avatar {
-    width: 36px;
-    height: 36px;
-    flex: 0 0 auto;
-    border-radius: 50%;
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
     display: grid;
     place-items: center;
+    border-radius: 50%;
     font-weight: 800;
-    color: #10131d;
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+    font-size: 1rem;
+    color: #0a1020;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.45);
   }
 
   .who {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    line-height: 1.25;
   }
 
   .name {
-    font-weight: 700;
-    font-size: 0.98rem;
+    font-weight: 720;
+    font-size: 1rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -773,277 +767,428 @@
   .phase {
     font-size: 0.72rem;
     color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .icon {
-    width: 42px;
-    height: 42px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    border: 1px solid var(--line);
-    background: var(--panel-soft);
-    color: var(--muted);
+  .tools {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
   }
+
+  .handoff {
+    position: absolute;
+    inset-inline: 12px;
+    top: calc(var(--safe-top) + 58px);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 13px;
+    border-radius: 999px;
+    background: rgba(9, 15, 30, 0.92);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-lift);
+    font-size: 0.82rem;
+    font-weight: 620;
+    animation: rise-in 220ms ease both;
+  }
+
+  .h-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* ── stage ─────────────────────────────────────────────────── */
 
   .scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    justify-content: safe center;
+    padding-bottom: 4px;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 8px;
   }
 
   .space-card {
-    margin: 6px 14px 14px;
-    margin-inline: max(14px, var(--safe-left)) max(14px, var(--safe-right));
-    padding: 14px;
+    position: relative;
     border-radius: var(--radius-lg);
-    border: 1px solid var(--line);
-    background: linear-gradient(160deg, rgba(28, 38, 64, 0.9), rgba(10, 16, 30, 0.86));
-    box-shadow: var(--shadow);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--inner-top), var(--shadow-lift);
+    padding: 14px 15px 12px;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .space-card::before {
+    content: "";
+    position: absolute;
+    inset: -40% -20% 55%;
+    z-index: -1;
+    background: radial-gradient(
+      60% 100% at 20% 0%,
+      color-mix(in srgb, var(--band) 34%, transparent),
+      transparent 70%
+    );
+    pointer-events: none;
+  }
+
+  .band {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 3px;
+    background: var(--band);
+    box-shadow: 0 0 20px color-mix(in srgb, var(--band) 65%, transparent);
   }
 
   .space-head {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 10px;
+    margin-bottom: 12px;
   }
 
   .glyph {
-    width: 44px;
-    height: 44px;
-    flex: 0 0 auto;
     display: grid;
     place-items: center;
-    border-radius: 13px;
-    color: var(--tone, var(--muted));
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid var(--line);
-  }
-
-  .glyph.small {
-    width: 36px;
-    height: 36px;
-    border-radius: 11px;
-    color: var(--cyan);
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    border-radius: 15px;
+    background: color-mix(in srgb, var(--band) 22%, rgba(9, 14, 26, 0.9));
+    border: 1px solid color-mix(in srgb, var(--band) 45%, transparent);
+    color: color-mix(in srgb, var(--band) 60%, #ffffff);
   }
 
   .titles {
     flex: 1;
     min-width: 0;
-  }
-
-  .kind {
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted-2);
-  }
-
-  h2 {
-    font-size: 1.24rem;
-    font-weight: 760;
-    line-height: 1.2;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .owner {
-    font-size: 0.68rem;
-    padding: 4px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid var(--line);
-    color: var(--muted);
-    max-width: 40%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .owner.mine {
-    color: var(--accent);
-    border-color: rgba(255, 176, 46, 0.42);
-    background: rgba(255, 176, 46, 0.12);
-  }
-
-  .facts {
-    display: flex;
-    gap: 8px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-  }
-
-  .fact {
-    flex: 1;
-    min-width: 86px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    background: rgba(0, 0, 0, 0.28);
-    border: 1px solid rgba(255, 255, 255, 0.06);
     display: flex;
     flex-direction: column;
     gap: 1px;
   }
 
-  .fact.wide {
-    flex-basis: 100%;
+  .titles h2 {
+    font-size: 1.35rem;
+    font-weight: 780;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .fact.warn {
-    border-color: rgba(255, 176, 46, 0.45);
+  .stamp {
+    flex-shrink: 0;
+    max-width: 9.5em;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    font-size: 0.68rem;
+    font-weight: 660;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stamp.mine {
+    background: var(--accent-soft);
+    border-color: var(--line-hot);
     color: var(--accent);
   }
 
-  .k {
-    font-size: 0.68rem;
-    color: var(--muted-2);
+  .meters {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
   }
 
-  .v {
-    font-size: 1rem;
+  .meter {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid var(--line);
+    min-width: 0;
+  }
+
+  .meter strong {
+    font-size: 1.05rem;
     font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  .v.muted {
+  .note {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.5;
     color: var(--muted);
-    font-weight: 500;
+  }
+
+  .warnline {
+    margin: 10px 0 0;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    border: 1px solid rgba(255, 122, 122, 0.3);
+    color: #ffc9c9;
     font-size: 0.78rem;
+    font-weight: 620;
   }
 
   .link {
-    margin-top: 10px;
-    font-size: 0.74rem;
-    color: var(--cyan);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
     padding: 6px 2px;
+    border: 0;
+    background: none;
+    color: var(--ice);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 640;
+    cursor: pointer;
   }
 
+  .link:active {
+    opacity: 0.7;
+  }
+
+  /* ── dock ──────────────────────────────────────────────────── */
+
   .dock {
-    flex: 0 0 auto;
-    padding: 8px 14px calc(8px + var(--safe-bottom));
-    padding-inline: max(14px, var(--safe-left)) max(14px, var(--safe-right));
-    background: linear-gradient(180deg, rgba(8, 12, 22, 0.2), rgba(8, 12, 22, 0.96) 32%);
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 11px 0 calc(9px + var(--safe-bottom));
     border-top: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(4, 6, 14, 0) 0%, rgba(4, 6, 14, 0.86) 24%);
+  }
+
+  .gauges {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .gauge {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 7px 10px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    min-width: 0;
+  }
+
+  .gauge strong {
+    font-size: 1.14rem;
+    font-weight: 740;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+
+  .gauge small {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--muted-2);
+  }
+
+  .flash {
+    position: absolute;
+    inset-inline-end: 7px;
+    top: 6px;
+    font-size: 0.7rem;
+    font-weight: 760;
+    color: var(--ok);
+    animation: rise-in 200ms ease both;
+  }
+
+  .flash.down {
+    color: var(--danger);
+  }
+
+  .fuel-bar {
+    display: block;
+    height: 3px;
+    margin-top: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+
+  .fuel-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--ice), var(--ok));
+    transition: width 260ms ease;
+  }
+
+  .roll-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .tray {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 96px;
+    flex-shrink: 0;
+    padding: 7px 6px;
+    border-radius: var(--radius);
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+  }
+
+  .tray.live {
+    border-color: var(--line-hot);
+    box-shadow: 0 0 0 1px rgba(255, 182, 72, 0.14), 0 0 22px rgba(255, 182, 72, 0.12);
+  }
+
+  .tray-label {
+    font-size: 0.62rem;
+    font-weight: 660;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .cta {
+    flex: 1;
+    min-height: var(--tap);
+    font-size: 1rem;
+    letter-spacing: 0.01em;
+  }
+
+  .waiting {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: var(--tap);
+    border-radius: var(--radius);
+    border: 1px dashed var(--line-strong);
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 620;
+  }
+
+  .chips {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .chip-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 54px;
+    padding: 6px 2px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--panel-soft);
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.62rem;
+    font-weight: 640;
+    line-height: 1.15;
+    cursor: pointer;
+    transition: transform 120ms ease, background-color 140ms ease, color 140ms ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .chip-btn span {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chip-btn:active:not(:disabled) {
+    transform: scale(0.95);
+    background: var(--panel-raised);
+    color: var(--text);
+  }
+
+  .chip-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .chip-btn.icon-only {
+    gap: 0;
+  }
+
+  /* ── decision sheets ───────────────────────────────────────── */
+
+  .destinations {
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
 
-  .stats {
-    display: flex;
-    gap: 6px;
-  }
-
-  .stat {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 5px 6px;
-    border-radius: 11px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--line);
-  }
-
-  .stat .v {
-    font-size: 1.02rem;
-  }
-
-  .stat small {
-    font-size: 0.66rem;
-    color: var(--muted-2);
-    font-weight: 500;
-  }
-
-  .roll-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .cta {
-    min-height: 52px;
-    font-size: 1.04rem;
-  }
-
-  .waiting {
-    flex: 1;
-    text-align: center;
-    font-size: 0.85rem;
-    color: var(--muted);
-    padding: 14px 0;
-  }
-
-  .chips {
-    display: flex;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 2px;
-  }
-
-  .chips::-webkit-scrollbar {
-    display: none;
-  }
-
-  .chip-btn {
-    flex: 0 0 auto;
-    min-height: 40px;
-    padding: 0 13px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: rgba(255, 255, 255, 0.04);
-    color: #dbe4f7;
-    font-size: 0.8rem;
-    font-weight: 600;
-  }
-
-  .chip-btn:disabled {
-    opacity: 0.36;
-  }
-
-  .chip-btn:active:not(:disabled) {
-    background: rgba(255, 255, 255, 0.1);
-  }
-
-  /* Sheets */
-
-  .destinations {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-  }
-
   .dest {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 10px;
     width: 100%;
-    text-align: start;
-    padding: 11px;
-    border-radius: 14px;
-    border: 1px solid var(--line);
+    min-height: var(--tap);
+    padding: 11px 13px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
     background: rgba(255, 255, 255, 0.04);
     color: var(--text);
-    min-height: 62px;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
   }
 
   .dest:active {
-    background: rgba(255, 176, 46, 0.12);
+    transform: scale(0.985);
+    background: var(--panel-raised);
   }
 
   .dest-body {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
+    flex: 1;
   }
 
   .dest-name {
-    font-weight: 700;
-    font-size: 0.98rem;
+    font-weight: 660;
+    font-size: 0.94rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .dest-meta {
@@ -1051,94 +1196,107 @@
     color: var(--muted);
   }
 
-  .offer {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 14px;
-  }
-
   .foot-row {
     display: flex;
-    flex-direction: column;
     gap: 8px;
-    margin-top: 14px;
-    padding-bottom: 4px;
+    margin-top: 4px;
   }
 
   .foot-row .btn {
-    min-height: 50px;
+    flex: 1;
   }
 
   .debt {
-    padding: 10px 12px;
-    border-radius: 13px;
-    border: 1px solid var(--line);
-    background: rgba(0, 0, 0, 0.25);
-    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
+    background: var(--danger-soft);
+    overflow: hidden;
   }
 
   .debt-row {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    font-size: 0.9rem;
-    padding: 3px 0;
+    gap: 10px;
+    padding: 10px 13px;
+    border-bottom: 1px solid rgba(255, 122, 122, 0.16);
+  }
+
+  .debt-row:last-child {
+    border-bottom: 0;
+  }
+
+  .debt-row .k {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .debt-row .v {
+    font-weight: 700;
   }
 
   .hint {
-    font-size: 0.76rem;
-    color: var(--muted);
+    margin: 0;
+    font-size: 0.82rem;
     line-height: 1.5;
-    margin-top: 8px;
+    color: var(--muted);
   }
 
   .sell-list {
-    list-style: none;
-    margin: 12px 0 0;
-    padding: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: 34dvh;
+    max-height: 40dvh;
+    margin: 0;
+    padding: 0;
+    list-style: none;
     overflow-y: auto;
   }
 
   .sell-list li {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.035);
+    justify-content: space-between;
+    gap: 10px;
+    min-height: var(--tap);
+    padding: 7px 9px 7px 13px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--line);
-  }
-
-  .sell-list .name {
-    flex: 1;
-    font-size: 0.85rem;
-    font-weight: 500;
+    background: var(--panel-soft);
   }
 
   .sell {
+    flex-shrink: 0;
     min-height: 36px;
-    padding: 0 11px;
+    padding: 6px 12px;
     border-radius: 999px;
-    border: 1px solid rgba(74, 217, 145, 0.4);
-    background: rgba(74, 217, 145, 0.12);
-    color: #b8f5d5;
-    font-size: 0.75rem;
-    font-weight: 650;
+    border: 1px solid var(--line-hot);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
   }
 
   .body-text {
-    font-size: 0.9rem;
-    line-height: 1.6;
-    color: #dbe4f7;
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.55;
+    color: var(--muted);
   }
 
   .empty {
+    margin: 0;
+    padding: 14px;
+    border-radius: var(--radius);
+    border: 1px dashed var(--line-strong);
+    text-align: center;
     font-size: 0.84rem;
-    color: var(--muted-2);
-    padding: 8px 0;
+    color: var(--muted);
   }
 
   .flare {
@@ -1147,44 +1305,44 @@
     align-items: center;
     gap: 10px;
     text-align: center;
-    padding: 6px 0 4px;
   }
 
   .flare-orb {
-    width: 64px;
-    height: 64px;
+    width: 84px;
+    height: 84px;
     border-radius: 50%;
-    background: radial-gradient(circle, #fff3c4, #ffb02e 55%, #ff6a3d);
-    box-shadow: 0 0 40px rgba(255, 140, 60, 0.55);
+    background: radial-gradient(circle at 35% 30%, #fff3cf, var(--accent) 45%, #c06300 100%);
+    box-shadow: 0 0 34px rgba(255, 182, 72, 0.55);
+    animation: soft-pulse 1.6s ease-in-out infinite;
   }
 
   .dice-line {
-    font-size: 0.9rem;
-    color: var(--accent);
-    font-weight: 700;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    font-size: 1.6rem;
+    font-weight: 780;
+    letter-spacing: 0.02em;
   }
 
   .tank {
-    padding: 12px;
-    border-radius: 13px;
-    border: 1px solid var(--line);
-    background: rgba(0, 0, 0, 0.25);
-    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .tank-head {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
-    font-size: 0.8rem;
+    font-size: 0.82rem;
     color: var(--muted);
-    margin-bottom: 8px;
-    gap: 8px;
   }
 
   .bar {
-    height: 10px;
+    height: 8px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.09);
     overflow: hidden;
   }
 
@@ -1192,180 +1350,152 @@
     display: block;
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #5ac8fa, #7af0c0);
+    background: linear-gradient(90deg, var(--ice), var(--ok));
+    transition: width 240ms ease;
   }
 
   .quick {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
   }
 
-  .quick .btn {
-    flex: 1;
-    min-width: 88px;
-    flex-direction: column;
-    gap: 0;
-    padding: 8px 12px;
-    min-height: 56px;
-  }
-
-  .quick small {
-    font-size: 0.66rem;
-    color: var(--muted);
-  }
-
-  .tiers {
-    display: flex;
-    gap: 5px;
-    overflow-x: auto;
-    padding: 2px 0 10px;
-    scrollbar-width: none;
-  }
-
-  .tiers::-webkit-scrollbar {
-    display: none;
-  }
-
-  .tier {
-    flex: 0 0 auto;
-    min-width: 44px;
-    text-align: center;
-    font-size: 0.76rem;
-    padding: 5px 8px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--line);
-    color: var(--muted);
-  }
-
-  .tier.on {
-    border-color: var(--accent);
-    color: var(--accent);
-    background: var(--accent-soft);
-    font-weight: 700;
-  }
-
-  h4 {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: var(--muted-2);
-    margin: 12px 0 4px;
-  }
+  /* ── overlays ──────────────────────────────────────────────── */
 
   .toast {
     position: fixed;
-    inset-inline: 20px;
-    bottom: calc(96px + var(--safe-bottom));
-    z-index: 60;
-    margin: 0 auto;
-    width: fit-content;
-    max-width: calc(100% - 40px);
-    padding: 11px 16px;
+    left: 50%;
+    bottom: calc(var(--safe-bottom) + 96px);
+    transform: translateX(-50%);
+    z-index: 45;
+    max-width: min(92vw, 420px);
+    padding: 10px 16px;
     border-radius: 999px;
-    background: rgba(30, 18, 18, 0.96);
-    border: 1px solid rgba(255, 111, 111, 0.5);
-    color: #ffd7d7;
-    font-size: 0.83rem;
-    box-shadow: var(--shadow);
+    background: rgba(9, 15, 30, 0.94);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-lift);
+    font-size: 0.82rem;
+    font-weight: 620;
     text-align: center;
+    animation: rise-in 200ms ease both;
   }
 
   .overlay {
     position: fixed;
     inset: 0;
-    z-index: 70;
+    z-index: 60;
     display: grid;
     place-items: center;
-    padding: 24px;
-    background: rgba(3, 6, 13, 0.82);
-    backdrop-filter: blur(5px);
+    padding: 20px;
+    background: rgba(2, 4, 10, 0.86);
+    backdrop-filter: blur(6px);
+    animation: fade-in 260ms ease both;
   }
 
   .game-over {
-    width: min(100%, 380px);
+    width: min(100%, 400px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 26px 20px;
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--line-hot);
+    background: linear-gradient(170deg, rgba(28, 38, 62, 0.97), rgba(8, 12, 22, 0.98));
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-deep);
     text-align: center;
-    padding: 26px 22px calc(22px + var(--safe-bottom));
-    border-radius: var(--radius-lg);
-    border: 1px solid rgba(255, 176, 46, 0.45);
-    background: linear-gradient(170deg, #1b2338, #0b1120);
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
   }
 
   .crown {
-    display: inline-block;
-    font-size: 2.2rem;
+    width: 64px;
+    height: 64px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    border: 1px solid var(--line-hot);
     color: var(--accent);
-    text-shadow: 0 0 24px rgba(255, 176, 46, 0.6);
   }
 
   .game-over h2 {
-    margin-top: 6px;
     font-size: 1.5rem;
-  }
-
-  .game-over p {
-    margin-top: 8px;
-    color: var(--muted);
-    font-size: 0.88rem;
-    line-height: 1.5;
+    font-weight: 800;
+    letter-spacing: -0.02em;
   }
 
   .final {
-    color: var(--accent) !important;
-    font-weight: 700;
+    font-size: 0.9rem;
+    color: var(--muted);
+    line-height: 1.6;
   }
 
-  .game-over .btn {
-    margin-top: 18px;
-    min-height: 50px;
-  }
-
-  /* Wide screens: keep the phone layout, centred, in two columns. */
-  @media (min-width: 760px) {
-    .game {
-      max-width: 860px;
-      margin: 0 auto;
-    }
-
-    .dock {
-      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-      border: 1px solid var(--line);
-      border-bottom: 0;
+  @keyframes fade-in {
+    from {
+      opacity: 0;
     }
   }
 
-  @media (orientation: landscape) and (max-height: 520px) {
+  /* ── landscape phones ──────────────────────────────────────── */
+
+  @media (orientation: landscape) and (max-height: 560px) {
     .game {
       display: grid;
-      grid-template-columns: 1fr 340px;
-      grid-template-rows: auto 1fr;
-      max-width: none;
+      grid-template-columns: minmax(0, 1fr) 330px;
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+        "top dock"
+        "stage dock";
+      column-gap: 12px;
+      height: 100dvh;
     }
 
     .top {
-      grid-column: 1 / -1;
-      padding-top: calc(6px + var(--safe-top));
-      padding-bottom: 2px;
+      grid-area: top;
+      padding-bottom: 4px;
+    }
+
+    .handoff {
+      top: calc(var(--safe-top) + 50px);
+      inset-inline-end: calc(12px + 342px);
     }
 
     .scroll {
-      grid-column: 1;
-      grid-row: 2;
+      grid-area: stage;
     }
 
     .dock {
-      grid-column: 2;
-      grid-row: 2;
-      border: 0;
+      grid-area: dock;
+      border-top: 0;
       border-inline-start: 1px solid var(--line);
+      padding-inline-start: 12px;
+      padding-bottom: calc(6px + var(--safe-bottom));
       justify-content: center;
-      padding-top: 10px;
+      background: none;
     }
 
     .space-card {
-      margin-bottom: 8px;
+      padding: 12px 13px 10px;
+    }
+
+    .titles h2 {
+      font-size: 1.15rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .handoff,
+    .flash,
+    .toast,
+    .overlay,
+    .flare-orb {
+      animation: none;
+    }
+
+    .fuel-bar i,
+    .bar span,
+    .chip-btn {
+      transition: none;
     }
   }
 </style>

@@ -27,6 +27,7 @@ const en: Dict = {
   "hud.stations": "Stations",
   "hud.turn": "Turn {n}",
   "hud.tank": "Tank {fuel}/{max}",
+  "hud.controls": "Game controls",
 
   "phase.pre_roll": "Ready to roll",
   "phase.post_roll": "Landing resolved",
@@ -45,6 +46,7 @@ const en: Dict = {
   "btn.place": "Place station",
   "btn.deeds": "Deeds",
   "btn.log": "Log",
+  "btn.map": "Map",
   "btn.players": "Table",
   "btn.close": "Close",
   "btn.menu": "Menu",
@@ -79,6 +81,10 @@ const en: Dict = {
   "space.freeStation": "Free fuel station",
   "space.arrival": "Needs {n} pellets aboard",
   "space.tap": "Tap for the deed card",
+  "space.lane": "Open flight lane — no deed and no pellets.",
+  "space.lab": "Research lab — a deed that sells no pellets.",
+  "space.dock": "Space dock — sells Fusion pellets.",
+  "space.well": "Gravity well — the ship is pulled along.",
   "space.rentTable": "Rent by deeds held",
   "space.fuelTable": "Pellet price by deeds held",
 
@@ -158,6 +164,14 @@ const en: Dict = {
   "rules.p6": "Doubles stop the turn: the ship stays put. This build draws no Solar Flare card.",
   "rules.p7": "A rent you cannot pay: sell tokens, then deeds. Still short, bankruptcy hands what is left to the creditor.",
 
+  "map.title": "Orbit chart",
+  "map.subtitle": "Tap the ring to read any space.",
+  "map.aria": "Orbit chart of the route. Tap to inspect a space.",
+  "map.tap": "Tap the ring",
+  "map.legend": "Groups",
+  "dice.ready": "ready",
+  "turn.pass": "Pass the phone to {name}",
+
   "kind.body": "Planet or moon",
   "kind.dock": "Space dock",
   "kind.lab": "Research lab",
@@ -219,6 +233,7 @@ const ar: Dict = {
   "hud.stations": "محطات",
   "hud.turn": "الدور {n}",
   "hud.tank": "الخزان {fuel}/{max}",
+  "hud.controls": "أدوات اللعبة",
 
   "phase.pre_roll": "جاهز للرمي",
   "phase.post_roll": "انتهى الهبوط",
@@ -237,6 +252,7 @@ const ar: Dict = {
   "btn.place": "ضع محطة",
   "btn.deeds": "الصكوك",
   "btn.log": "السجل",
+  "btn.map": "الخريطة",
   "btn.players": "الطاولة",
   "btn.close": "إغلاق",
   "btn.menu": "القائمة",
@@ -271,6 +287,10 @@ const ar: Dict = {
   "space.freeStation": "محطة وقود مجانية",
   "space.arrival": "يتطلب {n} وقود على متن السفينة",
   "space.tap": "اضغط لعرض بطاقة الصك",
+  "space.lane": "مسار طيران مفتوح — بلا صك وبلا وقود.",
+  "space.lab": "مختبر أبحاث — صك لا يبيع الوقود.",
+  "space.dock": "رصيف فضائي — يبيع وقود الاندماج.",
+  "space.well": "بئر جاذبية — السفينة تُسحب معه.",
   "space.rentTable": "الإيجار حسب عدد الصكوك",
   "space.fuelTable": "سعر الوقود حسب عدد الصكوك",
 
@@ -349,6 +369,14 @@ const ar: Dict = {
   "rules.p5": "أقل من وحدتين وقود على كوكب يعني التزود أو فقدان السفينة، وأقل من 12 على كوكب مملوك بلا محطة يتيح الاستحواذ بدل الإيجار.",
   "rules.p6": "الزهر المتكرر يوقف الدور: السفينة تبقى. هذه النسخة لا تسحب ورقة توهج شمسي.",
   "rules.p7": "إيجار لا تستطيع دفعه: بِع الرموز ثم الصكوك، وإن لم يكفِ فالإفلاس يمنح ما تبقى للدائن.",
+
+  "map.title": "خريطة المدار",
+  "map.subtitle": "اضغط على الحلقة لعرض أي موقع.",
+  "map.aria": "خريطة مدارية للمسار. اضغط لفحص أي موقع.",
+  "map.tap": "اضغط على الحلقة",
+  "map.legend": "المجموعات",
+  "dice.ready": "جاهز",
+  "turn.pass": "مرّر الهاتف إلى {name}",
 
   "kind.body": "كوكب أو قمر",
   "kind.dock": "رصيف فضائي",

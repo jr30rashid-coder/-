@@ -14,7 +14,9 @@ with no server at all.
 | `frontend/src/game/engine/fuel.ts` | Pellet prices and the low-tank takeover; a port of `backend/fuel.py` |
 | `frontend/src/game/engine/turn.ts` | One turn end to end; a port of `backend/turn.py` |
 | `frontend/src/game/engine/storage.ts` | The local save (`localStorage`, versioned) |
-| `frontend/src/game/ui/*.svelte` | Phone UI: board strip, deed cards, bottom sheets, dice |
+| `frontend/src/game/ui/*.svelte` | Phone UI: play screen, orbit chart, title deeds, bottom sheets, dice |
+| `frontend/src/game/ui/OrbitMap.svelte` | All 91 spaces on one dial, picked by angle |
+| `frontend/src/game/ui/DeedCard.svelte` | The title deed: band, price, rent ladder, pellet column |
 | `frontend/src/game/app.css` | Design tokens, safe areas, touch sizing |
 | `frontend/public/manifest.webmanifest`, `public/sw.js`, `public/icons/` | Installable, offline app shell |
 | `frontend/tests/engine.test.ts` | The same numbers the Python suite checks |
@@ -67,8 +69,20 @@ own save.
 - **Notches and rounded corners.** `viewport-fit=cover` plus
   `env(safe-area-inset-*)` on the header, dock, sheets, and setup screen.
 - **Tall and short screens.** The middle area scrolls; the dock is pinned.
-  Landscape phones get a two-column layout (`1fr 340px`) so the board and the
-  dice are both visible without scrolling.
+  Landscape phones get a two-column layout (`1fr 330px`) so the space card and
+  the dice are both visible without scrolling.
+- **Three bands, one thumb.** The play screen is a turn ribbon (whose turn, in
+  colour), the space you are standing on (price, current rent, pellet price),
+  then a dock with the credit/pellet/station gauges, the dice tray, the primary
+  action, and six 54px control chips.
+- **The board as an orbit chart.** "Map" opens a dial of all 91 spaces in
+  flight order. Tapping anywhere on the ring selects the nearest space by
+  angle, so every dot has a thumb-sized target; arrow keys walk the ring;
+  owned spaces are ringed in the owner's colour; the title-deed card under the
+  dial lights the rent and pellet tier that applies right now.
+- **Feedback without words.** A hand-off banner names the next player when the
+  turn passes, credit changes flash beside the total, and the pellet gauge has
+  a level bar.
 - **System settings.** `prefers-reduced-motion` turns off the dice tumble and
   the sheet animation; `prefers-color-scheme` is irrelevant because the game
   is a dark table by design.

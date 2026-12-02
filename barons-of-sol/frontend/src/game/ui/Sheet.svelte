@@ -6,6 +6,7 @@
     title = "",
     subtitle = "",
     blocking = false,
+    wide = false,
     onclose,
     children,
     footer,
@@ -13,6 +14,7 @@
     title?: string;
     subtitle?: string;
     blocking?: boolean;
+    wide?: boolean;
     onclose?: () => void;
     children: Snippet;
     footer?: Snippet;
@@ -39,7 +41,7 @@
     onclick={close}
   ></button>
 
-  <dialog open class="sheet" aria-label={title || t("app.title")}>
+  <dialog open class="sheet" class:wide aria-label={title || t("app.title")}>
     {#if !blocking}
       <div class="grab" aria-hidden="true"></div>
     {/if}
@@ -103,6 +105,10 @@
     box-shadow: var(--shadow);
     padding: 10px 0 calc(10px + var(--safe-bottom));
     animation: rise 250ms cubic-bezier(0.22, 0.9, 0.3, 1) both;
+  }
+
+  .sheet.wide {
+    width: min(100%, 720px);
   }
 
   @media (min-width: 720px) {

@@ -105,6 +105,39 @@ describe("phone app", () => {
     expect(target.textContent).toContain("Roll dice");
   });
 
+  it("draws the orbit chart with every space on the dial", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+
+    click(buttonByText("Map"));
+    expect(target.textContent).toContain("Orbit chart");
+
+    const wheel = target.querySelector("dialog[open] svg[role='button']");
+    if (!wheel) throw new Error("no orbit dial in the map sheet");
+    // One hit ring per space, plus the halo and the ship.
+    expect(wheel.querySelectorAll("circle").length).toBeGreaterThan(91);
+    expect(wheel.getAttribute("aria-label")).toMatch(/orbit/i);
+    expect(wheel.getAttribute("tabindex")).toBe("0");
+
+    // The dial opens on the ship, and the deed card under it reads the space.
+    expect(wheel.querySelector("text")?.textContent).toBeTruthy();
+  });
+
+  it("stacks the dock so thumb-reach controls stay on screen", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+
+    const dock = target.querySelector("footer.dock");
+    if (!dock) throw new Error("no dock");
+    expect(dock.querySelectorAll(".gauge").length).toBe(3);
+    expect(dock.querySelector(".tray")).toBeTruthy();
+    expect(dock.querySelectorAll(".chip-btn").length).toBe(6);
+    expect(dock.textContent).toContain("Credits");
+    expect(dock.textContent).toContain("Pellets");
+  });
+
   it("opens the deed ledger and the table", () => {
     app = mount(App as Component<Record<string, never>>, { target });
     flushSync();
@@ -114,7 +147,7 @@ describe("phone app", () => {
     expect(target.textContent).toContain("Held by The Syndicate");
     closeSheet();
 
-    const table = target.querySelector<HTMLButtonElement>("header .icon");
+    const table = target.querySelector<HTMLButtonElement>('header .icon-btn[aria-label="Table"]');
     if (!table) throw new Error("no table button in the header");
     click(table);
     expect(target.textContent).toContain("The table");
