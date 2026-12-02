@@ -1,4 +1,4 @@
-name: Phase 1 External Validation
+name: MonsterHunt Phase 2 External Validation
 
 on:
   workflow_dispatch:
@@ -10,6 +10,7 @@ on:
       - "Packages/**"
       - "ProjectSettings/**"
       - "tools/validate_phase1.py"
+      - "tools/validate_phase2.py"
       - ".github/workflows/phase1-external-validation.yml"
 
 permissions:
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate Phase 1 on GitHub-hosted Ubuntu
+    name: Validate Phase 2 on GitHub-hosted Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -30,8 +31,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate structure, JSON, ZIP, hashes, and simulated install
-        run: python3 tools/validate_phase1.py | tee phase1-validation-report.txt
+      - name: Validate Phase 1 content and Phase 2 combat structure
+        run: |
+          set -o pipefail
+          python3 tools/validate_phase1.py | tee phase1-validation-report.txt
+          python3 tools/validate_phase2.py | tee -a phase1-validation-report.txt
 
       - name: Set up Node for independent C# grammar parsing
         uses: actions/setup-node@v4
@@ -105,7 +109,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MonsterHunt-Phase1-External-Validation
+          name: MonsterHunt-Phase2-External-Validation
           path: |
             phase1-validation-report.txt
             phase1-parser-output.txt
@@ -126,9 +130,9 @@ jobs:
           parser = Path("phase1-parser-output.txt")
           if parser.is_file():
               text = text.rstrip("\n") + "\n" + parser.read_text(encoding="utf-8")
-          summary = ["## Phase 1 external validation", "", "```text", text.rstrip(), "```", ""]
+          summary = ["## MonsterHunt Phase 2 external validation", "", "```text", text.rstrip(), "```", ""]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write("\n".join(summary))
           escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print(f"::notice title=Phase 1 external validation::{escaped}")
+          print(f"::notice title=MonsterHunt Phase 2 external validation::{escaped}")
           PY

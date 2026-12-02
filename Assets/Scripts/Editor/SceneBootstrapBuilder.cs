@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using MonsterHunt.Combat;
 using MonsterHunt.Core;
 using MonsterHunt.Player;
 using MonsterHunt.UI;
@@ -20,7 +21,12 @@ namespace MonsterHunt.Editor
     {
         private const string GeneratedRoot = "Assets/MonsterHunt";
         private const string SettingsPath = GeneratedRoot + "/Resources/PhaseOneSettings.asset";
+        private const string CombatSettingsPath = GeneratedRoot + "/Resources/CombatSettings.asset";
+        private const string WeaponFolder = GeneratedRoot + "/Data/Weapons";
+        private const string GreatSwordPath = WeaponFolder + "/GreatSword.asset";
+        private const string DualBladesPath = WeaponFolder + "/DualBlades.asset";
         private const string PlayerPrefabPath = GeneratedRoot + "/Prefabs/Player.prefab";
+        private const string TrainingMonsterPrefabPath = GeneratedRoot + "/Prefabs/TrainingMonster.prefab";
         private const string BootScenePath = GeneratedRoot + "/Scenes/Boot.unity";
         private const string HuntingScenePath = GeneratedRoot + "/Scenes/Hunting.unity";
         private const string StreamingPackFolder = "Assets/StreamingAssets/MonsterHuntPacks";
@@ -85,15 +91,21 @@ namespace MonsterHunt.Editor
         {
             try
             {
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 1", "Preparing folders...", 0.05f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Preparing folders and layers...", 0.04f);
                 CreateFolderStructure();
                 ConfigurePlayerSettings();
+                int playerLayer = EnsureLayer("Player");
+                int hitboxLayer = EnsureLayer("MonsterHitbox");
+                int environmentLayer = EnsureLayer("Environment");
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 1", "Creating settings and offline content pack...", 0.15f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Creating settings and offline content pack...", 0.12f);
                 PhaseOneSettings settings = CreateSettingsAsset();
+                CombatSettings combatSettings = CreateCombatSettingsAsset(hitboxLayer, environmentLayer);
+                WeaponDefinition greatSword = CreateGreatSwordAsset();
+                WeaponDefinition dualBlades = CreateDualBladesAsset();
                 GenerateOfflineContentPack();
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 1", "Generating UI and materials...", 0.30f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Generating UI and materials...", 0.26f);
                 circleSprite = CreateCircleSprite();
                 Material groundMaterial = CreateMaterial("Ground", new Color(0.20f, 0.32f, 0.22f));
                 Material rockMaterial = CreateMaterial("Rock", new Color(0.34f, 0.37f, 0.40f));
@@ -101,15 +113,44 @@ namespace MonsterHunt.Editor
                 Material clothMaterial = CreateMaterial("HunterCloth", new Color(0.10f, 0.14f, 0.20f));
                 Material skinMaterial = CreateMaterial("HunterSkin", new Color(0.78f, 0.57f, 0.40f));
                 Material weaponMaterial = CreateMaterial("WeaponSteel", new Color(0.70f, 0.76f, 0.82f));
+                Material dualBladeMaterial = CreateMaterial("DualBladeSteel", new Color(0.85f, 0.88f, 0.92f));
+                Material monsterHideMaterial = CreateMaterial("TrainingHide", new Color(0.46f, 0.28f, 0.18f));
+                Material monsterPlateMaterial = CreateMaterial("TrainingPlate", new Color(0.28f, 0.20f, 0.14f));
+                Material monsterEyeMaterial = CreateMaterial("TrainingEye", new Color(0.95f, 0.72f, 0.12f));
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 1", "Building procedural player prefab...", 0.45f);
-                GameObject playerPrefab = CreatePlayerPrefab(bodyMaterial, clothMaterial, skinMaterial, weaponMaterial);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building procedural player and weapons...", 0.42f);
+                GameObject playerPrefab = CreatePlayerPrefab(
+                    bodyMaterial,
+                    clothMaterial,
+                    skinMaterial,
+                    weaponMaterial,
+                    dualBladeMaterial,
+                    greatSword,
+                    dualBlades,
+                    combatSettings,
+                    playerLayer);
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 1", "Building boot scene...", 0.60f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building lock-on training target...", 0.54f);
+                GameObject trainingMonsterPrefab = CreateTrainingMonsterPrefab(
+                    combatSettings,
+                    hitboxLayer,
+                    environmentLayer,
+                    monsterHideMaterial,
+                    monsterPlateMaterial,
+                    monsterEyeMaterial);
+
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building boot scene...", 0.66f);
                 BuildBootScene(settings);
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 1", "Building hunting scene and mobile controls...", 0.78f);
-                BuildHuntingScene(settings, playerPrefab, groundMaterial, rockMaterial);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building hunting scene, combat HUD, and camera...", 0.80f);
+                BuildHuntingScene(
+                    settings,
+                    combatSettings,
+                    playerPrefab,
+                    trainingMonsterPrefab,
+                    groundMaterial,
+                    rockMaterial,
+                    environmentLayer);
 
                 EditorBuildSettings.scenes = new[]
                 {
@@ -121,14 +162,14 @@ namespace MonsterHunt.Editor
                 AssetDatabase.Refresh();
                 EditorSceneManager.OpenScene(BootScenePath);
                 EditorUtility.DisplayDialog(
-                    "MonsterHunt Phase 1 Ready",
-                    "Phase 1 was generated successfully.\n\nPress Play from Boot.unity to test the offline installer, save system, mobile controls, and keyboard/mouse controls.",
+                    "MonsterHunt Phase 2 Ready",
+                    "Phase 2 was generated successfully.\n\nPress Play from Boot.unity. Test the orbit camera, lock-on body parts, Great Sword and Dual Blades combos, stamina, dodge i-frames, damage numbers, hit-stop, and camera shake.",
                     "OK");
             }
             catch (Exception exception)
             {
-                Debug.LogError("MonsterHunt Phase 1 generation failed:\n" + exception);
-                EditorUtility.DisplayDialog("MonsterHunt Phase 1 Failed", exception.Message, "OK");
+                Debug.LogError("MonsterHunt Phase 2 generation failed:\n" + exception);
+                EditorUtility.DisplayDialog("MonsterHunt Phase 2 Failed", exception.Message, "OK");
             }
             finally
             {
@@ -149,6 +190,7 @@ namespace MonsterHunt.Editor
                 GeneratedRoot + "/Art/Materials",
                 GeneratedRoot + "/Art/UI",
                 GeneratedRoot + "/ContentSource",
+                GeneratedRoot + "/Data/Weapons",
                 GeneratedRoot + "/Prefabs",
                 GeneratedRoot + "/Resources",
                 GeneratedRoot + "/Scenes",
@@ -187,6 +229,151 @@ namespace MonsterHunt.Editor
             }
 
             return settings;
+        }
+
+        private static CombatSettings CreateCombatSettingsAsset(int hitboxLayer, int environmentLayer)
+        {
+            CombatSettings settings = LoadOrCreateAsset<CombatSettings>(CombatSettingsPath);
+            settings.hitboxLayers = 1 << hitboxLayer;
+            settings.cameraCollisionLayers = 1 << environmentLayer;
+            EditorUtility.SetDirty(settings);
+            return settings;
+        }
+
+        private static WeaponDefinition CreateGreatSwordAsset()
+        {
+            WeaponDefinition weapon = LoadOrCreateAsset<WeaponDefinition>(GreatSwordPath);
+            weapon.weaponId = "great_sword";
+            weapon.displayName = "Heavy Great Sword";
+            weapon.themeColor = new Color(0.72f, 0.80f, 0.92f);
+            weapon.damageMultiplier = 1f;
+            weapon.moveSpeedMultiplier = 0.86f;
+            weapon.lightCombo = new[]
+            {
+                CreateAttackStep("Draw Slash", 0.75f, 32f, 12f, 2.6f, 1.1f, 120f, new[] { 0.38f }, 0.50f, 0.7f, 0.055f, 0.28f, 2f),
+                CreateAttackStep("Rising Cut", 0.80f, 38f, 14f, 2.7f, 1.15f, 140f, new[] { 0.40f }, 0.52f, 0.6f, 0.065f, 0.32f, 2.5f),
+                CreateAttackStep("Crushing Finish", 1.05f, 58f, 20f, 3.0f, 1.3f, 180f, new[] { 0.45f }, 0.60f, 0.9f, 0.090f, 0.45f, 4f)
+            };
+            weapon.heavyCombo = new[]
+            {
+                CreateAttackStep("Charged Slash", 1.25f, 70f, 28f, 3.1f, 1.3f, 160f, new[] { 0.52f }, 0.62f, 1.0f, 0.100f, 0.55f, 5f),
+                CreateAttackStep("Earthsplitter", 1.50f, 105f, 36f, 3.4f, 1.5f, 220f, new[] { 0.55f }, 0.70f, 1.2f, 0.130f, 0.70f, 7f)
+            };
+            EditorUtility.SetDirty(weapon);
+            return weapon;
+        }
+
+        private static WeaponDefinition CreateDualBladesAsset()
+        {
+            WeaponDefinition weapon = LoadOrCreateAsset<WeaponDefinition>(DualBladesPath);
+            weapon.weaponId = "dual_blades";
+            weapon.displayName = "Fast Dual Blades";
+            weapon.themeColor = new Color(0.35f, 0.85f, 0.95f);
+            weapon.damageMultiplier = 1f;
+            weapon.moveSpeedMultiplier = 1.12f;
+            weapon.lightCombo = new[]
+            {
+                CreateAttackStep("Twin Fangs", 0.36f, 10f, 6f, 1.9f, 0.8f, 90f, new[] { 0.32f, 0.55f }, 0.45f, 0.25f, 0.025f, 0.12f, 0.5f),
+                CreateAttackStep("Cross Cut", 0.38f, 11f, 6f, 1.95f, 0.85f, 100f, new[] { 0.30f, 0.55f }, 0.45f, 0.25f, 0.028f, 0.14f, 0.6f),
+                CreateAttackStep("Flurry", 0.42f, 13f, 7f, 2.0f, 0.9f, 110f, new[] { 0.28f, 0.50f, 0.70f }, 0.48f, 0.3f, 0.030f, 0.16f, 0.7f),
+                CreateAttackStep("Demon Finish", 0.55f, 20f, 10f, 2.2f, 1.0f, 130f, new[] { 0.30f, 0.50f, 0.70f }, 0.55f, 0.45f, 0.045f, 0.24f, 1.2f)
+            };
+            weapon.heavyCombo = new[]
+            {
+                CreateAttackStep("Spinning Edge", 0.60f, 24f, 14f, 2.1f, 1.0f, 180f, new[] { 0.35f, 0.55f, 0.72f }, 0.55f, 0.35f, 0.040f, 0.22f, 1.2f),
+                CreateAttackStep("Blade Tempest", 0.75f, 34f, 18f, 2.3f, 1.1f, 240f, new[] { 0.30f, 0.48f, 0.65f }, 0.60f, 0.5f, 0.055f, 0.32f, 1.8f)
+            };
+            EditorUtility.SetDirty(weapon);
+            return weapon;
+        }
+
+        private static AttackStep CreateAttackStep(
+            string label,
+            float duration,
+            float damage,
+            float staminaCost,
+            float range,
+            float radius,
+            float hitArc,
+            float[] hitMoments,
+            float comboWindowStart,
+            float lungeDistance,
+            float hitStopDuration,
+            float cameraShake,
+            float knockback)
+        {
+            return new AttackStep
+            {
+                label = label,
+                duration = duration,
+                damage = damage,
+                staminaCost = staminaCost,
+                range = range,
+                radius = radius,
+                hitArc = hitArc,
+                hitMoments = hitMoments,
+                comboWindowStart = comboWindowStart,
+                lungeDistance = lungeDistance,
+                hitStopDuration = hitStopDuration,
+                cameraShake = cameraShake,
+                knockback = knockback
+            };
+        }
+
+        private static T LoadOrCreateAsset<T>(string path) where T : ScriptableObject
+        {
+            T asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset == null)
+            {
+                asset = ScriptableObject.CreateInstance<T>();
+                AssetDatabase.CreateAsset(asset, path);
+            }
+
+            return asset;
+        }
+
+        private static int EnsureLayer(string layerName)
+        {
+            int existing = LayerMask.NameToLayer(layerName);
+            if (existing >= 0)
+            {
+                return existing;
+            }
+
+            UnityEngine.Object[] tagManagerAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset");
+            if (tagManagerAssets == null || tagManagerAssets.Length == 0)
+            {
+                throw new InvalidOperationException("Unable to load TagManager.asset for layer setup.");
+            }
+
+            SerializedObject tagManager = new SerializedObject(tagManagerAssets[0]);
+            SerializedProperty layers = tagManager.FindProperty("layers");
+            for (int i = 8; i < layers.arraySize; i++)
+            {
+                SerializedProperty layer = layers.GetArrayElementAtIndex(i);
+                if (string.IsNullOrEmpty(layer.stringValue))
+                {
+                    layer.stringValue = layerName;
+                    tagManager.ApplyModifiedPropertiesWithoutUndo();
+                    return i;
+                }
+
+                if (layer.stringValue == layerName)
+                {
+                    return i;
+                }
+            }
+
+            throw new InvalidOperationException("No free user layer is available for " + layerName + ".");
+        }
+
+        private static void SetLayerRecursively(GameObject gameObject, int layer)
+        {
+            gameObject.layer = layer;
+            foreach (Transform child in gameObject.transform)
+            {
+                SetLayerRecursively(child.gameObject, layer);
+            }
         }
 
         private static void GenerateOfflineContentPack()
@@ -252,7 +439,16 @@ namespace MonsterHunt.Editor
             AssetDatabase.Refresh();
         }
 
-        private static GameObject CreatePlayerPrefab(Material bodyMaterial, Material clothMaterial, Material skinMaterial, Material weaponMaterial)
+private static GameObject CreatePlayerPrefab(
+            Material bodyMaterial,
+            Material clothMaterial,
+            Material skinMaterial,
+            Material weaponMaterial,
+            Material dualBladeMaterial,
+            WeaponDefinition greatSword,
+            WeaponDefinition dualBlades,
+            CombatSettings combatSettings,
+            int playerLayer)
         {
             if (AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefabPath) != null)
             {
@@ -273,6 +469,11 @@ namespace MonsterHunt.Editor
             PlayerInputRouter inputRouter = root.AddComponent<PlayerInputRouter>();
             PlayerVisualRig visualRig = root.AddComponent<PlayerVisualRig>();
             PlayerPersistence persistence = root.AddComponent<PlayerPersistence>();
+            PlayerCombatStats combatStats = root.AddComponent<PlayerCombatStats>();
+            WeaponSwitcher weaponSwitcher = root.AddComponent<WeaponSwitcher>();
+            LockOnController lockOn = root.AddComponent<LockOnController>();
+            PlayerCombatController combatController = root.AddComponent<PlayerCombatController>();
+            HitStopController hitStop = root.AddComponent<HitStopController>();
 
             GameObject visualRoot = new GameObject("VisualRoot");
             visualRoot.transform.SetParent(root.transform, false);
@@ -292,11 +493,30 @@ namespace MonsterHunt.Editor
             weaponPivot.transform.localPosition = new Vector3(0.50f, 1.12f, 0.05f);
             weaponPivot.transform.localRotation = Quaternion.Euler(0f, 0f, -18f);
 
-            CreateVisualPrimitive(PrimitiveType.Cube, "Blade", weaponPivot.transform, new Vector3(0f, 0.52f, 0f), new Vector3(0.09f, 0.86f, 0.12f), weaponMaterial);
-            CreateVisualPrimitive(PrimitiveType.Cube, "Guard", weaponPivot.transform, new Vector3(0f, 0.08f, 0f), new Vector3(0.34f, 0.06f, 0.14f), weaponMaterial);
-            CreateVisualPrimitive(PrimitiveType.Cube, "Grip", weaponPivot.transform, new Vector3(0f, -0.15f, 0f), new Vector3(0.07f, 0.28f, 0.07f), clothMaterial);
+            GameObject leftWeaponPivot = new GameObject("LeftWeaponPivot");
+            leftWeaponPivot.transform.SetParent(visualRoot.transform, false);
+            leftWeaponPivot.transform.localPosition = new Vector3(-0.50f, 1.12f, 0.05f);
+            leftWeaponPivot.transform.localRotation = Quaternion.Euler(0f, 0f, 18f);
+
+            GameObject greatSwordVisual = new GameObject("GreatSwordVisual");
+            greatSwordVisual.transform.SetParent(weaponPivot.transform, false);
+            CreateVisualPrimitive(PrimitiveType.Cube, "GreatBlade", greatSwordVisual.transform, new Vector3(0f, 0.62f, 0f), new Vector3(0.13f, 1.10f, 0.16f), weaponMaterial);
+            CreateVisualPrimitive(PrimitiveType.Cube, "GreatGuard", greatSwordVisual.transform, new Vector3(0f, 0.06f, 0f), new Vector3(0.46f, 0.07f, 0.20f), weaponMaterial);
+            CreateVisualPrimitive(PrimitiveType.Cube, "GreatGrip", greatSwordVisual.transform, new Vector3(0f, -0.20f, 0f), new Vector3(0.08f, 0.36f, 0.08f), clothMaterial);
+
+            GameObject dualBladesVisual = new GameObject("DualBladesVisual");
+            dualBladesVisual.transform.SetParent(weaponPivot.transform, false);
+            CreateVisualPrimitive(PrimitiveType.Cube, "RightBlade", dualBladesVisual.transform, new Vector3(0f, 0.38f, 0f), new Vector3(0.07f, 0.62f, 0.10f), dualBladeMaterial);
+            CreateVisualPrimitive(PrimitiveType.Cube, "RightGuard", dualBladesVisual.transform, new Vector3(0f, 0.06f, 0f), new Vector3(0.26f, 0.05f, 0.12f), dualBladeMaterial);
+            CreateVisualPrimitive(PrimitiveType.Cube, "LeftBlade", dualBladesVisual.transform, new Vector3(-1.0f, 0.38f, 0f), new Vector3(0.07f, 0.62f, 0.10f), dualBladeMaterial);
+            CreateVisualPrimitive(PrimitiveType.Cube, "LeftGuard", dualBladesVisual.transform, new Vector3(-1.0f, 0.06f, 0f), new Vector3(0.26f, 0.05f, 0.12f), dualBladeMaterial);
+
+            GameObject attackOrigin = new GameObject("AttackOrigin");
+            attackOrigin.transform.SetParent(root.transform, false);
+            attackOrigin.transform.localPosition = new Vector3(0f, 1.1f, 0.7f);
 
             SetReference(motor, "inputRouter", inputRouter);
+            SetReference(motor, "weaponSwitcher", weaponSwitcher);
             SetReference(visualRig, "motor", motor);
             SetReference(visualRig, "inputRouter", inputRouter);
             SetReference(visualRig, "visualRoot", visualRoot.transform);
@@ -307,13 +527,111 @@ namespace MonsterHunt.Editor
             SetReference(visualRig, "leftLeg", leftLeg.transform);
             SetReference(visualRig, "rightLeg", rightLeg.transform);
             SetReference(visualRig, "weaponPivot", weaponPivot.transform);
+            SetReference(visualRig, "leftWeaponPivot", leftWeaponPivot.transform);
             SetReference(persistence, "motor", motor);
+            SetReference(combatStats, "inputRouter", inputRouter);
+            SetReference(combatStats, "motor", motor);
+            SetObjectArray(weaponSwitcher, "weapons", new UnityEngine.Object[] { greatSword, dualBlades });
+            SetObjectArray(weaponSwitcher, "weaponVisualRoots", new UnityEngine.Object[] { greatSwordVisual, dualBladesVisual });
+            SetReference(lockOn, "inputRouter", inputRouter);
+            SetReference(lockOn, "motor", motor);
+            SetReference(lockOn, "player", root.transform);
+            SetReference(lockOn, "settings", combatSettings);
+            SetReference(combatController, "inputRouter", inputRouter);
+            SetReference(combatController, "motor", motor);
+            SetReference(combatController, "stats", combatStats);
+            SetReference(combatController, "weaponSwitcher", weaponSwitcher);
+            SetReference(combatController, "lockOn", lockOn);
+            SetReference(combatController, "visualRig", visualRig);
+            SetReference(combatController, "settings", combatSettings);
+            SetReference(combatController, "attackOrigin", attackOrigin.transform);
+            SetLayerMask(combatController, "hitboxLayers", combatSettings.hitboxLayers);
+            SetReference(hitStop, "settings", combatSettings);
 
+            SetLayerRecursively(root, playerLayer);
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefabPath);
             UnityEngine.Object.DestroyImmediate(root);
             return prefab;
         }
 
+        private static GameObject CreateTrainingMonsterPrefab(
+            CombatSettings combatSettings,
+            int hitboxLayer,
+            int environmentLayer,
+            Material hideMaterial,
+            Material plateMaterial,
+            Material eyeMaterial)
+        {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(TrainingMonsterPrefabPath) != null)
+            {
+                AssetDatabase.DeleteAsset(TrainingMonsterPrefabPath);
+            }
+
+            GameObject root = new GameObject("TrainingMonster");
+            CombatTarget combatTarget = root.AddComponent<CombatTarget>();
+            LockOnTarget lockOnTarget = root.AddComponent<LockOnTarget>();
+
+            GameObject visualRoot = new GameObject("VisualRoot");
+            visualRoot.transform.SetParent(root.transform, false);
+
+            CreateVisualPrimitive(PrimitiveType.Sphere, "Body", visualRoot.transform, new Vector3(0f, 1.25f, 0f), new Vector3(1.55f, 1.35f, 2.0f), hideMaterial);
+            CreateVisualPrimitive(PrimitiveType.Sphere, "Head", visualRoot.transform, new Vector3(0f, 1.75f, 1.25f), new Vector3(0.85f, 0.80f, 0.90f), plateMaterial);
+            CreateVisualPrimitive(PrimitiveType.Capsule, "FrontLeftLeg", visualRoot.transform, new Vector3(-0.62f, 0.5f, 0.62f), new Vector3(0.34f, 0.5f, 0.34f), plateMaterial);
+            CreateVisualPrimitive(PrimitiveType.Capsule, "FrontRightLeg", visualRoot.transform, new Vector3(0.62f, 0.5f, 0.62f), new Vector3(0.34f, 0.5f, 0.34f), plateMaterial);
+            CreateVisualPrimitive(PrimitiveType.Capsule, "BackLeftLeg", visualRoot.transform, new Vector3(-0.62f, 0.5f, -0.62f), new Vector3(0.34f, 0.5f, 0.34f), plateMaterial);
+            CreateVisualPrimitive(PrimitiveType.Capsule, "BackRightLeg", visualRoot.transform, new Vector3(0.62f, 0.5f, -0.62f), new Vector3(0.34f, 0.5f, 0.34f), plateMaterial);
+            CreateVisualPrimitive(PrimitiveType.Capsule, "TailBase", visualRoot.transform, new Vector3(0f, 1.05f, -1.35f), new Vector3(0.55f, 0.70f, 0.55f), hideMaterial);
+            CreateVisualPrimitive(PrimitiveType.Capsule, "TailTip", visualRoot.transform, new Vector3(0f, 0.85f, -2.25f), new Vector3(0.35f, 0.60f, 0.35f), plateMaterial);
+            CreateVisualPrimitive(PrimitiveType.Sphere, "LeftEye", visualRoot.transform, new Vector3(-0.24f, 1.90f, 1.93f), new Vector3(0.12f, 0.12f, 0.12f), eyeMaterial);
+            CreateVisualPrimitive(PrimitiveType.Sphere, "RightEye", visualRoot.transform, new Vector3(0.24f, 1.90f, 1.93f), new Vector3(0.12f, 0.12f, 0.12f), eyeMaterial);
+
+            GameObject bodyPoint = new GameObject("BodyPoint");
+            bodyPoint.transform.SetParent(root.transform, false);
+            bodyPoint.transform.localPosition = new Vector3(0f, 1.25f, 0f);
+            GameObject headPoint = new GameObject("HeadPoint");
+            headPoint.transform.SetParent(root.transform, false);
+            headPoint.transform.localPosition = new Vector3(0f, 1.75f, 1.25f);
+            GameObject tailPoint = new GameObject("TailPoint");
+            tailPoint.transform.SetParent(root.transform, false);
+            tailPoint.transform.localPosition = new Vector3(0f, 0.85f, -2.25f);
+
+            Hitbox bodyHitbox = CreateHitbox("BodyHitbox", root.transform, new Vector3(0f, 1.25f, 0f), 1.15f, BodyPart.Body, 1f, combatTarget, hitboxLayer);
+            Hitbox headHitbox = CreateHitbox("HeadHitbox", root.transform, new Vector3(0f, 1.75f, 1.25f), 0.58f, BodyPart.Head, 1.35f, combatTarget, hitboxLayer);
+            Hitbox tailHitbox = CreateHitbox("TailHitbox", root.transform, new Vector3(0f, 0.95f, -1.95f), 0.68f, BodyPart.Tail, 1.10f, combatTarget, hitboxLayer);
+
+            SetReference(combatTarget, "settings", combatSettings);
+            SetReference(combatTarget, "visualRoot", visualRoot);
+            SetObjectArray(combatTarget, "hitboxes", new UnityEngine.Object[] { bodyHitbox, headHitbox, tailHitbox });
+            SetReference(lockOnTarget, "combatTarget", combatTarget);
+            lockOnTarget.Configure("Training Monster", combatTarget, bodyPoint.transform, headPoint.transform, tailPoint.transform);
+
+            SetLayerRecursively(visualRoot, environmentLayer);
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, TrainingMonsterPrefabPath);
+            UnityEngine.Object.DestroyImmediate(root);
+            return prefab;
+        }
+
+        private static Hitbox CreateHitbox(
+            string name,
+            Transform parent,
+            Vector3 localPosition,
+            float radius,
+            BodyPart bodyPart,
+            float multiplier,
+            CombatTarget target,
+            int hitboxLayer)
+        {
+            GameObject hitboxObject = new GameObject(name);
+            hitboxObject.transform.SetParent(parent, false);
+            hitboxObject.transform.localPosition = localPosition;
+            hitboxObject.layer = hitboxLayer;
+            SphereCollider collider = hitboxObject.AddComponent<SphereCollider>();
+            collider.radius = radius;
+            collider.isTrigger = true;
+            Hitbox hitbox = hitboxObject.AddComponent<Hitbox>();
+            hitbox.Configure(bodyPart, multiplier, target);
+            return hitbox;
+        }
         private static void BuildBootScene(PhaseOneSettings settings)
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -369,13 +687,20 @@ namespace MonsterHunt.Editor
             EditorSceneManager.SaveScene(scene, BootScenePath);
         }
 
-        private static void BuildHuntingScene(PhaseOneSettings settings, GameObject playerPrefab, Material groundMaterial, Material rockMaterial)
+private static void BuildHuntingScene(
+            PhaseOneSettings settings,
+            CombatSettings combatSettings,
+            GameObject playerPrefab,
+            GameObject trainingMonsterPrefab,
+            Material groundMaterial,
+            Material rockMaterial,
+            int environmentLayer)
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            CreateCamera("MainCamera", new Color(0.48f, 0.65f, 0.82f), true);
+            Camera camera = CreateCamera("MainCamera", new Color(0.48f, 0.65f, 0.82f), true);
             CreateDirectionalLight();
             CreateEventSystem();
-            CreateHuntingEnvironment(groundMaterial, rockMaterial);
+            CreateHuntingEnvironment(groundMaterial, rockMaterial, environmentLayer);
 
             GameObject player = PrefabUtility.InstantiatePrefab(playerPrefab) as GameObject;
             if (player == null)
@@ -388,14 +713,29 @@ namespace MonsterHunt.Editor
             PlayerMotor motor = player.GetComponent<PlayerMotor>();
             PlayerInputRouter inputRouter = player.GetComponent<PlayerInputRouter>();
             PlayerPersistence persistence = player.GetComponent<PlayerPersistence>();
+            PlayerCombatStats combatStats = player.GetComponent<PlayerCombatStats>();
+            PlayerCombatController combatController = player.GetComponent<PlayerCombatController>();
+            WeaponSwitcher weaponSwitcher = player.GetComponent<WeaponSwitcher>();
+            LockOnController lockOn = player.GetComponent<LockOnController>();
             SetReference(motor, "settings", settings);
             SetString(persistence, "contentVersion", settings.expectedContentVersion);
 
-            GameObject cameraObject = GameObject.Find("MainCamera");
-            SimpleFollowCamera followCamera = cameraObject.AddComponent<SimpleFollowCamera>();
-            SetReference(followCamera, "target", player.transform);
-            SetReference(followCamera, "settings", settings);
-            SetReference(motor, "movementCamera", cameraObject.transform);
+            GameObject trainingMonster = PrefabUtility.InstantiatePrefab(trainingMonsterPrefab) as GameObject;
+            if (trainingMonster == null)
+            {
+                throw new InvalidOperationException("Unable to instantiate the generated training monster prefab.");
+            }
+
+            trainingMonster.name = "TrainingMonster";
+            trainingMonster.transform.SetPositionAndRotation(new Vector3(0f, 0f, 8f), Quaternion.identity);
+
+            ThirdPersonOrbitCamera orbitCamera = camera.gameObject.AddComponent<ThirdPersonOrbitCamera>();
+            SetReference(orbitCamera, "target", player.transform);
+            SetReference(orbitCamera, "lockOn", lockOn);
+            SetReference(orbitCamera, "settings", settings);
+            SetReference(orbitCamera, "combatSettings", combatSettings);
+            SetReference(motor, "movementCamera", camera.transform);
+            SetReference(combatController, "orbitCamera", orbitCamera);
 
             Transform uiRoot;
             CreateCanvas("HUDCanvas", out uiRoot);
@@ -411,7 +751,30 @@ namespace MonsterHunt.Editor
             SetRect(actionStatus.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(650f, 30f), new Vector2(18f, -86f));
 
             Text controlsHint = CreateText("ControlsHint", uiRoot, string.Empty, 17, TextAnchor.UpperRight, new Color(1f, 1f, 1f, 0.88f));
-            SetRect(controlsHint.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(880f, 74f), new Vector2(-22f, -22f));
+            SetRect(controlsHint.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(980f, 74f), new Vector2(-22f, -22f));
+
+            Slider healthSlider = CreateStatusBar("HealthBar", uiRoot, new Vector2(0f, 1f), new Vector2(22f, -168f), new Vector2(380f, 28f), new Color(0.78f, 0.16f, 0.16f));
+            Slider staminaSlider = CreateStatusBar("StaminaBar", uiRoot, new Vector2(0f, 1f), new Vector2(22f, -206f), new Vector2(380f, 24f), new Color(0.20f, 0.72f, 0.34f));
+            Text healthText = CreateText("HealthText", uiRoot, "HP", 18, TextAnchor.MiddleLeft, Color.white);
+            SetRect(healthText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(380f, 26f), new Vector2(28f, -169f));
+            Text staminaText = CreateText("StaminaText", uiRoot, "ST", 17, TextAnchor.MiddleLeft, Color.white);
+            SetRect(staminaText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(380f, 24f), new Vector2(28f, -206f));
+            Text weaponText = CreateText("WeaponText", uiRoot, "Weapon", 21, TextAnchor.MiddleLeft, new Color(0.92f, 0.86f, 0.62f));
+            SetRect(weaponText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(620f, 30f), new Vector2(22f, -244f));
+            Text lockOnText = CreateText("LockOnText", uiRoot, "LOCK: Off", 20, TextAnchor.MiddleLeft, new Color(0.74f, 0.68f, 1f));
+            SetRect(lockOnText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(620f, 30f), new Vector2(22f, -278f));
+            Text combatStateText = CreateText("CombatStateText", uiRoot, "Ready", 20, TextAnchor.MiddleLeft, new Color(0.65f, 0.95f, 1f));
+            SetRect(combatStateText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(620f, 30f), new Vector2(22f, -312f));
+
+            Text messageText = CreateText("CombatMessage", uiRoot, string.Empty, 26, TextAnchor.MiddleCenter, new Color(1f, 0.80f, 0.32f));
+            SetRect(messageText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(900f, 52f), new Vector2(0f, 60f));
+
+            Image targetPanel = CreateImage("TargetPanel", uiRoot, new Color(0.035f, 0.05f, 0.075f, 0.82f), null);
+            SetRect(targetPanel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(560f, 92f), new Vector2(0f, -22f));
+            Text targetName = CreateText("TargetName", targetPanel.transform, "Training Monster", 22, TextAnchor.MiddleCenter, Color.white);
+            SetRect(targetName.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(520f, 30f), new Vector2(0f, -8f));
+            Slider targetHealth = CreateStatusBar("TargetHealthBar", targetPanel.transform, new Vector2(0.5f, 1f), new Vector2(0f, -46f), new Vector2(500f, 26f), new Color(0.85f, 0.35f, 0.16f));
+            targetPanel.gameObject.SetActive(false);
 
             FloatingJoystick joystick = CreateFloatingJoystick(uiRoot);
             TouchActionButton lightButton = CreateTouchButton("LightAttackButton", "LIGHT", uiRoot, new Vector2(1f, 0f), new Vector2(-145f, 145f), 176f, new Color(0.18f, 0.42f, 0.70f, 0.92f));
@@ -420,6 +783,7 @@ namespace MonsterHunt.Editor
             TouchActionButton lockButton = CreateTouchButton("LockOnButton", "LOCK", uiRoot, new Vector2(1f, 0f), new Vector2(-365f, 335f), 116f, new Color(0.44f, 0.32f, 0.64f, 0.92f));
             TouchActionButton itemButton = CreateTouchButton("UseItemButton", "ITEM", uiRoot, new Vector2(1f, 0f), new Vector2(-545f, 135f), 116f, new Color(0.58f, 0.48f, 0.17f, 0.92f));
             TouchActionButton buildButton = CreateTouchButton("BuildInteractButton", "BUILD", uiRoot, new Vector2(1f, 0f), new Vector2(-550f, 325f), 126f, new Color(0.26f, 0.47f, 0.52f, 0.92f));
+            TouchActionButton swapButton = CreateTouchButton("SwapWeaponButton", "SWAP", uiRoot, new Vector2(1f, 0f), new Vector2(-745f, 145f), 116f, new Color(0.20f, 0.58f, 0.66f, 0.92f));
 
             SetReference(inputRouter, "movementJoystick", joystick);
             SetReference(inputRouter, "lightAttackButton", lightButton);
@@ -428,6 +792,7 @@ namespace MonsterHunt.Editor
             SetReference(inputRouter, "lockOnButton", lockButton);
             SetReference(inputRouter, "useItemButton", itemButton);
             SetReference(inputRouter, "buildInteractButton", buildButton);
+            SetReference(inputRouter, "swapWeaponButton", swapButton);
 
             PhaseOneHUD hud = new GameObject("PhaseOneHUD").AddComponent<PhaseOneHUD>();
             SetReference(hud, "inputRouter", inputRouter);
@@ -436,17 +801,68 @@ namespace MonsterHunt.Editor
             SetReference(hud, "actionStatusText", actionStatus);
             SetReference(hud, "controlsHintText", controlsHint);
 
+            CombatHUD combatHUD = new GameObject("CombatHUD").AddComponent<CombatHUD>();
+            SetReference(combatHUD, "stats", combatStats);
+            SetReference(combatHUD, "combat", combatController);
+            SetReference(combatHUD, "weaponSwitcher", weaponSwitcher);
+            SetReference(combatHUD, "lockOn", lockOn);
+            SetReference(combatHUD, "healthSlider", healthSlider);
+            SetReference(combatHUD, "staminaSlider", staminaSlider);
+            SetReference(combatHUD, "targetHealthSlider", targetHealth);
+            SetReference(combatHUD, "healthText", healthText);
+            SetReference(combatHUD, "staminaText", staminaText);
+            SetReference(combatHUD, "weaponText", weaponText);
+            SetReference(combatHUD, "lockOnText", lockOnText);
+            SetReference(combatHUD, "combatStateText", combatStateText);
+            SetReference(combatHUD, "targetNameText", targetName);
+            SetReference(combatHUD, "messageText", messageText);
+            SetReference(combatHUD, "targetPanel", targetPanel.gameObject);
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, HuntingScenePath);
         }
 
-        private static void CreateHuntingEnvironment(Material groundMaterial, Material rockMaterial)
+        private static Slider CreateStatusBar(
+            string name,
+            Transform parent,
+            Vector2 anchor,
+            Vector2 position,
+            Vector2 size,
+            Color fillColor)
+        {
+            GameObject root = new GameObject(name, typeof(RectTransform));
+            root.transform.SetParent(parent, false);
+            SetRect(root.GetComponent<RectTransform>(), anchor, anchor, new Vector2(0f, 1f), size, position);
+
+            Image background = CreateImage("Background", root.transform, new Color(0.10f, 0.12f, 0.16f, 0.92f), null);
+            Stretch(background.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            GameObject fillArea = new GameObject("FillArea", typeof(RectTransform));
+            fillArea.transform.SetParent(root.transform, false);
+            Stretch(fillArea.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(3f, 3f), new Vector2(-3f, -3f));
+
+            Image fill = CreateImage("Fill", fillArea.transform, fillColor, null);
+            Stretch(fill.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            Slider slider = root.AddComponent<Slider>();
+            slider.minValue = 0f;
+            slider.maxValue = 1f;
+            slider.value = 1f;
+            slider.interactable = false;
+            slider.transition = Selectable.Transition.None;
+            slider.fillRect = fill.rectTransform;
+            slider.targetGraphic = fill;
+            slider.direction = Slider.Direction.LeftToRight;
+            return slider;
+        }
+        private static void CreateHuntingEnvironment(Material groundMaterial, Material rockMaterial, int environmentLayer)
         {
             GameObject ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ground.name = "HuntingGround";
             ground.transform.position = Vector3.zero;
             ground.transform.localScale = new Vector3(6f, 1f, 6f);
             ground.GetComponent<MeshRenderer>().sharedMaterial = groundMaterial;
+            ground.layer = environmentLayer;
 
             Vector3[] rockPositions =
             {
@@ -466,22 +882,24 @@ namespace MonsterHunt.Editor
                 rock.transform.position = rockPositions[i];
                 rock.transform.localScale = i % 2 == 0 ? new Vector3(2.1f, 1.3f, 1.8f) : new Vector3(1.6f, 1.1f, 1.5f);
                 rock.transform.rotation = Quaternion.Euler(0f, i * 27f, 0f);
-                rock.GetComponent<MeshRenderer>().sharedMaterial = rockMaterial;
+            rock.GetComponent<MeshRenderer>().sharedMaterial = rockMaterial;
+            rock.layer = environmentLayer;
             }
 
-            CreateBoundary("NorthBoundary", new Vector3(0f, 1f, 29.5f), new Vector3(60f, 2f, 1f), rockMaterial);
-            CreateBoundary("SouthBoundary", new Vector3(0f, 1f, -29.5f), new Vector3(60f, 2f, 1f), rockMaterial);
-            CreateBoundary("EastBoundary", new Vector3(29.5f, 1f, 0f), new Vector3(1f, 2f, 60f), rockMaterial);
-            CreateBoundary("WestBoundary", new Vector3(-29.5f, 1f, 0f), new Vector3(1f, 2f, 60f), rockMaterial);
+            CreateBoundary("NorthBoundary", new Vector3(0f, 1f, 29.5f), new Vector3(60f, 2f, 1f), rockMaterial, environmentLayer);
+            CreateBoundary("SouthBoundary", new Vector3(0f, 1f, -29.5f), new Vector3(60f, 2f, 1f), rockMaterial, environmentLayer);
+            CreateBoundary("EastBoundary", new Vector3(29.5f, 1f, 0f), new Vector3(1f, 2f, 60f), rockMaterial, environmentLayer);
+            CreateBoundary("WestBoundary", new Vector3(-29.5f, 1f, 0f), new Vector3(1f, 2f, 60f), rockMaterial, environmentLayer);
         }
 
-        private static void CreateBoundary(string name, Vector3 position, Vector3 scale, Material material)
+        private static void CreateBoundary(string name, Vector3 position, Vector3 scale, Material material, int environmentLayer)
         {
             GameObject boundary = GameObject.CreatePrimitive(PrimitiveType.Cube);
             boundary.name = name;
             boundary.transform.position = position;
             boundary.transform.localScale = scale;
             boundary.GetComponent<MeshRenderer>().sharedMaterial = material;
+            boundary.layer = environmentLayer;
         }
 
         private static Camera CreateCamera(string name, Color backgroundColor, bool perspective)
@@ -797,6 +1215,37 @@ namespace MonsterHunt.Editor
             }
 
             property.objectReferenceValue = value;
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetObjectArray(UnityEngine.Object target, string propertyName, UnityEngine.Object[] values)
+        {
+            SerializedObject serializedObject = new SerializedObject(target);
+            SerializedProperty property = serializedObject.FindProperty(propertyName);
+            if (property == null || !property.isArray)
+            {
+                throw new InvalidOperationException("Missing serialized array '" + propertyName + "' on " + target.name + ".");
+            }
+
+            property.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++)
+            {
+                property.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+            }
+
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetLayerMask(UnityEngine.Object target, string propertyName, LayerMask value)
+        {
+            SerializedObject serializedObject = new SerializedObject(target);
+            SerializedProperty property = serializedObject.FindProperty(propertyName);
+            if (property == null)
+            {
+                throw new InvalidOperationException("Missing serialized property '" + propertyName + "' on " + target.name + ".");
+            }
+
+            property.intValue = value.value;
             serializedObject.ApplyModifiedPropertiesWithoutUndo();
         }
 

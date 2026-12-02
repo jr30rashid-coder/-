@@ -105,7 +105,7 @@ if pack_path.is_file():
                     check(sha256_file(extracted) == file_entry["sha256"], "Installed file hash mismatch: " + file_entry["path"])
 
 source_files = list((ROOT / "Assets/Scripts").rglob("*.cs"))
-check(len(source_files) == 17, "Expected 17 C# files, found %d" % len(source_files))
+check(len(source_files) >= 17, "Expected at least 17 C# files, found %d" % len(source_files))
 for source in source_files:
     text = source.read_text(encoding="utf-8")
     for forbidden in ("TODO", "FIXME", "NotImplementedException"):

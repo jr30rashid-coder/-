@@ -35,7 +35,7 @@ namespace MonsterHunt.UI
 
             if (controlsHintText != null)
             {
-                controlsHintText.text = "WASD Move  |  J/Left Mouse Light  |  K/Right Mouse Heavy  |  Space Dodge  |  Tab Lock  |  E Item  |  B Build";
+                controlsHintText.text = "WASD Move  |  J/LMB Light  |  K/RMB Heavy  |  Space Dodge  |  Tab Lock/Part  |  Q Swap  |  MMB Drag Camera  |  E Item  |  B Build";
             }
 
             RefreshSaveText();
@@ -104,6 +104,9 @@ namespace MonsterHunt.UI
                     break;
                 case PlayerAction.BuildInteract:
                     actionStatusText.text = "Build / Interact input received";
+                    break;
+                case PlayerAction.SwapWeapon:
+                    actionStatusText.text = "Weapon swap requested";
                     break;
             }
         }

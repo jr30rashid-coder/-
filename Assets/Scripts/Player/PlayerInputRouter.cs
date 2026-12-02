@@ -12,7 +12,8 @@ namespace MonsterHunt.Player
         Dodge,
         LockOn,
         UseItem,
-        BuildInteract
+        BuildInteract,
+        SwapWeapon
     }
 
     /// <summary>
@@ -28,6 +29,7 @@ namespace MonsterHunt.Player
         [SerializeField] private TouchActionButton lockOnButton;
         [SerializeField] private TouchActionButton useItemButton;
         [SerializeField] private TouchActionButton buildInteractButton;
+        [SerializeField] private TouchActionButton swapWeaponButton;
         [SerializeField] private bool keyboardAndMouseEnabled = true;
 
         public event Action<PlayerAction> ActionPressed;
@@ -42,6 +44,7 @@ namespace MonsterHunt.Player
             BindButton(lockOnButton, HandleLockOn);
             BindButton(useItemButton, HandleUseItem);
             BindButton(buildInteractButton, HandleBuildInteract);
+            BindButton(swapWeaponButton, HandleSwapWeapon);
         }
 
         private void OnDisable()
@@ -52,6 +55,7 @@ namespace MonsterHunt.Player
             UnbindButton(lockOnButton, HandleLockOn);
             UnbindButton(useItemButton, HandleUseItem);
             UnbindButton(buildInteractButton, HandleBuildInteract);
+            UnbindButton(swapWeaponButton, HandleSwapWeapon);
             MoveInput = Vector2.zero;
         }
 
@@ -98,6 +102,10 @@ namespace MonsterHunt.Player
             else if (Input.GetKeyDown(KeyCode.B))
             {
                 RaiseAction(PlayerAction.BuildInteract);
+            }
+            else if (Input.GetKeyDown(KeyCode.Q))
+            {
+                RaiseAction(PlayerAction.SwapWeapon);
             }
         }
 
