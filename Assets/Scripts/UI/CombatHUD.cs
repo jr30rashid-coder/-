@@ -208,5 +208,15 @@ namespace MonsterHunt.UI
             messageText.text = message;
             messageClearTime = Time.time + 2.5f;
         }
+
+        public void NotifyLoot(string itemName, int quantity)
+        {
+            ShowMessage("Loot acquired: " + itemName + " x" + Mathf.Max(1, quantity));
+        }
+
+        public void NotifyEvent(string message)
+        {
+            ShowMessage(message);
+        }
     }
 }

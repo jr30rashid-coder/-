@@ -11,6 +11,7 @@ namespace MonsterHunt.Combat
         [SerializeField] private bool respawnOnDefeat = true;
         [SerializeField] private CombatSettings settings;
         [SerializeField] private GameObject visualRoot;
+        [SerializeField] private bool hideVisualOnDefeat = true;
         [SerializeField] private Hitbox[] hitboxes = Array.Empty<Hitbox>();
         [SerializeField] private Color damageNumberColor = new Color(1f, 0.88f, 0.35f);
 
@@ -23,6 +24,7 @@ namespace MonsterHunt.Combat
         public event Action<CombatTarget> HealthChanged;
         public event Action<CombatTarget, DamageInfo> HitReceived;
         public event Action<CombatTarget> Defeated;
+        public event Action<CombatTarget> Respawned;
 
         public string DisplayName => displayName;
         public float MaxHealth => maxHealth;
@@ -91,6 +93,7 @@ namespace MonsterHunt.Combat
             }
 
             HealthChanged?.Invoke(this);
+            Respawned?.Invoke(this);
         }
 
         private void Defeat()
@@ -98,7 +101,7 @@ namespace MonsterHunt.Combat
             defeated = true;
             respawnAt = Time.time + respawnDelay;
             SetHitboxesEnabled(false);
-            if (visualRoot != null)
+            if (visualRoot != null && hideVisualOnDefeat)
             {
                 visualRoot.SetActive(false);
             }

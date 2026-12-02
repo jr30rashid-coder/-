@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using MonsterHunt.Combat;
 using MonsterHunt.Core;
+using MonsterHunt.Monster;
 using MonsterHunt.Player;
 using MonsterHunt.UI;
 using UnityEditor;
@@ -25,8 +26,11 @@ namespace MonsterHunt.Editor
         private const string WeaponFolder = GeneratedRoot + "/Data/Weapons";
         private const string GreatSwordPath = WeaponFolder + "/GreatSword.asset";
         private const string DualBladesPath = WeaponFolder + "/DualBlades.asset";
+        private const string MonsterDataFolder = GeneratedRoot + "/Data/Monsters";
+        private const string GreatJagrasDefinitionPath = MonsterDataFolder + "/GreatJagras.asset";
         private const string PlayerPrefabPath = GeneratedRoot + "/Prefabs/Player.prefab";
         private const string TrainingMonsterPrefabPath = GeneratedRoot + "/Prefabs/TrainingMonster.prefab";
+        private const string BossMonsterPrefabPath = GeneratedRoot + "/Prefabs/GreatJagras.prefab";
         private const string BootScenePath = GeneratedRoot + "/Scenes/Boot.unity";
         private const string HuntingScenePath = GeneratedRoot + "/Scenes/Hunting.unity";
         private const string StreamingPackFolder = "Assets/StreamingAssets/MonsterHuntPacks";
@@ -41,7 +45,7 @@ namespace MonsterHunt.Editor
             string persistentPath = Application.persistentDataPath;
             bool confirmed = EditorUtility.DisplayDialog(
                 "Clear MonsterHunt Test Data",
-                "This deletes the locally installed content pack and the offline save profile from:\n" + persistentPath + "\n\nUse this only for local Phase 1/2 testing.",
+                "This deletes the locally installed content pack and the offline save profile from:\n" + persistentPath + "\n\nUse this only for local Phase 1/2/3 testing.",
                 "Delete Test Data",
                 "Cancel");
 
@@ -91,21 +95,22 @@ namespace MonsterHunt.Editor
         {
             try
             {
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Preparing folders and layers...", 0.04f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Preparing folders and layers...", 0.04f);
                 CreateFolderStructure();
                 ConfigurePlayerSettings();
                 int playerLayer = EnsureLayer("Player");
                 int hitboxLayer = EnsureLayer("MonsterHitbox");
                 int environmentLayer = EnsureLayer("Environment");
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Creating settings and offline content pack...", 0.12f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Creating settings and offline content pack...", 0.12f);
                 PhaseOneSettings settings = CreateSettingsAsset();
                 CombatSettings combatSettings = CreateCombatSettingsAsset(hitboxLayer, environmentLayer);
                 WeaponDefinition greatSword = CreateGreatSwordAsset();
                 WeaponDefinition dualBlades = CreateDualBladesAsset();
+                MonsterDefinition greatJagras = CreateGreatJagrasAsset();
                 GenerateOfflineContentPack();
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Generating UI and materials...", 0.26f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Generating UI and materials...", 0.26f);
                 circleSprite = CreateCircleSprite();
                 Material groundMaterial = CreateMaterial("Ground", new Color(0.20f, 0.32f, 0.22f));
                 Material rockMaterial = CreateMaterial("Rock", new Color(0.34f, 0.37f, 0.40f));
@@ -117,8 +122,13 @@ namespace MonsterHunt.Editor
                 Material monsterHideMaterial = CreateMaterial("TrainingHide", new Color(0.46f, 0.28f, 0.18f));
                 Material monsterPlateMaterial = CreateMaterial("TrainingPlate", new Color(0.28f, 0.20f, 0.14f));
                 Material monsterEyeMaterial = CreateMaterial("TrainingEye", new Color(0.95f, 0.72f, 0.12f));
+                Material bossHideMaterial = CreateMaterial("JagrasHide", new Color(0.32f, 0.48f, 0.22f));
+                Material bossPlateMaterial = CreateMaterial("JagrasPlate", new Color(0.20f, 0.29f, 0.14f));
+                Material bossEyeMaterial = CreateMaterial("JagrasEye", new Color(1f, 0.62f, 0.08f));
+                Material bossEnragedEyeMaterial = CreateMaterial("JagrasEnragedEye", new Color(1f, 0.08f, 0.04f));
+                Material bossBrokenMaterial = CreateMaterial("JagrasBrokenPart", new Color(0.18f, 0.12f, 0.10f));
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building procedural player and weapons...", 0.42f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Building procedural player and weapons...", 0.42f);
                 GameObject playerPrefab = CreatePlayerPrefab(
                     bodyMaterial,
                     clothMaterial,
@@ -130,7 +140,7 @@ namespace MonsterHunt.Editor
                     combatSettings,
                     playerLayer);
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building lock-on training target...", 0.54f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Building lock-on training target...", 0.54f);
                 GameObject trainingMonsterPrefab = CreateTrainingMonsterPrefab(
                     combatSettings,
                     hitboxLayer,
@@ -139,15 +149,28 @@ namespace MonsterHunt.Editor
                     monsterPlateMaterial,
                     monsterEyeMaterial);
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building boot scene...", 0.66f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Building giant boss, breakable parts, and telegraphs...", 0.62f);
+                GameObject bossMonsterPrefab = CreateBossMonsterPrefab(
+                    greatJagras,
+                    combatSettings,
+                    hitboxLayer,
+                    environmentLayer,
+                    bossHideMaterial,
+                    bossPlateMaterial,
+                    bossEyeMaterial,
+                    bossEnragedEyeMaterial,
+                    bossBrokenMaterial);
+
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Building boot scene...", 0.66f);
                 BuildBootScene(settings);
 
-                EditorUtility.DisplayProgressBar("MonsterHunt Phase 2", "Building hunting scene, combat HUD, and camera...", 0.80f);
+                EditorUtility.DisplayProgressBar("MonsterHunt Phase 3", "Building hunting scene, combat HUD, and camera...", 0.80f);
                 BuildHuntingScene(
                     settings,
                     combatSettings,
                     playerPrefab,
                     trainingMonsterPrefab,
+                    bossMonsterPrefab,
                     groundMaterial,
                     rockMaterial,
                     environmentLayer);
@@ -162,14 +185,14 @@ namespace MonsterHunt.Editor
                 AssetDatabase.Refresh();
                 EditorSceneManager.OpenScene(BootScenePath);
                 EditorUtility.DisplayDialog(
-                    "MonsterHunt Phase 2 Ready",
-                    "Phase 2 was generated successfully.\n\nPress Play from Boot.unity. Test the orbit camera, lock-on body parts, Great Sword and Dual Blades combos, stamina, dodge i-frames, damage numbers, hit-stop, and camera shake.",
+                    "MonsterHunt Phase 3 Ready",
+                    "Phase 3 was generated successfully.\n\nPress Play from Boot.unity. Hunt the Great Jagras, read its ground telegraphs, dodge all four attacks, break its head and tail, and collect the bonus loot.",
                     "OK");
             }
             catch (Exception exception)
             {
-                Debug.LogError("MonsterHunt Phase 2 generation failed:\n" + exception);
-                EditorUtility.DisplayDialog("MonsterHunt Phase 2 Failed", exception.Message, "OK");
+                Debug.LogError("MonsterHunt Phase 3 generation failed:\n" + exception);
+                EditorUtility.DisplayDialog("MonsterHunt Phase 3 Failed", exception.Message, "OK");
             }
             finally
             {
@@ -190,6 +213,7 @@ namespace MonsterHunt.Editor
                 GeneratedRoot + "/Art/Materials",
                 GeneratedRoot + "/Art/UI",
                 GeneratedRoot + "/ContentSource",
+                GeneratedRoot + "/Data/Monsters",
                 GeneratedRoot + "/Data/Weapons",
                 GeneratedRoot + "/Prefabs",
                 GeneratedRoot + "/Resources",
@@ -285,6 +309,78 @@ namespace MonsterHunt.Editor
             };
             EditorUtility.SetDirty(weapon);
             return weapon;
+        }
+
+        private static MonsterDefinition CreateGreatJagrasAsset()
+        {
+            MonsterDefinition monster = LoadOrCreateAsset<MonsterDefinition>(GreatJagrasDefinitionPath);
+            monster.monsterId = "great_jagras";
+            monster.displayName = "Great Jagras";
+            monster.maxHealth = 1400f;
+            monster.patrolSpeed = 1.6f;
+            monster.chaseSpeed = 3.6f;
+            monster.enragedSpeedMultiplier = 1.35f;
+            monster.turnSharpness = 8f;
+            monster.sightRange = 18f;
+            monster.sightAngle = 220f;
+            monster.aggroRange = 11f;
+            monster.attackDecisionInterval = 0.35f;
+            monster.globalAttackCooldown = 1.1f;
+            monster.enrageHealthFraction = 0.55f;
+            monster.limpHealthFraction = 0.20f;
+            monster.limpDuration = 6f;
+            monster.staggerDuration = 1.4f;
+            monster.roarDuration = 1.3f;
+            monster.patrolRadius = 8f;
+            monster.patrolWaitTime = 1.5f;
+            monster.attacks = new[]
+            {
+                CreateMonsterAttack("Bite", MonsterAttackType.Bite, 0f, 3.6f, 1.8f, 0.55f, 0.22f, 0.55f, 22f, 3.2f, 100f, 0f, 0f, 0f, 0.25f, new Color(1f, 0.35f, 0.12f, 0.48f)),
+                CreateMonsterAttack("Tail Swipe", MonsterAttackType.TailSwipe, 0f, 4.3f, 3.0f, 0.80f, 0.35f, 0.75f, 28f, 4.1f, 220f, 0f, 0f, 0f, 0.35f, new Color(1f, 0.55f, 0.08f, 0.48f)),
+                CreateMonsterAttack("Charge", MonsterAttackType.Charge, 4f, 12f, 6.0f, 1.00f, 0.20f, 0.90f, 34f, 1.5f, 70f, 10f, 9f, 0f, 0.45f, new Color(0.95f, 0.18f, 0.08f, 0.50f)),
+                CreateMonsterAttack("Leap Slam", MonsterAttackType.LeapSlam, 5f, 13f, 8.0f, 1.20f, 0.65f, 1.00f, 42f, 3.6f, 360f, 0f, 0f, 4f, 0.80f, new Color(0.85f, 0.10f, 0.05f, 0.55f))
+            };
+            EditorUtility.SetDirty(monster);
+            return monster;
+        }
+
+        private static MonsterAttackDefinition CreateMonsterAttack(
+            string label,
+            MonsterAttackType type,
+            float minRange,
+            float maxRange,
+            float cooldown,
+            float windup,
+            float activeDuration,
+            float recovery,
+            float damage,
+            float radius,
+            float arc,
+            float moveDistance,
+            float moveSpeed,
+            float leapHeight,
+            float cameraShake,
+            Color telegraphColor)
+        {
+            return new MonsterAttackDefinition
+            {
+                label = label,
+                type = type,
+                minRange = minRange,
+                maxRange = maxRange,
+                cooldown = cooldown,
+                windup = windup,
+                activeDuration = activeDuration,
+                recovery = recovery,
+                damage = damage,
+                radius = radius,
+                arc = arc,
+                moveDistance = moveDistance,
+                moveSpeed = moveSpeed,
+                leapHeight = leapHeight,
+                cameraShake = cameraShake,
+                telegraphColor = telegraphColor
+            };
         }
 
         private static AttackStep CreateAttackStep(
@@ -611,6 +707,157 @@ private static GameObject CreatePlayerPrefab(
             return prefab;
         }
 
+        private static GameObject CreateBossMonsterPrefab(
+            MonsterDefinition definition,
+            CombatSettings combatSettings,
+            int hitboxLayer,
+            int environmentLayer,
+            Material hideMaterial,
+            Material plateMaterial,
+            Material eyeMaterial,
+            Material enragedEyeMaterial,
+            Material brokenMaterial)
+        {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(BossMonsterPrefabPath) != null)
+            {
+                AssetDatabase.DeleteAsset(BossMonsterPrefabPath);
+            }
+
+            GameObject root = new GameObject("GreatJagras");
+            CharacterController characterController = root.AddComponent<CharacterController>();
+            characterController.height = 2.6f;
+            characterController.radius = 0.85f;
+            characterController.center = new Vector3(0f, 1.3f, 0f);
+            characterController.stepOffset = 0.45f;
+            characterController.slopeLimit = 45f;
+            characterController.skinWidth = 0.05f;
+            characterController.minMoveDistance = 0f;
+
+            CombatTarget combatTarget = root.AddComponent<CombatTarget>();
+            LockOnTarget lockOnTarget = root.AddComponent<LockOnTarget>();
+            MonsterController monster = root.AddComponent<MonsterController>();
+            MonsterVisualRig visualRig = root.AddComponent<MonsterVisualRig>();
+
+            GameObject visualRoot = new GameObject("VisualRoot");
+            visualRoot.transform.SetParent(root.transform, false);
+
+            GameObject body = CreateVisualPrimitive(PrimitiveType.Sphere, "Body", visualRoot.transform, new Vector3(0f, 1.35f, 0f), new Vector3(1.70f, 1.40f, 2.20f), hideMaterial);
+            GameObject head = CreateVisualPrimitive(PrimitiveType.Sphere, "Head", visualRoot.transform, new Vector3(0f, 1.80f, 1.45f), new Vector3(0.90f, 0.85f, 1.00f), plateMaterial);
+            GameObject jaw = CreateVisualPrimitive(PrimitiveType.Cube, "Jaw", visualRoot.transform, new Vector3(0f, 1.45f, 2.00f), new Vector3(0.65f, 0.20f, 0.65f), hideMaterial);
+            GameObject frontLeftLeg = CreateVisualPrimitive(PrimitiveType.Capsule, "FrontLeftLeg", visualRoot.transform, new Vector3(-0.68f, 0.55f, 0.72f), new Vector3(0.36f, 0.55f, 0.36f), plateMaterial);
+            GameObject frontRightLeg = CreateVisualPrimitive(PrimitiveType.Capsule, "FrontRightLeg", visualRoot.transform, new Vector3(0.68f, 0.55f, 0.72f), new Vector3(0.36f, 0.55f, 0.36f), plateMaterial);
+            GameObject backLeftLeg = CreateVisualPrimitive(PrimitiveType.Capsule, "BackLeftLeg", visualRoot.transform, new Vector3(-0.68f, 0.55f, -0.72f), new Vector3(0.38f, 0.55f, 0.38f), plateMaterial);
+            GameObject backRightLeg = CreateVisualPrimitive(PrimitiveType.Capsule, "BackRightLeg", visualRoot.transform, new Vector3(0.68f, 0.55f, -0.72f), new Vector3(0.38f, 0.55f, 0.38f), plateMaterial);
+            GameObject tailBase = CreateVisualPrimitive(PrimitiveType.Capsule, "TailBase", visualRoot.transform, new Vector3(0f, 1.10f, -1.55f), new Vector3(0.58f, 0.72f, 0.58f), hideMaterial);
+            tailBase.transform.localRotation = Quaternion.Euler(68f, 0f, 0f);
+            GameObject tailTip = CreateVisualPrimitive(PrimitiveType.Capsule, "TailTip", visualRoot.transform, new Vector3(0f, 0.82f, -2.55f), new Vector3(0.36f, 0.66f, 0.36f), plateMaterial);
+            tailTip.transform.localRotation = Quaternion.Euler(72f, 0f, 0f);
+            GameObject leftEye = CreateVisualPrimitive(PrimitiveType.Sphere, "LeftEye", head.transform, new Vector3(-0.27f, 0.18f, 0.83f), new Vector3(0.13f, 0.13f, 0.13f), eyeMaterial);
+            GameObject rightEye = CreateVisualPrimitive(PrimitiveType.Sphere, "RightEye", head.transform, new Vector3(0.27f, 0.18f, 0.83f), new Vector3(0.13f, 0.13f, 0.13f), eyeMaterial);
+
+            GameObject bodyPoint = new GameObject("BodyPoint");
+            bodyPoint.transform.SetParent(root.transform, false);
+            bodyPoint.transform.localPosition = new Vector3(0f, 1.35f, 0f);
+            GameObject headPoint = new GameObject("HeadPoint");
+            headPoint.transform.SetParent(root.transform, false);
+            headPoint.transform.localPosition = new Vector3(0f, 1.80f, 1.45f);
+            GameObject tailPoint = new GameObject("TailPoint");
+            tailPoint.transform.SetParent(root.transform, false);
+            tailPoint.transform.localPosition = new Vector3(0f, 0.85f, -2.35f);
+            GameObject attackOrigin = new GameObject("AttackOrigin");
+            attackOrigin.transform.SetParent(root.transform, false);
+            attackOrigin.transform.localPosition = new Vector3(0f, 1.50f, 1.30f);
+            GameObject groundPoint = new GameObject("GroundPoint");
+            groundPoint.transform.SetParent(root.transform, false);
+            groundPoint.transform.localPosition = Vector3.zero;
+
+            MonsterPart headPart = root.AddComponent<MonsterPart>();
+            SetString(headPart, "partName", "Head");
+            SetEnum(headPart, "bodyPart", (int)BodyPart.Head);
+            SetFloat(headPart, "maxPartHealth", 300f);
+            SetFloat(headPart, "breakStaggerDuration", 1.8f);
+            SetReference(headPart, "combatTarget", combatTarget);
+            SetReference(headPart, "monster", monster);
+            SetReference(headPart, "lootSpawnPoint", headPoint.transform);
+            SetObjectArray(headPart, "partRenderers", new UnityEngine.Object[] { head.GetComponent<Renderer>(), jaw.GetComponent<Renderer>() });
+            SetReference(headPart, "brokenMaterial", brokenMaterial);
+            SetLootDropArray(headPart, "lootDrops", new[]
+            {
+                CreateLootDrop("jagras_skull", "Great Jagras Skull", 1, new Color(0.92f, 0.84f, 0.62f))
+            });
+
+            MonsterPart tailPart = root.AddComponent<MonsterPart>();
+            SetString(tailPart, "partName", "Tail");
+            SetEnum(tailPart, "bodyPart", (int)BodyPart.Tail);
+            SetFloat(tailPart, "maxPartHealth", 240f);
+            SetFloat(tailPart, "breakStaggerDuration", 1.5f);
+            SetReference(tailPart, "combatTarget", combatTarget);
+            SetReference(tailPart, "monster", monster);
+            SetReference(tailPart, "lootSpawnPoint", tailPoint.transform);
+            SetObjectArray(tailPart, "partRenderers", new UnityEngine.Object[] { tailBase.GetComponent<Renderer>(), tailTip.GetComponent<Renderer>() });
+            SetReference(tailPart, "brokenMaterial", brokenMaterial);
+            SetLootDropArray(tailPart, "lootDrops", new[]
+            {
+                CreateLootDrop("jagras_tail", "Great Jagras Tail", 1, new Color(0.48f, 0.78f, 0.30f))
+            });
+
+            Hitbox bodyHitbox = CreateHitbox("BodyHitbox", root.transform, new Vector3(0f, 1.35f, 0f), 1.20f, BodyPart.Body, 1f, combatTarget, hitboxLayer);
+            Hitbox headHitbox = CreateHitbox("HeadHitbox", root.transform, new Vector3(0f, 1.80f, 1.45f), 0.62f, BodyPart.Head, 1.35f, headPart, hitboxLayer);
+            Hitbox tailHitbox = CreateHitbox("TailHitbox", root.transform, new Vector3(0f, 0.95f, -2.10f), 0.72f, BodyPart.Tail, 1.10f, tailPart, hitboxLayer);
+
+            SetString(combatTarget, "displayName", "Great Jagras");
+            SetFloat(combatTarget, "maxHealth", definition.maxHealth);
+            SetFloat(combatTarget, "respawnDelay", 10f);
+            SetBool(combatTarget, "respawnOnDefeat", true);
+            SetBool(combatTarget, "hideVisualOnDefeat", false);
+            SetReference(combatTarget, "settings", combatSettings);
+            SetReference(combatTarget, "visualRoot", visualRoot);
+            SetObjectArray(combatTarget, "hitboxes", new UnityEngine.Object[] { bodyHitbox, headHitbox, tailHitbox });
+            SetColor(combatTarget, "damageNumberColor", new Color(1f, 0.76f, 0.28f));
+            lockOnTarget.Configure("Great Jagras", combatTarget, bodyPoint.transform, headPoint.transform, tailPoint.transform);
+
+            SetReference(monster, "definition", definition);
+            SetReference(monster, "combatTarget", combatTarget);
+            SetReference(monster, "visualRig", visualRig);
+            SetReference(monster, "lockOnTarget", lockOnTarget);
+            SetReference(monster, "attackOrigin", attackOrigin.transform);
+            SetReference(monster, "groundPoint", groundPoint.transform);
+            SetReference(monster, "headPart", headPart);
+            SetReference(monster, "tailPart", tailPart);
+            SetLootDropArray(monster, "defeatLoot", new[]
+            {
+                CreateLootDrop("jagras_scale", "Great Jagras Scale", 2, new Color(0.42f, 0.72f, 0.28f)),
+                CreateLootDrop("jagras_claw", "Great Jagras Claw", 1, new Color(0.88f, 0.82f, 0.66f))
+            });
+
+            SetReference(visualRig, "visualRoot", visualRoot.transform);
+            SetReference(visualRig, "body", body.transform);
+            SetReference(visualRig, "head", head.transform);
+            SetReference(visualRig, "jaw", jaw.transform);
+            SetReference(visualRig, "tailBase", tailBase.transform);
+            SetReference(visualRig, "tailTip", tailTip.transform);
+            SetObjectArray(visualRig, "legs", new UnityEngine.Object[] { frontLeftLeg.transform, frontRightLeg.transform, backLeftLeg.transform, backRightLeg.transform });
+            SetObjectArray(visualRig, "eyeRenderers", new UnityEngine.Object[] { leftEye.GetComponent<Renderer>(), rightEye.GetComponent<Renderer>() });
+            SetReference(visualRig, "normalEyeMaterial", eyeMaterial);
+            SetReference(visualRig, "enragedEyeMaterial", enragedEyeMaterial);
+
+            SetLayerRecursively(visualRoot, environmentLayer);
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, BossMonsterPrefabPath);
+            UnityEngine.Object.DestroyImmediate(root);
+            return prefab;
+        }
+
+        private static LootDrop CreateLootDrop(string itemId, string displayName, int quantity, Color color)
+        {
+            return new LootDrop
+            {
+                itemId = itemId,
+                displayName = displayName,
+                quantity = quantity,
+                color = color
+            };
+        }
+
         private static Hitbox CreateHitbox(
             string name,
             Transform parent,
@@ -618,7 +865,7 @@ private static GameObject CreatePlayerPrefab(
             float radius,
             BodyPart bodyPart,
             float multiplier,
-            CombatTarget target,
+            MonoBehaviour receiver,
             int hitboxLayer)
         {
             GameObject hitboxObject = new GameObject(name);
@@ -629,7 +876,7 @@ private static GameObject CreatePlayerPrefab(
             collider.radius = radius;
             collider.isTrigger = true;
             Hitbox hitbox = hitboxObject.AddComponent<Hitbox>();
-            hitbox.Configure(bodyPart, multiplier, target);
+            hitbox.Configure(bodyPart, multiplier, receiver);
             return hitbox;
         }
         private static void BuildBootScene(PhaseOneSettings settings)
@@ -692,6 +939,7 @@ private static void BuildHuntingScene(
             CombatSettings combatSettings,
             GameObject playerPrefab,
             GameObject trainingMonsterPrefab,
+            GameObject bossMonsterPrefab,
             Material groundMaterial,
             Material rockMaterial,
             int environmentLayer)
@@ -727,7 +975,18 @@ private static void BuildHuntingScene(
             }
 
             trainingMonster.name = "TrainingMonster";
-            trainingMonster.transform.SetPositionAndRotation(new Vector3(0f, 0f, 8f), Quaternion.identity);
+            trainingMonster.transform.SetPositionAndRotation(new Vector3(-10f, 0f, 8f), Quaternion.identity);
+
+            GameObject bossMonster = PrefabUtility.InstantiatePrefab(bossMonsterPrefab) as GameObject;
+            if (bossMonster == null)
+            {
+                throw new InvalidOperationException("Unable to instantiate the generated boss monster prefab.");
+            }
+
+            bossMonster.name = "GreatJagras";
+            bossMonster.transform.SetPositionAndRotation(new Vector3(0f, 0f, 10f), Quaternion.Euler(0f, 180f, 0f));
+            MonsterController bossController = bossMonster.GetComponent<MonsterController>();
+            CombatTarget bossTarget = bossMonster.GetComponent<CombatTarget>();
 
             ThirdPersonOrbitCamera orbitCamera = camera.gameObject.AddComponent<ThirdPersonOrbitCamera>();
             SetReference(orbitCamera, "target", player.transform);
@@ -776,6 +1035,22 @@ private static void BuildHuntingScene(
             Slider targetHealth = CreateStatusBar("TargetHealthBar", targetPanel.transform, new Vector2(0.5f, 1f), new Vector2(0f, -46f), new Vector2(500f, 26f), new Color(0.85f, 0.35f, 0.16f));
             targetPanel.gameObject.SetActive(false);
 
+            Image bossPanel = CreateImage("BossPanel", uiRoot, new Color(0.055f, 0.035f, 0.030f, 0.88f), null);
+            SetRect(bossPanel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(650f, 150f), new Vector2(0f, -122f));
+            Text bossName = CreateText("BossName", bossPanel.transform, "Great Jagras", 24, TextAnchor.MiddleCenter, new Color(1f, 0.82f, 0.48f));
+            SetRect(bossName.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(610f, 28f), new Vector2(0f, -5f));
+            Slider bossHealth = CreateStatusBar("BossHealthBar", bossPanel.transform, new Vector2(0.5f, 1f), new Vector2(-300f, -39f), new Vector2(600f, 24f), new Color(0.72f, 0.16f, 0.10f));
+            Text bossState = CreateText("BossState", bossPanel.transform, "STATE: Patrol", 19, TextAnchor.MiddleCenter, new Color(1f, 0.72f, 0.42f));
+            SetRect(bossState.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(610f, 24f), new Vector2(0f, -68f));
+            Slider headPartHealth = CreateStatusBar("HeadPartHealth", bossPanel.transform, new Vector2(0.5f, 1f), new Vector2(-300f, -96f), new Vector2(280f, 14f), new Color(0.85f, 0.48f, 0.18f));
+            Slider tailPartHealth = CreateStatusBar("TailPartHealth", bossPanel.transform, new Vector2(0.5f, 1f), new Vector2(20f, -96f), new Vector2(280f, 14f), new Color(0.45f, 0.72f, 0.24f));
+            Text headPartText = CreateText("HeadPartText", bossPanel.transform, "HEAD", 17, TextAnchor.MiddleCenter, Color.white);
+            SetRect(headPartText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(290f, 24f), new Vector2(-155f, -116f));
+            Text tailPartText = CreateText("TailPartText", bossPanel.transform, "TAIL", 17, TextAnchor.MiddleCenter, Color.white);
+            SetRect(tailPartText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(290f, 24f), new Vector2(155f, -116f));
+            Text bossAnnouncement = CreateText("BossAnnouncement", uiRoot, string.Empty, 25, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.42f));
+            SetRect(bossAnnouncement.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(940f, 42f), new Vector2(0f, -278f));
+
             FloatingJoystick joystick = CreateFloatingJoystick(uiRoot);
             TouchActionButton lightButton = CreateTouchButton("LightAttackButton", "LIGHT", uiRoot, new Vector2(1f, 0f), new Vector2(-145f, 145f), 176f, new Color(0.18f, 0.42f, 0.70f, 0.92f));
             TouchActionButton heavyButton = CreateTouchButton("HeavyAttackButton", "HEAVY", uiRoot, new Vector2(1f, 0f), new Vector2(-345f, 135f), 138f, new Color(0.64f, 0.28f, 0.16f, 0.92f));
@@ -817,6 +1092,22 @@ private static void BuildHuntingScene(
             SetReference(combatHUD, "targetNameText", targetName);
             SetReference(combatHUD, "messageText", messageText);
             SetReference(combatHUD, "targetPanel", targetPanel.gameObject);
+
+            BossMonsterHUD bossHUD = new GameObject("BossMonsterHUD").AddComponent<BossMonsterHUD>();
+            SetReference(bossHUD, "monster", bossController);
+            SetReference(bossHUD, "target", bossTarget);
+            SetReference(bossHUD, "headPart", bossController.HeadPart);
+            SetReference(bossHUD, "tailPart", bossController.TailPart);
+            SetReference(bossHUD, "panel", bossPanel.gameObject);
+            SetReference(bossHUD, "healthSlider", bossHealth);
+            SetReference(bossHUD, "headHealthSlider", headPartHealth);
+            SetReference(bossHUD, "tailHealthSlider", tailPartHealth);
+            SetReference(bossHUD, "monsterNameText", bossName);
+            SetReference(bossHUD, "stateText", bossState);
+            SetReference(bossHUD, "headPartText", headPartText);
+            SetReference(bossHUD, "tailPartText", tailPartText);
+            SetReference(bossHUD, "announcementText", bossAnnouncement);
+            SetFloat(bossHUD, "visibilityDistance", 34f);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, HuntingScenePath);
@@ -1298,6 +1589,41 @@ private static void BuildHuntingScene(
             }
 
             property.colorValue = value;
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetEnum(UnityEngine.Object target, string propertyName, int value)
+        {
+            SerializedObject serializedObject = new SerializedObject(target);
+            SerializedProperty property = serializedObject.FindProperty(propertyName);
+            if (property == null)
+            {
+                throw new InvalidOperationException("Missing serialized property '" + propertyName + "' on " + target.name + ".");
+            }
+
+            property.enumValueIndex = value;
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetLootDropArray(UnityEngine.Object target, string propertyName, LootDrop[] drops)
+        {
+            SerializedObject serializedObject = new SerializedObject(target);
+            SerializedProperty property = serializedObject.FindProperty(propertyName);
+            if (property == null || !property.isArray)
+            {
+                throw new InvalidOperationException("Missing serialized loot array '" + propertyName + "' on " + target.name + ".");
+            }
+
+            property.arraySize = drops.Length;
+            for (int i = 0; i < drops.Length; i++)
+            {
+                SerializedProperty element = property.GetArrayElementAtIndex(i);
+                element.FindPropertyRelative("itemId").stringValue = drops[i].itemId;
+                element.FindPropertyRelative("displayName").stringValue = drops[i].displayName;
+                element.FindPropertyRelative("quantity").intValue = drops[i].quantity;
+                element.FindPropertyRelative("color").colorValue = drops[i].color;
+            }
+
             serializedObject.ApplyModifiedPropertiesWithoutUndo();
         }
 
