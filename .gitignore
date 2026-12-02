@@ -35,3 +35,7 @@ debug.keystore
 *.booproj
 sysinfo.txt
 crashlytics-build.properties
+
+# Python validation caches
+__pycache__/
+*.py[cod]
