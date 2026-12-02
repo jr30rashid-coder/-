@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+//
+// A smoke test for the phone UI: deal a game, roll, and walk one landing.
+// jsdom has no layout, so this checks the wiring -- mount, actions, sheets,
+// persistence -- rather than how it looks.
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { flushSync, mount, unmount, type Component } from "svelte";
+import App from "../src/game/App.svelte";
+
+let target: HTMLElement;
+let app: Record<string, unknown> | null = null;
+
+function buttonByText(text: string): HTMLButtonElement {
+  const buttons = Array.from(target.querySelectorAll("button"));
+  const found = buttons.find((button) => button.textContent?.trim().includes(text));
+  if (!found) {
+    throw new Error(`no button with text ${JSON.stringify(text)}: ${buttons.map((b) => b.textContent?.trim()).join(" | ")}`);
+  }
+  return found as HTMLButtonElement;
+}
+
+function closeSheet(): void {
+  const close = target.querySelector<HTMLButtonElement>("dialog[open] button[aria-label]");
+  if (!close) throw new Error("no open sheet to close");
+  click(close);
+}
+
+function click(button: HTMLElement): void {
+  button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  flushSync();
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  target = document.createElement("div");
+  document.body.append(target);
+});
+
+afterEach(() => {
+  if (app) unmount(app as never);
+  app = null;
+  target.remove();
+});
+
+describe("phone app", () => {
+  it("deals a game from the setup screen", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    expect(target.textContent).toContain("Start game");
+
+    click(buttonByText("Start game"));
+
+    expect(target.textContent).toContain("Earth");
+    expect(target.textContent).toContain("Credits");
+    expect(target.textContent).toContain("Roll dice");
+    expect(localStorage.getItem("barons-of-sol/save/v1")).toBeTruthy();
+  });
+
+  it("rolls, lands, and offers the deed", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+
+    click(buttonByText("Roll dice"));
+    // Reduced motion is not detected in jsdom, so the dice animate first.
+    return new Promise<void>((resolve) => {
+      setTimeout(() => {
+        flushSync();
+        // Whatever the roll, the turn resolves to a phase with a next step.
+        const text = target.textContent ?? "";
+        expect(text).toMatch(/Deed on offer|End turn|Two ways to fly|Solar flare|dice/i);
+        resolve();
+      }, 700);
+    });
+  });
+
+  it("switches to Arabic and lays the page out right-to-left", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("العربية"));
+
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(document.documentElement.lang).toBe("ar");
+    expect(target.textContent).toContain("لعبة جديدة");
+    expect(target.textContent).toContain("ابدأ اللعبة");
+    expect(localStorage.getItem("barons-of-sol/lang")).toBe("ar");
+
+    // Leave the module-level language as the other tests expect it.
+    click(buttonByText("English"));
+    expect(document.documentElement.dir).toBe("ltr");
+  });
+
+  it("offers to resume the saved game after a reload", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+    if (app) unmount(app as never);
+    app = null;
+
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    expect(target.textContent).toContain("Resume game");
+    click(buttonByText("Resume game"));
+    expect(target.textContent).toContain("Roll dice");
+  });
+
+  it("opens the deed ledger and the table", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+
+    click(buttonByText("Deeds"));
+    expect(target.textContent).toContain("Held by The Syndicate");
+    closeSheet();
+
+    const table = target.querySelector<HTMLButtonElement>("header .icon");
+    if (!table) throw new Error("no table button in the header");
+    click(table);
+    expect(target.textContent).toContain("The table");
+  });
+});

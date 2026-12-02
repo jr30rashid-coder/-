@@ -1,0 +1,202 @@
+/* Base layer for the phone game: tokens, reset, and the few classes that
+   are shared between screens. Component styles live beside each component. */
+
+:root {
+  color-scheme: dark;
+  --bg: #04060d;
+  --bg-glow-a: #16203c;
+  --bg-glow-b: #2a1730;
+  --panel: rgba(17, 25, 45, 0.9);
+  --panel-solid: #101828;
+  --panel-soft: rgba(255, 255, 255, 0.05);
+  --line: rgba(150, 180, 240, 0.16);
+  --line-strong: rgba(170, 200, 255, 0.3);
+  --text: #edf2ff;
+  --muted: #94a3c0;
+  --muted-2: #6c7c9c;
+  --accent: #ffb02e;
+  --accent-ink: #201200;
+  --accent-soft: rgba(255, 176, 46, 0.16);
+  --cyan: #5ac8fa;
+  --ok: #4ad991;
+  --danger: #ff6f6f;
+  --danger-soft: rgba(255, 111, 111, 0.14);
+  --radius-lg: 22px;
+  --radius: 16px;
+  --radius-sm: 11px;
+  --tap: 46px;
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    "Noto Sans Arabic", "Geeza Pro", "Tahoma", sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --g-green: #3fbf7f;
+  --g-gold: #e0b53c;
+  --g-purple: #9b7bf0;
+  --g-red: #e0574f;
+  --g-orange: #f08a3c;
+  --g-yellow: #e8d44d;
+  --g-turquoise: #35c9c2;
+  --g-blue: #4b8cf5;
+  --g-pink: #ec7ab0;
+  --g-grey: #9aa4b2;
+  --g-white: #e8ecf4;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  /* A still starfield: two soft glows, no images, no network. */
+  background:
+    radial-gradient(120% 80% at 15% -10%, var(--bg-glow-a) 0%, transparent 60%),
+    radial-gradient(100% 70% at 100% 0%, var(--bg-glow-b) 0%, transparent 55%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+#app {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  padding: 0 1.05rem;
+  border-radius: 999px;
+  font-weight: 650;
+  font-size: 0.98rem;
+  letter-spacing: 0.01em;
+  border: 1px solid var(--line);
+  background: var(--panel-soft);
+  color: var(--text);
+  transition: transform 120ms ease, background 160ms ease, opacity 160ms ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn--primary {
+  background: linear-gradient(180deg, #ffc75c, var(--accent));
+  border-color: #ffd489;
+  color: var(--accent-ink);
+  box-shadow: 0 10px 26px rgba(255, 176, 46, 0.25);
+}
+
+.btn--danger {
+  background: var(--danger-soft);
+  border-color: rgba(255, 111, 111, 0.5);
+  color: #ffd2d2;
+}
+
+.btn--ghost {
+  background: transparent;
+}
+
+.btn--block {
+  width: 100%;
+}
+
+.btn:disabled {
+  opacity: 0.42;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

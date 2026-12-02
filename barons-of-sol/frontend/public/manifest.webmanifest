@@ -1,0 +1,35 @@
+{
+  "name": "Barons of Sol",
+  "short_name": "Barons",
+  "description": "A turn-based solar-system property trading game that plays on any phone, offline.",
+  "id": "/barons-of-sol/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#04060d",
+  "theme_color": "#04060d",
+  "categories": ["games", "board"],
+  "lang": "en",
+  "dir": "auto",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
