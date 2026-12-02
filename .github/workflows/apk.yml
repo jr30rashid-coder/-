@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  issues: write # only to paste the build tail into PR #1 when a step fails
 
 jobs:
   apk:
@@ -18,6 +19,12 @@ jobs:
     defaults:
       run:
         working-directory: minefield
+    env:
+      # The ubuntu-latest image ships the Android SDK; use it instead of
+      # downloading cmdline-tools again.
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g
     steps:
       - uses: actions/checkout@v4
 
@@ -27,14 +34,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
       - name: assembleFossDebug
-        run: ./gradlew :app:assembleFossDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          chmod +x ./gradlew
+          {
+            echo "java: $(java -version 2>&1 | head -1)"
+            echo "sdk: $ANDROID_HOME"
+            ls "$ANDROID_HOME/platforms" 2>/dev/null | tail -5
+            ls "$ANDROID_HOME/build-tools" 2>/dev/null | tail -3
+          } | tee /tmp/build.log
+          ./gradlew :app:assembleFossDebug --no-daemon --stacktrace 2>&1 | tee -a /tmp/build.log
 
       - name: Collect the APK
         run: |
@@ -47,3 +60,19 @@ jobs:
           name: minefield-apk
           path: out/minefield-debug.apk
           if-no-files-found: error
+
+      # The sandbox that wrote this workflow cannot read Actions logs, so the
+      # tail of a failed build is pasted on PR #1 where it can be read.
+      - name: Paste the failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Build failed on \`${GITHUB_SHA:0:7}\`. Last 150 lines:"
+            echo
+            echo '```'
+            tail -n 150 /tmp/build.log 2>/dev/null || echo "(no build log captured)"
+            echo '```'
+          } > /tmp/body.md
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/1/comments" -F body=@/tmp/body.md || true
