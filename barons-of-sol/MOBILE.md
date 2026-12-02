@@ -71,15 +71,20 @@ own save.
 - **Tall and short screens.** The middle area scrolls; the dock is pinned.
   Landscape phones get a two-column layout (`1fr 330px`) so the space card and
   the dice are both visible without scrolling.
-- **Three bands, one thumb.** The play screen is a turn ribbon (whose turn, in
-  colour), the space you are standing on (price, current rent, pellet price),
-  then a dock with the credit/pellet/station gauges, the dice tray, the primary
-  action, and six 54px control chips.
-- **The board as an orbit chart.** "Map" opens a dial of all 91 spaces in
-  flight order. Tapping anywhere on the ring selects the nearest space by
-  angle, so every dot has a thumb-sized target; arrow keys walk the ring;
-  owned spaces are ringed in the owner's colour; the title-deed card under the
-  dial lights the rent and pellet tier that applies right now.
+- **The board is the screen.** The play screen is a turn ribbon (whose turn,
+  in colour), the orbit dial filling the middle, an info bar for whatever
+  space the dial points at, and the dock. Nothing scrolls: the dial shrinks to
+  fit whatever height the dock leaves, so it works from a 667px iPhone SE up.
+- **The orbit chart.** All 91 spaces sit on a dial in flight order. Tapping
+  anywhere on the ring selects the nearest space by angle, so every dot has a
+  thumb-sized target; arrow keys walk the ring; owned spaces are ringed in the
+  owner's colour. The info bar under it reads price, the rent a visitor pays
+  right now, and the pellet price, and a ship button snaps the view back. The
+  "Map" chip opens the same dial full-screen with the group legend and the
+  full title-deed card.
+- **Labels are labels.** Card captions come from a dedicated `label.*` key
+  set, never from sentence keys such as `space.price` ("Price {price}"), and a
+  test fails the build if an unfilled `{placeholder}` ever reaches the screen.
 - **Feedback without words.** A hand-off banner names the next player when the
   turn passes, credit changes flash beside the total, and the pellet gauge has
   a level bar.

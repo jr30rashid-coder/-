@@ -13,7 +13,17 @@
   import { kindLabel, nodeName } from "./labels";
   import { n, t } from "./lang.svelte";
 
-  let { game }: { game: GameState } = $props();
+  let {
+    game,
+    selectedId = null,
+    onpick = null,
+    compact = false,
+  }: {
+    game: GameState;
+    selectedId?: string | null;
+    onpick?: ((nodeId: string) => void) | null;
+    compact?: boolean;
+  } = $props();
 
   const nodes = defaultBoard.nodes;
   const N = nodes.length;
@@ -25,15 +35,15 @@
   const player = $derived(game.players[game.turnIndex]);
   const here = $derived(defaultBoard.byId.get(player.nodeId));
 
-  let selected = $state<string | null>(null);
+  let picked = $state<string | null>(null);
 
   $effect(() => {
     // Follow the ship until the table taps somewhere else.
     void player.nodeId;
-    selected = player.nodeId;
+    picked = null;
   });
 
-  const selectedId = $derived(selected ?? player.nodeId);
+  const activeId = $derived(selectedId ?? picked ?? player.nodeId);
 
   const legend = $derived(
     Object.entries(defaultBoard.data.groups).map(([id, group]) => {
@@ -88,12 +98,17 @@
     const degrees = (Math.atan2(dy, dx) * 180) / Math.PI;
     let index = Math.round((degrees + 90) / STEP);
     index = ((index % N) + N) % N;
-    selected = nodes[index].id;
+    choose(nodes[index].id);
+  }
+
+  function choose(nodeId: string): void {
+    picked = nodeId;
+    onpick?.(nodeId);
   }
 
   function step(delta: number): void {
-    const current = Math.max(indexOf(selectedId), 0);
-    selected = nodes[((current + delta) % N + N) % N].id;
+    const current = Math.max(indexOf(activeId), 0);
+    choose(nodes[((current + delta) % N + N) % N].id);
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -105,21 +120,21 @@
       step(-1);
     } else if (event.key === "Home") {
       event.preventDefault();
-      selected = player.nodeId;
+      choose(player.nodeId);
     }
   }
 
   const shipIndex = $derived(indexOf(player.nodeId));
   const shipPoint = $derived(xy(shipIndex, R + 18));
-  const selectedPoint = $derived(xy(Math.max(indexOf(selectedId), 0)));
-  const selectedNode = $derived(defaultBoard.byId.get(selectedId) ?? null);
+  const selectedPoint = $derived(xy(Math.max(indexOf(activeId), 0)));
+  const selectedNode = $derived(defaultBoard.byId.get(activeId) ?? null);
   const selectedOwner = $derived.by(() => {
-    const ownerId = game.deeds[selectedId]?.ownerId;
+    const ownerId = game.deeds[activeId]?.ownerId;
     return ownerId ? game.players.find((item) => item.id === ownerId) ?? null : null;
   });
 </script>
 
-<div class="map">
+<div class="map" class:compact>
   <div class="wheel-wrap">
     <svg
       class="wheel"
@@ -193,11 +208,12 @@
 
     <div class="readout">
       <span class="micro">{selectedOwner ? selectedOwner.name : t("map.tap")}</span>
-      <strong>{nodeName(selectedId)}</strong>
+      <strong>{nodeName(activeId)}</strong>
       <span class="kind">{kindLabel(selectedNode?.kind ?? "space")}</span>
     </div>
   </div>
 
+  {#if !compact}
   <div class="legend" aria-label={t("map.legend")}>
     {#each legend as item (item.id)}
       <span class="legend-item" class:mine={item.mine > 0}>
@@ -208,9 +224,13 @@
     {/each}
   </div>
 
-  <div class="detail">
-    <DeedCard game={game} nodeId={selectedId} />
-  </div>
+  {/if}
+
+  {#if !compact}
+    <div class="detail">
+      <DeedCard game={game} nodeId={activeId} />
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -232,6 +252,26 @@
     height: auto;
     display: block;
     touch-action: manipulation;
+  }
+
+  /* On the play screen the dial is the stage: it takes whatever height the
+     dock and the info bar leave and shrinks to fit a short phone. */
+  .map.compact {
+    flex: 1;
+    min-height: 0;
+    gap: 0;
+  }
+
+  .compact .wheel-wrap {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .compact .wheel {
+    width: 100%;
+    height: 100%;
+    max-width: 420px;
+    max-height: 100%;
   }
 
   .readout {

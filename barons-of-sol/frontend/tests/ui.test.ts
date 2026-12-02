@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { flushSync, mount, unmount, type Component } from "svelte";
 import App from "../src/game/App.svelte";
+import DeedCard from "../src/game/ui/DeedCard.svelte";
+import { newGame } from "../src/game/engine/turn";
 
 let target: HTMLElement;
 let app: Record<string, unknown> | null = null;
@@ -124,6 +126,36 @@ describe("phone app", () => {
     expect(wheel.querySelector("text")?.textContent).toBeTruthy();
   });
 
+  it("never shows a raw i18n placeholder or a stray key", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+
+    // Labels such as "Price {price}" must be filled in or replaced by a label
+    // key: an unfilled placeholder would render as "{price}" on the card.
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/\{[a-zA-Z]+\}/);
+    expect(text).not.toMatch(/\b[a-z]+\.[a-z]+\b(?![^<]*>)/);
+  });
+
+  it("fills every field on a title deed", () => {
+    const game = newGame(["A", "B"]);
+    const holders = document.createElement("div");
+    document.body.append(holders);
+
+    for (const nodeId of ["Jupiter_Io", "Mercury", "Dock_Solar", "Earth_Moon"]) {
+      const host = document.createElement("div");
+      holders.append(host);
+      const card = mount(DeedCard as never, { target: host, props: { game, nodeId } });
+      flushSync();
+      expect(host.textContent).not.toMatch(/\{[a-zA-Z]+\}/);
+      expect(host.textContent).toContain("Price");
+      unmount(card as never);
+    }
+
+    holders.remove();
+  });
+
   it("stacks the dock so thumb-reach controls stay on screen", () => {
     app = mount(App as Component<Record<string, never>>, { target });
     flushSync();
@@ -136,6 +168,30 @@ describe("phone app", () => {
     expect(dock.querySelectorAll(".chip-btn").length).toBe(6);
     expect(dock.textContent).toContain("Credits");
     expect(dock.textContent).toContain("Pellets");
+  });
+
+  it("lets the dial on the stage drive the info bar", () => {
+    app = mount(App as Component<Record<string, never>>, { target });
+    flushSync();
+    click(buttonByText("Start game"));
+
+    const wheel = target.querySelector<SVGSVGElement>(".stage svg.wheel");
+    if (!wheel) throw new Error("no dial on the stage");
+    const before = target.querySelector(".info-name")?.textContent ?? "";
+    expect(before).toContain("Earth");
+
+    wheel.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    flushSync();
+
+    const after = target.querySelector(".info-name")?.textContent ?? "";
+    expect(after).not.toBe(before);
+
+    // Looking around adds a way back to the ship; it disappears again.
+    const back = target.querySelector<HTMLButtonElement>(".info .back");
+    if (!back) throw new Error("no back-to-ship button");
+    click(back);
+    expect(target.querySelector(".info-name")?.textContent).toBe(before);
+    expect(target.querySelector(".info .back")).toBeNull();
   });
 
   it("opens the deed ledger and the table", () => {

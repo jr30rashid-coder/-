@@ -74,11 +74,11 @@
   {#if node?.deed}
     <div class="ledger">
       <div class="price">
-        <span class="micro">{t("space.price")}</span>
+        <span class="micro">{t("label.price")}</span>
         <strong class="num">{n(node.deed.price)}</strong>
       </div>
       <div class="now">
-        <span class="micro">{t("space.rent")}</span>
+        <span class="micro">{t("label.rent")}</span>
         <strong class="num">{ownerId ? n(rentNow) : "—"}</strong>
       </div>
       <div class="now">
@@ -190,6 +190,7 @@
   }
 
   h3 {
+    unicode-bidi: plaintext;
     font-size: 1.12rem;
     font-weight: 760;
     letter-spacing: -0.01em;

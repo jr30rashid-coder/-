@@ -59,6 +59,20 @@
   const canAct = $derived(game.phase === "pre_roll" || game.phase === "post_roll");
   const shownDice = $derived(rolling ? preview : game.lastRoll);
 
+  // The dial is the stage: whatever space it points at is what the info bar
+  // describes. Tapping the ring looks around; the ship button snaps back.
+  let inspectId = $state<string | null>(null);
+  const shownId = $derived(inspectId ?? player.nodeId);
+  const shownNode = $derived(defaultBoard.byId.get(shownId));
+  const shownDeed = $derived(game.deeds[shownId]);
+  const shownOwner = $derived(
+    shownDeed?.ownerId ? game.players.find((item) => item.id === shownDeed.ownerId) ?? null : null,
+  );
+  const inspecting = $derived(shownId !== player.nodeId);
+  const band = $derived(
+    shownNode?.deed ? groupColor(defaultBoard.data.groups[shownNode.deed.group].color) : "var(--muted-2)",
+  );
+
   let handoff = $state<{ name: string; color: string } | null>(null);
   let creditsFlash = $state<{ delta: number } | null>(null);
   let lastTurn = $state(-1);
@@ -71,6 +85,7 @@
     }
     if (game.turnIndex === lastTurn) return;
     lastTurn = game.turnIndex;
+    inspectId = null;
     handoff = { name: player.name, color: playerColor(game.turnIndex) };
     const timer = setTimeout(() => (handoff = null), 1900);
     return () => clearTimeout(timer);
@@ -131,7 +146,7 @@
     if (!node?.deed) return 0;
     const ownerId = game.deeds[nodeId]?.ownerId ?? null;
     if (!ownerId) return node.deed.rent[0] ?? 0;
-    if (ownerId === player.id) return 0;
+    if (ownerId === player.id) return node.deed.rent[0] ?? 0;
     try {
       return rentDue(game, nodeId, player.id, defaultBoard);
     } catch {
@@ -259,7 +274,7 @@
   <header class="top">
     <div class="turn">
       <span class="avatar" style="background: {playerColor(playerIndex)}" aria-hidden="true">
-        {player.name.slice(0, 1)}
+        {n(game.turnIndex + 1)}
       </span>
       <div class="who">
         <span class="name">{player.name}</span>
@@ -267,72 +282,75 @@
       </div>
     </div>
     <div class="tools">
-      <button class="icon-btn" type="button" aria-label={t("btn.map")} onclick={() => (panel = "map")}>
-        <Icon name="map" size={19} />
-      </button>
       <button class="icon-btn" type="button" aria-label={t("btn.players")} onclick={() => (panel = "players")}>
         <Icon name="users" size={19} />
       </button>
     </div>
   </header>
 
-  {#if handoff}
-    <div class="handoff" aria-live="polite">
-      <span class="h-dot" style="background: {handoff.color}"></span>
-      <span>{t("turn.pass", { name: handoff.name })}</span>
-    </div>
-  {/if}
+  <div class="stage">
+    {#if handoff}
+      <div class="handoff" aria-live="polite">
+        <span class="h-dot" style="background: {handoff.color}"></span>
+        <span>{t("turn.pass", { name: handoff.name })}</span>
+      </div>
+    {/if}
 
-  <div class="scroll">
-    <section
-      class="space-card glass"
-      aria-label={nodeName(player.nodeId)}
-      style="--band: {here?.deed ? groupColor(defaultBoard.data.groups[here.deed.group].color) : 'var(--muted-2)'}"
-    >
-      <span class="band" aria-hidden="true"></span>
-      <div class="space-head">
-        <span class="glyph"><NodeGlyph kind={here?.kind ?? "space"} size={24} /></span>
-        <div class="titles">
-          <span class="micro">{kindLabel(here?.kind ?? "space")}</span>
-          <h2>{nodeName(player.nodeId)}</h2>
-        </div>
-        <span class="stamp" class:mine={ownerHere?.id === player.id}>
-          {#if ownerHere}
-            {ownerHere.id === player.id ? t("space.yours") : ownerHere.name}
-          {:else if here?.deed}
-            {t("space.empty")}
-          {:else}
-            {t("space.here")}
-          {/if}
-        </span>
+    <OrbitMap {game} selectedId={inspectId ?? player.nodeId} onpick={(id) => (inspectId = id)} compact />
+
+    <section class="info" style="--band: {band}">
+      <div class="info-head">
+        <button class="info-main" type="button" onclick={() => (peekNode = shownId)}>
+          <span class="glyph"><NodeGlyph kind={shownNode?.kind ?? "space"} size={20} /></span>
+          <span class="info-text">
+            <span class="info-kicker">
+              {#if shownOwner}
+                {t("space.owned", { name: shownOwner.name })}
+              {:else if shownNode?.deed}
+                {t("space.unowned")}
+              {:else}
+                {kindLabel(shownNode?.kind ?? "space")}
+              {/if}
+            </span>
+            <strong class="info-name">{nodeName(shownId)}</strong>
+          </span>
+          <Icon name="deed" size={16} />
+        </button>
+        {#if inspecting}
+          <button
+            class="back"
+            type="button"
+            aria-label={t("map.backToShip")}
+            title={t("map.backToShip")}
+            onclick={() => (inspectId = null)}
+          >
+            <Icon name="ship" size={17} />
+          </button>
+        {/if}
       </div>
 
-      {#if here?.deed}
-        <div class="meters">
-          <div class="meter">
-            <span class="micro">{t("space.price")}</span>
-            <strong class="num">{n(here.deed.price)}</strong>
-          </div>
-          <div class="meter">
-            <span class="micro">{t("space.rent")}</span>
-            <strong class="num">{n(rentHere)}</strong>
-          </div>
-          <div class="meter">
-            <span class="micro">{t("hud.pellets")}</span>
-            <strong class="num">{fuelLabel(player.nodeId)}</strong>
-          </div>
-        </div>
-      {:else}
-        <p class="note">{spaceNote(player.nodeId)}</p>
-      {/if}
+      <div class="info-stats">
+        {#if shownNode?.deed}
+          <span class="stat">
+            <em>{t("label.price")}</em>
+            <b class="num">{n(shownNode.deed.price)}</b>
+          </span>
+          <span class="stat">
+            <em>{t("label.rent")}</em>
+            <b class="num">{n(rentAt(shownId))}</b>
+          </span>
+          <span class="stat">
+            <em>{t("label.pellets")}</em>
+            <b class="num">{fuelLabel(shownId)}</b>
+          </span>
+        {:else}
+          <span class="info-note">{spaceNote(shownId)}</span>
+        {/if}
+      </div>
 
-      {#if here?.arrivalMinFuel}
-        <p class="warnline">{t("space.arrival", { n: n(here.arrivalMinFuel) })}</p>
+      {#if shownNode?.arrivalMinFuel && !inspecting}
+        <p class="warnline">{t("space.arrival", { n: n(shownNode.arrivalMinFuel) })}</p>
       {/if}
-
-      <button class="link" type="button" onclick={() => (peekNode = player.nodeId)}>
-        <Icon name="deed" size={14} /> {t("space.tap")}
-      </button>
     </section>
   </div>
 
@@ -340,23 +358,27 @@
     <div class="gauges">
       <div class="gauge">
         <span class="micro">{t("hud.credits")}</span>
-        <strong class="num">{n(player.credits)}</strong>
-        {#if creditsFlash}
-          <span class="flash" class:down={creditsFlash.delta < 0}>
-            {creditsFlash.delta > 0 ? "+" : "−"}{n(Math.abs(creditsFlash.delta))}
-          </span>
-        {/if}
+        <span class="gauge-value">
+          <strong class="num">{n(player.credits)}</strong>
+          {#if creditsFlash}
+            <span class="flash" class:down={creditsFlash.delta < 0}>
+              {creditsFlash.delta > 0 ? "+" : "−"}{n(Math.abs(creditsFlash.delta))}
+            </span>
+          {/if}
+        </span>
       </div>
       <div class="gauge">
         <span class="micro">{t("hud.pellets")}</span>
-        <strong class="num">{n(player.fuel)}<small>/{n(rules.maxFuel)}</small></strong>
+        <span class="gauge-value">
+          <strong class="num">{n(player.fuel)}<small>/{n(rules.maxFuel)}</small></strong>
+        </span>
         <span class="fuel-bar" aria-hidden="true">
           <i style="width: {Math.min(100, (player.fuel / Math.max(rules.maxFuel, 1)) * 100)}%"></i>
         </span>
       </div>
       <div class="gauge">
         <span class="micro">{t("hud.stations")}</span>
-        <strong class="num">{n(player.unplacedStations)}</strong>
+        <span class="gauge-value"><strong class="num">{n(player.unplacedStations)}</strong></span>
       </div>
     </div>
 
@@ -805,71 +827,99 @@
 
   /* ── stage ─────────────────────────────────────────────────── */
 
-  .scroll {
+  .stage {
+    position: relative;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    justify-content: safe center;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-bottom: 6px;
   }
 
-  .space-card {
-    position: relative;
-    border-radius: var(--radius-lg);
-    border: 1px solid var(--line-strong);
-    box-shadow: var(--inner-top), var(--shadow-lift);
-    padding: 14px 15px 12px;
-    overflow: hidden;
-    isolation: isolate;
-  }
-
-  .space-card::before {
-    content: "";
+  .handoff {
     position: absolute;
-    inset: -40% -20% 55%;
-    z-index: -1;
-    background: radial-gradient(
-      60% 100% at 20% 0%,
-      color-mix(in srgb, var(--band) 34%, transparent),
-      transparent 70%
-    );
-    pointer-events: none;
-  }
-
-  .band {
-    position: absolute;
-    inset-inline: 0;
     top: 0;
-    height: 3px;
-    background: var(--band);
-    box-shadow: 0 0 20px color-mix(in srgb, var(--band) 65%, transparent);
-  }
-
-  .space-head {
+    inset-inline: 0;
+    margin-inline: auto;
+    width: max-content;
+    max-width: 100%;
+    z-index: 6;
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 12px;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(9, 15, 30, 0.94);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow-lift);
+    font-size: 0.8rem;
+    font-weight: 620;
+    pointer-events: none;
+    animation: rise-in 220ms ease both;
+  }
+
+  .h-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .info {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 9px 10px 10px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--line-strong);
+    background: linear-gradient(
+      170deg,
+      color-mix(in srgb, var(--band) 16%, rgba(16, 23, 40, 0.94)),
+      rgba(9, 14, 26, 0.96)
+    );
+    box-shadow: var(--inner-top), var(--shadow-lift);
+  }
+
+  .info-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .info-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .info-main:active {
+    opacity: 0.72;
   }
 
   .glyph {
     display: grid;
     place-items: center;
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
     flex-shrink: 0;
-    border-radius: 15px;
-    background: color-mix(in srgb, var(--band) 22%, rgba(9, 14, 26, 0.9));
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--band) 24%, rgba(9, 14, 26, 0.9));
     border: 1px solid color-mix(in srgb, var(--band) 45%, transparent);
-    color: color-mix(in srgb, var(--band) 60%, #ffffff);
+    color: color-mix(in srgb, var(--band) 62%, #ffffff);
   }
 
-  .titles {
+  .info-text {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -877,97 +927,87 @@
     gap: 1px;
   }
 
-  .titles h2 {
-    font-size: 1.35rem;
-    font-weight: 780;
-    letter-spacing: -0.015em;
-    line-height: 1.15;
+  .info-kicker {
+    font-size: 0.66rem;
+    letter-spacing: 0.03em;
+    color: var(--muted-2);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .stamp {
+  .info-name {
+    font-size: 1.02rem;
+    font-weight: 720;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
+  }
+
+  .back {
     flex-shrink: 0;
-    max-width: 9.5em;
-    padding: 5px 10px;
-    border-radius: 999px;
-    background: var(--panel-soft);
-    border: 1px solid var(--line);
-    font-size: 0.68rem;
-    font-weight: 660;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .stamp.mine {
-    background: var(--accent-soft);
-    border-color: var(--line-hot);
-    color: var(--accent);
-  }
-
-  .meters {
+    width: 36px;
+    height: 36px;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid var(--line-hot);
+    background: var(--accent-soft);
+    color: var(--accent);
+    cursor: pointer;
   }
 
-  .meter {
+  .info-stats {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .stat {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 8px 10px;
+    gap: 1px;
+    padding: 5px 8px;
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.035);
+    background: rgba(255, 255, 255, 0.04);
     border: 1px solid var(--line);
-    min-width: 0;
   }
 
-  .meter strong {
-    font-size: 1.05rem;
-    font-weight: 700;
+  .stat em {
+    font-style: normal;
+    font-size: 0.63rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted-2);
+  }
+
+  .stat b {
+    font-size: 0.98rem;
+    font-weight: 720;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .note {
-    margin: 0;
-    font-size: 0.86rem;
-    line-height: 1.5;
+  .info-note {
+    font-size: 0.78rem;
+    line-height: 1.45;
     color: var(--muted);
   }
 
   .warnline {
-    margin: 10px 0 0;
-    padding: 8px 10px;
+    margin: 0;
+    padding: 7px 10px;
     border-radius: var(--radius-sm);
     background: var(--danger-soft);
     border: 1px solid rgba(255, 122, 122, 0.3);
     color: #ffc9c9;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     font-weight: 620;
-  }
-
-  .link {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 12px;
-    padding: 6px 2px;
-    border: 0;
-    background: none;
-    color: var(--ice);
-    font: inherit;
-    font-size: 0.8rem;
-    font-weight: 640;
-    cursor: pointer;
-  }
-
-  .link:active {
-    opacity: 0.7;
   }
 
   /* ── dock ──────────────────────────────────────────────────── */
@@ -1000,11 +1040,19 @@
     min-width: 0;
   }
 
+  .gauge-value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+
   .gauge strong {
     font-size: 1.14rem;
     font-weight: 740;
     letter-spacing: -0.01em;
     line-height: 1.15;
+    white-space: nowrap;
   }
 
   .gauge small {
@@ -1014,10 +1062,7 @@
   }
 
   .flash {
-    position: absolute;
-    inset-inline-end: 7px;
-    top: 6px;
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 760;
     color: var(--ok);
     animation: rise-in 200ms ease both;
@@ -1455,13 +1500,31 @@
       padding-bottom: 4px;
     }
 
-    .handoff {
-      top: calc(var(--safe-top) + 50px);
-      inset-inline-end: calc(12px + 342px);
+    .stage {
+      grid-area: stage;
+      flex-direction: row;
+      align-items: stretch;
     }
 
-    .scroll {
-      grid-area: stage;
+    .stage :global(.map) {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .info {
+      width: 250px;
+      flex-shrink: 0;
+      justify-content: center;
+    }
+
+    .info-stats {
+      flex-direction: column;
+    }
+
+    .handoff {
+      top: 4px;
+      inset-inline-start: 0;
+      margin-inline: 0;
     }
 
     .dock {
@@ -1474,13 +1537,6 @@
       background: none;
     }
 
-    .space-card {
-      padding: 12px 13px 10px;
-    }
-
-    .titles h2 {
-      font-size: 1.15rem;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
