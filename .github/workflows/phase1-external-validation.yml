@@ -47,6 +47,12 @@ jobs:
           npm install --no-audit --no-fund web-tree-sitter@0.27.2 >/dev/null
           TARBALL=$(npm pack tree-sitter-c-sharp@0.24.0 --silent | tail -n 1)
           tar -xzf "$TARBALL" package/tree-sitter-c_sharp.wasm --strip-components=1
+          {
+            echo "Parser directory contents:"
+            ls -la /tmp/phase1-csharp-parser 2>&1
+            ls -la /tmp/phase1-csharp-parser/node_modules 2>&1 | head -20
+            npm ls --prefix /tmp/phase1-csharp-parser 2>&1 | head -20
+          } | while IFS= read -r line; do echo "::notice::$line"; done
           PARSER_LOG="$GITHUB_WORKSPACE/phase1-parser-output.txt"
           set +e
           node <<'JS' > "$PARSER_LOG" 2>&1
