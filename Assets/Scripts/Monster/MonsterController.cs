@@ -189,6 +189,11 @@ namespace MonsterHunt.Monster
                     UpdateAttack(deltaTime);
                     break;
                 case MonsterState.Staggered:
+                    if (visualRig != null)
+                    {
+                        visualRig.SetMovement(0f, limping);
+                    }
+
                     Move(Vector3.zero, 0f, deltaTime);
                     if (stateTime >= activeStaggerDuration)
                     {
@@ -650,6 +655,7 @@ namespace MonsterHunt.Monster
                 case MonsterState.Alert:
                     if (visualRig != null)
                     {
+                        visualRig.SetMovement(0f, limping);
                         visualRig.PlayRoar(definition.roarDuration);
                     }
                     break;

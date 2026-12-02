@@ -77,9 +77,16 @@ namespace MonsterHunt.Monster
                 player = FindObjectOfType<PlayerMotor>();
             }
 
-            if (player != null && Vector3.Distance(player.transform.position, transform.position) <= pickupRadius)
+            if (player != null)
             {
-                Collect();
+                Vector3 playerPosition = player.transform.position;
+                Vector3 pickupPosition = transform.position;
+                playerPosition.y = 0f;
+                pickupPosition.y = 0f;
+                if (Vector3.Distance(playerPosition, pickupPosition) <= pickupRadius)
+                {
+                    Collect();
+                }
             }
         }
 

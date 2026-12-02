@@ -155,6 +155,7 @@ namespace MonsterHunt.Monster
         private void SpawnLoot()
         {
             Vector3 origin = lootSpawnPoint != null ? lootSpawnPoint.position : transform.position;
+            origin.y = monster != null ? monster.transform.position.y : transform.position.y;
             for (int i = 0; i < lootDrops.Length; i++)
             {
                 LootDrop drop = lootDrops[i];

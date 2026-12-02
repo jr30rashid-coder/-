@@ -749,9 +749,9 @@ private static GameObject CreatePlayerPrefab(
             GameObject backLeftLeg = CreateVisualPrimitive(PrimitiveType.Capsule, "BackLeftLeg", visualRoot.transform, new Vector3(-0.68f, 0.55f, -0.72f), new Vector3(0.38f, 0.55f, 0.38f), plateMaterial);
             GameObject backRightLeg = CreateVisualPrimitive(PrimitiveType.Capsule, "BackRightLeg", visualRoot.transform, new Vector3(0.68f, 0.55f, -0.72f), new Vector3(0.38f, 0.55f, 0.38f), plateMaterial);
             GameObject tailBase = CreateVisualPrimitive(PrimitiveType.Capsule, "TailBase", visualRoot.transform, new Vector3(0f, 1.10f, -1.55f), new Vector3(0.58f, 0.72f, 0.58f), hideMaterial);
-            tailBase.transform.localRotation = Quaternion.Euler(68f, 0f, 0f);
+            tailBase.transform.localRotation = Quaternion.Euler(-68f, 0f, 0f);
             GameObject tailTip = CreateVisualPrimitive(PrimitiveType.Capsule, "TailTip", visualRoot.transform, new Vector3(0f, 0.82f, -2.55f), new Vector3(0.36f, 0.66f, 0.36f), plateMaterial);
-            tailTip.transform.localRotation = Quaternion.Euler(72f, 0f, 0f);
+            tailTip.transform.localRotation = Quaternion.Euler(-72f, 0f, 0f);
             GameObject leftEye = CreateVisualPrimitive(PrimitiveType.Sphere, "LeftEye", head.transform, new Vector3(-0.27f, 0.18f, 0.83f), new Vector3(0.13f, 0.13f, 0.13f), eyeMaterial);
             GameObject rightEye = CreateVisualPrimitive(PrimitiveType.Sphere, "RightEye", head.transform, new Vector3(0.27f, 0.18f, 0.83f), new Vector3(0.13f, 0.13f, 0.13f), eyeMaterial);
 
