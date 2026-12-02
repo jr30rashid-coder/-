@@ -41,7 +41,7 @@ namespace MonsterHunt.Editor
             string persistentPath = Application.persistentDataPath;
             bool confirmed = EditorUtility.DisplayDialog(
                 "Clear MonsterHunt Test Data",
-                "This deletes the locally installed content pack and the offline save profile from:\n" + persistentPath + "\n\nUse this only for Phase 1 testing.",
+                "This deletes the locally installed content pack and the offline save profile from:\n" + persistentPath + "\n\nUse this only for local Phase 1/2 testing.",
                 "Delete Test Data",
                 "Cancel");
 
