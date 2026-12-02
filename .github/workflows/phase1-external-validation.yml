@@ -40,20 +40,11 @@ jobs:
 
       - name: Parse every C# file with tree-sitter-c-sharp
         run: |
-          set -uo pipefail
+          set -euo pipefail
           mkdir -p /tmp/phase1-csharp-parser
           cd /tmp/phase1-csharp-parser
           npm init -y >/dev/null 2>&1
-          npm install --no-audit --no-fund web-tree-sitter@0.27.2 > /tmp/npm-install.log 2>&1
-          npm_status=$?
-          diag="npm install exit: $npm_status"
-          diag="$diag"$'\n'"$(cat /tmp/npm-install.log)"
-          diag="$diag"$'\n'"--- package.json ---"$'\n'"$(cat package.json 2>&1)"
-          diag="$diag"$'\n'"--- package-lock.json ---"$'\n'"$(cat package-lock.json 2>&1)"
-          diag="$diag"$'\n'"--- node_modules ---"$'\n'"$(ls -la node_modules 2>&1)"
-          diag="$diag"$'\n'"--- npm config ---"$'\n'"prefix=$(npm config get prefix) global=$(npm config get global)"
-          echo "::notice::${diag//$'\n'/%0A}"
-          if [ $npm_status -ne 0 ]; then exit $npm_status; fi
+          npm install --no-audit --no-fund web-tree-sitter@0.27.2 >/dev/null
           TARBALL=$(npm pack tree-sitter-c-sharp@0.24.0 --silent | tail -n 1)
           tar -xzf "$TARBALL" package/tree-sitter-c_sharp.wasm --strip-components=1
           PARSER_LOG="$GITHUB_WORKSPACE/phase1-parser-output.txt"
@@ -123,3 +114,21 @@ jobs:
             phase1-unity-project.zip.sha256
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Publish validation report
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          report = Path("phase1-validation-report.txt")
+          text = report.read_text(encoding="utf-8") if report.is_file() else "Validation report was not produced."
+          parser = Path("phase1-parser-output.txt")
+          if parser.is_file():
+              text = text.rstrip("\n") + "\n" + parser.read_text(encoding="utf-8")
+          summary = ["## Phase 1 external validation", "", "```text", text.rstrip(), "```", ""]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(summary))
+          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::notice title=Phase 1 external validation::{escaped}")
+          PY
