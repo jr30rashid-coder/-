@@ -38,21 +38,17 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install independent C# parser
+      - name: Parse every C# file with tree-sitter-c-sharp
         run: |
           set -euo pipefail
           mkdir -p /tmp/phase1-csharp-parser
           cd /tmp/phase1-csharp-parser
           npm init -y >/dev/null 2>&1
-          npm install --no-audit --no-fund web-tree-sitter@0.27.2
+          npm install --no-audit --no-fund web-tree-sitter@0.27.2 >/dev/null
           TARBALL=$(npm pack tree-sitter-c-sharp@0.24.0 --silent | tail -n 1)
-          echo "Grammar package: $TARBALL"
           tar -xzf "$TARBALL" package/tree-sitter-c_sharp.wasm --strip-components=1
-
-      - name: Parse every C# file with tree-sitter-c-sharp
-        run: |
-          set +e
           PARSER_LOG="$GITHUB_WORKSPACE/phase1-parser-output.txt"
+          set +e
           node <<'JS' > "$PARSER_LOG" 2>&1
           const { Parser, Language } = require('/tmp/phase1-csharp-parser/node_modules/web-tree-sitter');
           const fs = require('fs');
