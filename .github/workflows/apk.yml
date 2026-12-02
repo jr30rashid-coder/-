@@ -1,0 +1,49 @@
+name: Build APK
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "minefield/**"
+      - ".github/workflows/apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: minefield (foss debug)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: minefield
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: assembleFossDebug
+        run: ./gradlew :app:assembleFossDebug --no-daemon --stacktrace
+
+      - name: Collect the APK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/foss/debug/*.apk "$GITHUB_WORKSPACE/out/minefield-debug.apk"
+          ls -lh "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minefield-apk
+          path: out/minefield-debug.apk
+          if-no-files-found: error
