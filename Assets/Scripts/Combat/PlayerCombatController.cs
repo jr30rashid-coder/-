@@ -25,7 +25,7 @@ namespace MonsterHunt.Combat
         [SerializeField] private LayerMask hitboxLayers;
         [SerializeField, Min(1f)] private float attackTurnSharpness = 12f;
 
-        private readonly HashSet<Hitbox> hitTargets = new HashSet<Hitbox>();
+        private readonly HashSet<IDamageReceiver> hitReceivers = new HashSet<IDamageReceiver>();
         private CombatState state = CombatState.Locomotion;
         private AttackStep currentStep;
         private AttackKind currentKind;
@@ -165,7 +165,7 @@ namespace MonsterHunt.Combat
             state = CombatState.Attack;
             stateTime = 0f;
             queuedAttack = false;
-            hitTargets.Clear();
+            hitReceivers.Clear();
             hitMomentsDone = new bool[currentStep.hitMoments != null ? currentStep.hitMoments.Length : 0];
 
             stats.BlockStaminaRegen(currentStep.duration + 0.2f);
@@ -218,7 +218,7 @@ namespace MonsterHunt.Combat
                     if (stateTime >= currentStep.duration * moment)
                     {
                         hitMomentsDone[i] = true;
-                        hitTargets.Clear();
+                        hitReceivers.Clear();
                         PerformHit();
                     }
                 }
@@ -285,7 +285,13 @@ namespace MonsterHunt.Combat
             for (int i = 0; i < colliders.Length; i++)
             {
                 Hitbox hitbox = colliders[i].GetComponent<Hitbox>();
-                if (hitbox == null || hitTargets.Contains(hitbox))
+                if (hitbox == null)
+                {
+                    continue;
+                }
+
+                IDamageReceiver receiver = hitbox.Receiver;
+                if (receiver == null || hitReceivers.Contains(receiver))
                 {
                     continue;
                 }
@@ -317,7 +323,7 @@ namespace MonsterHunt.Combat
 
                 if (hitbox.ReceiveDamage(damage))
                 {
-                    hitTargets.Add(hitbox);
+                    hitReceivers.Add(receiver);
                     hitAny = true;
                 }
             }
@@ -349,10 +355,10 @@ namespace MonsterHunt.Combat
                 return;
             }
 
-            Vector3 direction = GetSteeringDirection();
+            Vector3 direction = GetMoveDirection();
             if (direction.sqrMagnitude < 0.001f)
             {
-                direction = transform.forward;
+                direction = lockOn != null && lockOn.IsLocked ? -transform.forward : transform.forward;
             }
 
             dodgeDuration = settings != null ? settings.dodgeDuration : 0.55f;
@@ -424,6 +430,17 @@ namespace MonsterHunt.Combat
                 }
             }
 
+            Vector2 input = inputRouter != null ? inputRouter.MoveInput : Vector2.zero;
+            if (input.sqrMagnitude < 0.01f || motor == null)
+            {
+                return Vector3.zero;
+            }
+
+            return motor.GetCameraRelativeDirection(input);
+        }
+
+        private Vector3 GetMoveDirection()
+        {
             Vector2 input = inputRouter != null ? inputRouter.MoveInput : Vector2.zero;
             if (input.sqrMagnitude < 0.01f || motor == null)
             {

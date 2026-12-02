@@ -15,6 +15,18 @@ namespace MonsterHunt.Combat
         public BodyPart BodyPart => bodyPart;
         public float DamageMultiplier => damageMultiplier;
         public Vector3 Center => hitboxCollider != null ? hitboxCollider.bounds.center : transform.position;
+        public IDamageReceiver Receiver
+        {
+            get
+            {
+                if (receiver == null)
+                {
+                    ResolveReceiver();
+                }
+
+                return receiver;
+            }
+        }
 
         private void Awake()
         {
