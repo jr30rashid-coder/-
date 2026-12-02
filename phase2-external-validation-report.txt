@@ -1,0 +1,40 @@
+MonsterHunt Phase 2 — External Validation Report
+================================================
+
+Validation service : GitHub Actions (GitHub-hosted Ubuntu runner)
+Workflow           : .github/workflows/phase1-external-validation.yml
+Run URL            : https://github.com/jr30rashid-coder/-/actions/runs/46806044821
+Run conclusion     : success
+Validated commit   : 44e7467
+Trigger            : push to arena/68280a8c-repo
+
+External checks
+--------------
+PHASE 1 EXTERNAL VALIDATION: PASSED
+Checks completed: 141
+C# files: 31
+Verified content files: 3
+PHASE 2 EXTERNAL VALIDATION: PASSED
+Checks completed: 157
+C# files: 31
+Validated systems: orbit camera, lock-on parts, 2 weapon definitions, combos,
+stamina, dodge i-frames, hit detection, damage numbers, hit-stop, camera shake,
+combat HUD
+Independent C# syntax parse: 31 files, failures: 0
+
+The independent C# check used web-tree-sitter 0.27.2 with the
+tree-sitter-c-sharp 0.24.0 grammar on the GitHub-hosted runner.
+
+Downloadable archive
+--------------------
+Archive : MonsterHunt_Phase2_UnityProject.zip
+Size    : 58252 bytes
+SHA-256 : 1c680817aa2d432b98750eb116ded92ca0b5a34d515b50402de34e36c92fcd26
+
+Scope limitation
+----------------
+This external run validates project structure, offline content integrity,
+Phase 2 combat/camera source markers, and C# grammar. It does not compile the
+project with Unity Editor and does not run it on an Android device. A Unity
+2022.3 LTS build and on-device gameplay test remain required before Phase 2
+can be considered gameplay-verified.
