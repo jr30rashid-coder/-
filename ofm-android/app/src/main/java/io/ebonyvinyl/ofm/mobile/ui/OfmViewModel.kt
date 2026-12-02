@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.ebonyvinyl.ofm.mobile.data.OfmLocalStore
 import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
+import io.ebonyvinyl.ofm.mobile.engine.OpenCodeWire
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
@@ -13,35 +14,40 @@ import io.ebonyvinyl.ofm.mobile.model.ChatConversation
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
+import io.ebonyvinyl.ofm.mobile.model.UpstreamException
 import io.ebonyvinyl.ofm.mobile.model.UsageRecord
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.net.NetworkInterface
+import java.util.Collections
 
 data class OfmUiState(
     val settings: AppSettings = AppSettings(),
     val freeModels: List<ModelEntry> = emptyList(),
-    val allModels: List<ModelEntry> = emptyList(),
     val providers: List<ProviderConfig> = emptyList(),
     val combos: List<FallbackCombo> = emptyList(),
+    val allModels: List<ModelEntry> = emptyList(),
     val conversations: List<ChatConversation> = emptyList(),
     val activeConversationId: String = "",
-    val usageRecords: List<UsageRecord> = emptyList(),
-    val isRefreshingCatalog: Boolean = false,
-    val catalogStatusBanner: String? = null,
-    val probingModelIds: Set<String> = emptySet(),
     val isStreamingChat: Boolean = false,
+    val isRefreshingCatalog: Boolean = false,
+    val probingModelIds: Set<String> = emptySet(),
     val gatewayRunning: Boolean = false,
-    val gatewayBoundPort: Int? = null,
+    val gatewayLocalPort: Int = 18900,
     val gatewayLanPort: Int? = null,
-    val gatewayError: String? = null,
-    val lanAddresses: List<String> = emptyList()
+    val deviceLanIp: String = "127.0.0.1",
+    val openCodeCooldownUntilMs: Long = 0L,
+    val usageRecords: List<UsageRecord> = emptyList(),
+    val statusBanner: String? = null
 ) {
     val activeConversation: ChatConversation?
         get() = conversations.firstOrNull { it.id == activeConversationId } ?: conversations.firstOrNull()
@@ -60,51 +66,69 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     private var activeChatJob: Job? = null
 
     init {
-        val officialPrompt = runCatching { store.loadAssetText("ofm_official_prompt_v2.txt") }.getOrDefault("")
-        val officialTools = runCatching { store.loadAssetText("ofm_official_tools_v2.json") }.getOrDefault("{}")
-        transport = OfmTransportEngine(officialPrompt, officialTools)
+        OpenCodeWire.hydratePersistedSessions(
+            persisted = store.loadSessionMap(),
+            onPersist = { snapshot -> store.saveSessionMap(snapshot) }
+        )
 
-        val initialSettings = store.loadSettings()
-        val initialProviders = store.loadProviders()
+        val promptAsset = runCatching { store.loadAssetText("ofm_official_prompt_v2.txt") }.getOrDefault("")
+        val toolsAsset = runCatching { store.loadAssetText("ofm_official_tools_v2.json") }.getOrDefault("{}")
+        transport = OfmTransportEngine(promptAsset, toolsAsset)
+
+        val loadedSettings = store.loadSettings()
+        val loadedProviders = store.loadProviders()
         builtInProviderIds = CatalogEngine.parseProvidersRegistry(
             runCatching { store.loadAssetText("providers_registry.json") }.getOrDefault("[]")
         ).map { it.id }.toSet()
 
-        val initialCombos = store.loadCombos()
+        val loadedCombos = store.loadCombos()
         val cachedFree = store.loadCachedFreeModels()
-        val initialUsage = store.loadUsageRecords()
-        var initialConversations = store.loadConversations()
+        val loadedUsage = store.loadUsageRecords()
+        var loadedConvs = store.loadConversations()
 
-        val mergedModels = mergeAllModels(cachedFree, initialProviders, initialCombos)
-        val defaultModelId = mergedModels.firstOrNull { it.lane == ChannelLane.COMBO }?.id
-            ?: mergedModels.firstOrNull()?.id.orEmpty()
-
-        if (initialConversations.isEmpty()) {
-            val welcome = ChatConversation(
-                title = if (initialSettings.language == "ar") "محادثة جديدة" else "New Chat",
-                selectedModelId = defaultModelId
+        val initialAll = assembleAllModels(cachedFree, loadedProviders, loadedCombos)
+        if (loadedConvs.isEmpty()) {
+            val defaultModel = pickDefaultModelId(initialAll)
+            val first = ChatConversation(
+                title = if (loadedSettings.language == "ar") "محادثة جديدة" else "New Chat",
+                selectedModelId = defaultModel
             )
-            initialConversations = listOf(welcome)
-            store.saveConversations(initialConversations)
+            loadedConvs = listOf(first)
+            store.saveConversations(loadedConvs)
+        } else {
+            // If an older conversation selected a retired non-free Kilo model that was removed
+            // from the catalog, migrate its selector cleanly to `combo:smart-free`.
+            val validIds = initialAll.map { it.id }.toSet()
+            var changed = false
+            loadedConvs = loadedConvs.map { conv ->
+                if (conv.selectedModelId.isNotBlank() && conv.selectedModelId !in validIds) {
+                    changed = true
+                    conv.copy(selectedModelId = pickDefaultModelId(initialAll), effort = "auto")
+                } else {
+                    conv
+                }
+            }
+            if (changed) store.saveConversations(loadedConvs)
         }
 
         _uiState.value = OfmUiState(
-            settings = initialSettings,
+            settings = loadedSettings,
             freeModels = cachedFree,
-            allModels = mergedModels,
-            providers = initialProviders,
-            combos = initialCombos,
-            conversations = initialConversations,
-            activeConversationId = initialConversations.first().id,
-            usageRecords = initialUsage,
-            lanAddresses = LocalGatewayServer.detectLocalIpv4Addresses()
+            providers = loadedProviders,
+            combos = loadedCombos,
+            allModels = initialAll,
+            conversations = loadedConvs,
+            activeConversationId = loadedConvs.first().id,
+            gatewayLocalPort = loadedSettings.gatewayPort,
+            deviceLanIp = detectDeviceLanIp(),
+            usageRecords = loadedUsage
         )
 
         gatewayServer = LocalGatewayServer(
             transport = transport,
-            snapshotProvider = {
+            stateProvider = {
                 val s = _uiState.value
-                LocalGatewayServer.GatewayRuntimeSnapshot(
+                LocalGatewayServer.GatewaySnapshot(
                     settings = s.settings,
                     models = s.allModels,
                     combos = s.combos,
@@ -114,191 +138,312 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             onUsageRecorded = { record -> appendUsageRecord(record) }
         )
 
-        // Refresh upstream free rosters automatically on startup
-        refreshCatalog()
+        startGatewayInternal(loadedSettings)
+        refreshCatalog(silent = true)
     }
 
-    private fun mergeAllModels(
+    private fun pickDefaultModelId(allModels: List<ModelEntry>): String {
+        return allModels.firstOrNull { it.id == "combo:smart-free" }?.id
+            ?: allModels.firstOrNull { it.id == "kilo-auto/free" }?.id
+            ?: allModels.firstOrNull()?.id.orEmpty()
+    }
+
+    override fun onCleared() {
+        gatewayServer.stop()
+        super.onCleared()
+    }
+
+    private fun assembleAllModels(
         freeModels: List<ModelEntry>,
         providers: List<ProviderConfig>,
         combos: List<FallbackCombo>
     ): List<ModelEntry> {
+        val retired = transport.retiredModelsSnapshot()
+        val liveFree = freeModels.filter { it.id !in retired }
         val aggregate = CatalogEngine.buildAggregateModels(providers)
-        val concrete = freeModels + aggregate
-        val byId = concrete.associateBy { it.id }
+        val nonCombo = liveFree + aggregate
+        val byId = nonCombo.associateBy { it.id }
         val comboEntries = CatalogEngine.buildComboModels(combos, byId)
-        return comboEntries + concrete
+        return comboEntries + liveFree + aggregate
     }
 
-    fun refreshCatalog() {
+    private fun syncCooldownState() {
+        val until = if (transport.isOpenCodeCoolingDown()) transport.openCodeCooldownUntilMs else 0L
+        _uiState.update { it.copy(openCodeCooldownUntilMs = until) }
+    }
+
+    fun clearOpenCodeCooldown() {
+        transport.clearLaneCooldowns()
+        _uiState.update { state ->
+            val resetFree = state.freeModels.map { m ->
+                if (m.lane == ChannelLane.OPENCODE_FREE && m.probeStatus == ProbeStatus.THROTTLED) {
+                    m.copy(probeStatus = ProbeStatus.UNKNOWN, probeDetail = null)
+                } else m
+            }
+            val all = assembleAllModels(resetFree, state.providers, state.combos)
+            val isAr = state.settings.language == "ar"
+            state.copy(
+                freeModels = resetFree,
+                allModels = all,
+                openCodeCooldownUntilMs = 0L,
+                statusBanner = if (isAr) "تمت إعادة تفعيل مسار OpenCode المجاني." else "OpenCode free lane cooldown reset."
+            )
+        }
+    }
+
+    fun dismissBanner() {
+        _uiState.update { it.copy(statusBanner = null) }
+    }
+
+    fun refreshCatalog(silent: Boolean = false) {
         if (_uiState.value.isRefreshingCatalog) return
+        _uiState.update { it.copy(isRefreshingCatalog = true) }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshingCatalog = true, catalogStatusBanner = null) }
             val currentSettings = _uiState.value.settings
-            val previousById = _uiState.value.freeModels.associateBy { it.id }
+            val prevStatusById = _uiState.value.freeModels.associateBy { it.id }
 
-            val kiloResult = runCatching { transport.fetchKiloModels(currentSettings) }
-            val openCodeResult = runCatching { transport.fetchOpenCodeModels(currentSettings) }
-
-            val freshKilo = kiloResult.getOrElse {
-                _uiState.value.freeModels.filter { m -> m.lane == ChannelLane.KILO_FREE }
-            }
-            val freshOpenCode = openCodeResult.getOrElse {
-                _uiState.value.freeModels.filter { m -> m.lane == ChannelLane.OPENCODE_FREE }
-            }
-
-            val combined = (freshKilo + freshOpenCode).map { fresh ->
-                val prev = previousById[fresh.id]
-                if (prev != null && prev.latencyMs != null) {
-                    fresh.copy(
-                        probeStatus = prev.probeStatus,
-                        latencyMs = prev.latencyMs,
-                        ttftMs = prev.ttftMs
-                    )
-                } else {
-                    fresh
-                }
-            }.ifEmpty { CatalogEngine.starterFreeModels() }
-
-            store.saveCachedFreeModels(combined)
-
-            val statusMsg = buildString {
-                val isAr = currentSettings.language == "ar"
-                if (kiloResult.isSuccess || openCodeResult.isSuccess) {
-                    val kCount = freshKilo.size
-                    val oCount = freshOpenCode.size
-                    append(
-                        if (isAr) "تم تحديث القائمة: $kCount نموذج Kilo + $oCount نموذج OpenCode"
-                        else "Updated roster: $kCount Kilo + $oCount OpenCode free models"
-                    )
-                } else {
-                    val err = kiloResult.exceptionOrNull()?.message ?: openCodeResult.exceptionOrNull()?.message ?: ""
-                    append(
-                        if (isAr) "تعذر الاتصال بالمصدر، تُعرض القائمة المحفوظة ($err)"
-                        else "Offline/unreachable, using cached roster ($err)"
-                    )
-                }
-            }
+            val kiloList = runCatching { transport.fetchKiloModels(currentSettings) }.getOrNull()
+            val ocList = runCatching { transport.fetchOpenCodeModels(currentSettings) }.getOrNull()
 
             _uiState.update { state ->
-                val all = mergeAllModels(combined, state.providers, state.combos)
+                val existingKilo = state.freeModels.filter { it.lane == ChannelLane.KILO_FREE }
+                val existingOc = state.freeModels.filter { it.lane == ChannelLane.OPENCODE_FREE }
+
+                val mergedKilo = (kiloList ?: existingKilo).map { m ->
+                    val old = prevStatusById[m.id]
+                    if (old != null && old.probeStatus != ProbeStatus.UNKNOWN) {
+                        m.copy(probeStatus = old.probeStatus, latencyMs = old.latencyMs, ttftMs = old.ttftMs)
+                    } else m
+                }
+                val mergedOc = (ocList ?: existingOc).map { m ->
+                    val old = prevStatusById[m.id]
+                    if (old != null) {
+                        m.copy(probeStatus = old.probeStatus, latencyMs = old.latencyMs, ttftMs = old.ttftMs)
+                    } else m
+                }
+
+                val combinedFree = (mergedKilo + mergedOc).ifEmpty { CatalogEngine.starterFreeModels() }
+                store.saveCachedFreeModels(combinedFree)
+                val all = assembleAllModels(combinedFree, state.providers, state.combos)
+                val validIds = all.map { it.id }.toSet()
+
+                // Keep active conversation model valid if a catalog refresh retired an old model
+                val updatedConvs = state.conversations.map { conv ->
+                    if (conv.selectedModelId.isBlank() || conv.selectedModelId !in validIds) {
+                        conv.copy(selectedModelId = pickDefaultModelId(all), effort = "auto")
+                    } else conv
+                }
+
+                val isAr = state.settings.language == "ar"
+                val banner = when {
+                    silent -> state.statusBanner
+                    kiloList == null && ocList == null ->
+                        if (isAr) "تعذّر تحديث قائمة النماذج — تأكد من الاتصال بالإنترنت" else "Could not refresh catalog — check network"
+                    else ->
+                        if (isAr) {
+                            "تم التحديث بنجاح · \u2066${mergedKilo.size} Kilo\u2069 · \u2066${mergedOc.size} OpenCode\u2069"
+                        } else {
+                            "Refreshed: ${mergedKilo.size} Kilo free · ${mergedOc.size} OpenCode free"
+                        }
+                }
+
                 state.copy(
-                    freeModels = combined,
+                    freeModels = combinedFree,
                     allModels = all,
+                    conversations = updatedConvs,
                     isRefreshingCatalog = false,
-                    catalogStatusBanner = statusMsg,
-                    lanAddresses = LocalGatewayServer.detectLocalIpv4Addresses()
+                    statusBanner = banner
                 )
             }
         }
     }
 
     fun probeSingleModel(modelId: String) {
-        val state = _uiState.value
-        val model = state.allModels.firstOrNull { it.id == modelId } ?: return
-        if (model.id in state.probingModelIds) return
+        val model = _uiState.value.allModels.firstOrNull { it.id == modelId } ?: return
+        if (model.lane == ChannelLane.COMBO) return
+        if (modelId in _uiState.value.probingModelIds) return
 
+        _uiState.update { it.copy(probingModelIds = it.probingModelIds + modelId) }
         viewModelScope.launch {
-            _uiState.update { it.copy(probingModelIds = it.probingModelIds + model.id) }
-            val result = transport.probeModel(
-                model = model,
-                providersById = _uiState.value.providers.associateBy { it.id },
-                settings = _uiState.value.settings
-            )
-            _uiState.update { cur ->
-                val updatedFree = cur.freeModels.map { m ->
-                    if (m.id == model.id) {
+            val s = _uiState.value
+            val providersById = s.providers.associateBy { it.id }
+            val res = transport.probeModel(model, providersById, s.settings)
+            syncCooldownState()
+
+            _uiState.update { state ->
+                val updatedFree = state.freeModels.map { m ->
+                    if (m.id == modelId) {
                         m.copy(
-                            probeStatus = result.status,
-                            latencyMs = result.latencyMs,
-                            ttftMs = result.ttftMs,
-                            probeDetail = result.detail
+                            probeStatus = res.status,
+                            latencyMs = res.latencyMs,
+                            ttftMs = res.ttftMs,
+                            probeDetail = res.detail
                         )
                     } else m
                 }
                 store.saveCachedFreeModels(updatedFree)
-                cur.copy(
+                val all = assembleAllModels(updatedFree, state.providers, state.combos)
+                val isAr = state.settings.language == "ar"
+                val notice = when (res.status) {
+                    ProbeStatus.AVAILABLE ->
+                        if (isAr) "متاح الآن: \u2066${model.name} (${res.ttftMs ?: res.latencyMs}ms)\u2069"
+                        else "${model.name}: Available (${res.ttftMs ?: res.latencyMs}ms)"
+                    else ->
+                        "\u2066${model.name}\u2069: ${res.detail ?: res.status.name}"
+                }
+                state.copy(
                     freeModels = updatedFree,
-                    allModels = mergeAllModels(updatedFree, cur.providers, cur.combos),
-                    probingModelIds = cur.probingModelIds - model.id
+                    allModels = all,
+                    probingModelIds = state.probingModelIds - modelId,
+                    statusBanner = notice
                 )
             }
         }
     }
 
+    /**
+     * Smart probe: probes up to 5 Kilo Free models and at most 1 OpenCode canary so tapping
+     * "فحص الكل" NEVER burns the user's rolling OpenCode anonymous IP quota across 10 models!
+     */
+    fun probeAllVisibleModels(models: List<ModelEntry>) {
+        val nonCombo = models.filter { it.lane != ChannelLane.COMBO }
+        val kiloBatch = nonCombo.filter { it.lane == ChannelLane.KILO_FREE }.take(5)
+        val ocCanary = nonCombo.filter { it.lane == ChannelLane.OPENCODE_FREE }.take(1)
+        val aggBatch = nonCombo.filter { it.lane == ChannelLane.AGGREGATE }.take(2)
+        for (m in (kiloBatch + ocCanary + aggBatch)) {
+            probeSingleModel(m.id)
+        }
+    }
+
+    // --- Chat Conversation Management ---
+
     fun createNewConversation(initialModelId: String? = null) {
-        val state = _uiState.value
-        val fallbackModel = initialModelId
-            ?: state.activeConversation?.selectedModelId?.takeIf { it.isNotBlank() }
-            ?: state.allModels.firstOrNull()?.id.orEmpty()
-        val conv = ChatConversation(
-            title = if (state.settings.language == "ar") "محادثة جديدة" else "New Chat",
-            selectedModelId = fallbackModel
-        )
-        val updated = listOf(conv) + state.conversations
-        store.saveConversations(updated)
-        _uiState.update { it.copy(conversations = updated, activeConversationId = conv.id) }
+        _uiState.update { state ->
+            val chosen = initialModelId
+                ?: state.activeConversation?.selectedModelId
+                ?: pickDefaultModelId(state.allModels)
+            val conv = ChatConversation(
+                title = if (state.settings.language == "ar") "محادثة جديدة" else "New Chat",
+                selectedModelId = chosen
+            )
+            val updated = listOf(conv) + state.conversations
+            store.saveConversations(updated)
+            state.copy(conversations = updated, activeConversationId = conv.id)
+        }
     }
 
-    fun selectConversation(conversationId: String) {
-        _uiState.update { it.copy(activeConversationId = conversationId) }
+    fun selectConversation(convId: String) {
+        _uiState.update { it.copy(activeConversationId = convId) }
     }
 
-    fun deleteConversation(conversationId: String) {
-        val remaining = _uiState.value.conversations.filterNot { it.id == conversationId }
-        if (remaining.isEmpty()) {
-            createNewConversation()
-            val fresh = _uiState.value.conversations.filterNot { it.id == conversationId }
-            store.saveConversations(fresh)
-            _uiState.update { it.copy(conversations = fresh, activeConversationId = fresh.first().id) }
-        } else {
-            store.saveConversations(remaining)
-            val nextActive = if (_uiState.value.activeConversationId == conversationId) {
-                remaining.first().id
-            } else {
-                _uiState.value.activeConversationId
+    fun deleteConversation(convId: String) {
+        _uiState.update { state ->
+            var remaining = state.conversations.filterNot { it.id == convId }
+            if (remaining.isEmpty()) {
+                remaining = listOf(
+                    ChatConversation(
+                        title = if (state.settings.language == "ar") "محادثة جديدة" else "New Chat",
+                        selectedModelId = pickDefaultModelId(state.allModels)
+                    )
+                )
             }
-            _uiState.update { it.copy(conversations = remaining, activeConversationId = nextActive) }
+            store.saveConversations(remaining)
+            val nextActive = if (state.activeConversationId == convId) remaining.first().id else state.activeConversationId
+            state.copy(conversations = remaining, activeConversationId = nextActive)
         }
     }
 
     fun updateActiveConversationModel(modelId: String) {
-        updateConversation(_uiState.value.activeConversationId) {
-            it.copy(selectedModelId = modelId, effort = "auto")
+        updateActiveConversation { conv ->
+            val target = _uiState.value.allModels.firstOrNull { it.id == modelId }
+            val cleanEffort = if (
+                conv.effort == "auto" ||
+                (target != null && target.efforts.contains(conv.effort))
+            ) {
+                conv.effort
+            } else {
+                "auto"
+            }
+            conv.copy(selectedModelId = modelId, effort = cleanEffort)
         }
     }
 
     fun updateActiveConversationEffort(effort: String) {
-        updateConversation(_uiState.value.activeConversationId) {
-            it.copy(effort = effort)
+        updateActiveConversation { it.copy(effort = effort) }
+    }
+
+    fun updateActiveConversationSystemPrompt(prompt: String) {
+        updateActiveConversation { it.copy(systemPrompt = prompt) }
+    }
+
+    private fun updateActiveConversation(transform: (ChatConversation) -> ChatConversation) {
+        _uiState.update { state ->
+            val activeId = state.activeConversation?.id ?: return@update state
+            val updated = state.conversations.map { if (it.id == activeId) transform(it) else it }
+            store.saveConversations(updated)
+            state.copy(conversations = updated)
         }
     }
 
-    fun updateActiveSystemPrompt(prompt: String) {
-        updateConversation(_uiState.value.activeConversationId) {
-            it.copy(systemPrompt = prompt)
-        }
-    }
-
-    fun stopActiveGeneration() {
+    fun stopStreaming() {
         activeChatJob?.cancel()
         activeChatJob = null
-        _uiState.update { it.copy(isStreamingChat = false) }
+        _uiState.update { state ->
+            val updated = state.conversations.map { conv ->
+                conv.copy(messages = conv.messages.map { m -> if (m.isStreaming) m.copy(isStreaming = false) else m })
+            }
+            store.saveConversations(updated)
+            state.copy(conversations = updated, isStreamingChat = false)
+        }
     }
 
-    fun sendUserMessage(promptText: String) {
-        val cleanText = promptText.trim()
-        if (cleanText.isEmpty() || _uiState.value.isStreamingChat) return
-
+    /**
+     * Retries the last turn of a conversation after an error, removing the failed empty
+     * assistant bubble instead of duplicating the user message!
+     */
+    fun retryLastMessage() {
         val state = _uiState.value
+        if (state.isStreamingChat) return
         val activeConv = state.activeConversation ?: return
-        val byId = state.allModels.associateBy { it.id }
+        val messages = activeConv.messages
+        if (messages.isEmpty()) return
+
+        // Drop trailing errored/empty assistant messages and capture the last user message
+        val trimmed = messages.dropLastWhile { it.role == "assistant" && (it.error != null || it.content.isBlank()) }
+        val lastUser = trimmed.lastOrNull { it.role == "user" } ?: return
+        val historyWithoutLastUser = trimmed.dropLast(1)
+
+        _uiState.update { cur ->
+            val updatedConvs = cur.conversations.map { c ->
+                if (c.id == activeConv.id) {
+                    c.copy(messages = historyWithoutLastUser, updatedAt = System.currentTimeMillis())
+                } else c
+            }
+            store.saveConversations(updatedConvs)
+            cur.copy(conversations = updatedConvs)
+        }
+        sendUserMessage(lastUser.content)
+    }
+
+    fun sendUserMessage(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty() || _uiState.value.isStreamingChat) return
+
+        val snapshot = _uiState.value
+        val activeConv = snapshot.activeConversation ?: return
+        val byId = snapshot.allModels.associateBy { it.id }
         val targetModel = byId[activeConv.selectedModelId]
-            ?: state.allModels.firstOrNull()
+            ?: byId["combo:smart-free"]
+            ?: byId["kilo-auto/free"]
+            ?: snapshot.allModels.firstOrNull()
             ?: return
 
-        val userMsg = ChatMessage(role = "user", content = cleanText)
+        val requestedInitialId = targetModel.id
+        val userMsg = ChatMessage(role = "user", content = text)
+        val assistantMsgId = java.util.UUID.randomUUID().toString()
         val placeholderAssistant = ChatMessage(
+            id = assistantMsgId,
             role = "assistant",
             content = "",
             modelId = targetModel.id,
@@ -306,262 +451,200 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             isStreaming = true
         )
 
-        val autoTitle = if (activeConv.messages.isEmpty()) {
-            cleanText.lineSequence().firstOrNull()?.take(38)?.trim().orEmpty().ifEmpty { activeConv.title }
-        } else {
-            activeConv.title
+        val priorCleanHistory = transport.sanitizeChatHistory(activeConv.messages)
+        val autoTitle = if (priorCleanHistory.isEmpty()) {
+            text.lineSequence().firstOrNull()?.take(42)?.trim().takeUnless { it.isNullOrBlank() } ?: activeConv.title
+        } else activeConv.title
+
+        val historyForRequest = priorCleanHistory + userMsg
+
+        _uiState.update { state ->
+            val updatedConvs = state.conversations.map { c ->
+                if (c.id == activeConv.id) {
+                    c.copy(
+                        title = autoTitle,
+                        updatedAt = System.currentTimeMillis(),
+                        messages = priorCleanHistory + userMsg + placeholderAssistant
+                    )
+                } else c
+            }
+            store.saveConversations(updatedConvs)
+            state.copy(conversations = updatedConvs, isStreamingChat = true)
         }
 
-        val historyBeforeAssistant = activeConv.messages + userMsg
-        updateConversation(activeConv.id) {
-            it.copy(
-                title = autoTitle,
-                updatedAt = System.currentTimeMillis(),
-                selectedModelId = targetModel.id,
-                messages = historyBeforeAssistant + placeholderAssistant
-            )
-        }
-
-        activeChatJob = viewModelScope.launch {
-            _uiState.update { it.copy(isStreamingChat = true) }
-            val turnStartMs = System.currentTimeMillis()
-            var firstTokenAtMs: Long? = null
-            var firstContentAtMs: Long? = null
-            val reasoningBuilder = StringBuilder()
-            val contentBuilder = StringBuilder()
-            var actualServedModel = targetModel
+        val startedMs = System.currentTimeMillis()
+        activeChatJob = viewModelScope.launch(Dispatchers.Main) {
+            val contentAcc = StringBuilder()
+            val reasoningAcc = StringBuilder()
+            var chosenModel: ModelEntry = targetModel
+            var ttftMs: Long? = null
             var inTok = 0
             var outTok = 0
-            var reasonTok = 0
-            var wasRecovered = false
+            var rTok = 0
+            var recoveredFlag = false
+            var lastUiFlush = 0L
+
+            fun flushStreamingMessage(force: Boolean = false, done: Boolean = false, err: String? = null) {
+                val now = System.currentTimeMillis()
+                if (!force && !done && now - lastUiFlush < 55L) return
+                lastUiFlush = now
+                val elapsedSec = ((now - startedMs).coerceAtLeast(1L)) / 1000.0
+                val approxOut = if (outTok > 0) outTok else (contentAcc.length / 4).coerceAtLeast(1)
+                val tokPerSec = if (done && contentAcc.isNotEmpty()) approxOut / elapsedSec else null
+                val switchedFrom = if (
+                    requestedInitialId != chosenModel.id &&
+                    !requestedInitialId.startsWith("combo:")
+                ) {
+                    requestedInitialId
+                } else null
+
+                _uiState.update { state ->
+                    val updatedConvs = state.conversations.map { c ->
+                        if (c.id != activeConv.id) c
+                        else {
+                            val msgs = c.messages.map { m ->
+                                if (m.id != assistantMsgId) m
+                                else m.copy(
+                                    content = contentAcc.toString(),
+                                    reasoning = reasoningAcc.toString(),
+                                    modelId = chosenModel.id,
+                                    lane = chosenModel.lane.wireKey,
+                                    switchedFromModelId = switchedFrom,
+                                    inputTokens = inTok,
+                                    outputTokens = outTok,
+                                    reasoningTokens = rTok,
+                                    ttftMs = ttftMs,
+                                    tokensPerSec = tokPerSec,
+                                    recovered = recoveredFlag,
+                                    isStreaming = !done,
+                                    error = err
+                                )
+                            }
+                            c.copy(updatedAt = now, messages = msgs)
+                        }
+                    }
+                    if (done) store.saveConversations(updatedConvs)
+                    state.copy(
+                        conversations = updatedConvs,
+                        isStreamingChat = if (done) false else state.isStreamingChat
+                    )
+                }
+            }
 
             try {
+                val freshState = _uiState.value
                 transport.streamConversation(
                     targetModel = targetModel,
                     conversationId = activeConv.id,
                     systemPrompt = activeConv.systemPrompt,
-                    messages = historyBeforeAssistant,
+                    messages = historyForRequest,
                     effort = activeConv.effort,
-                    allModelsById = _uiState.value.allModels.associateBy { it.id },
-                    combos = _uiState.value.combos,
-                    providersById = _uiState.value.providers.associateBy { it.id },
-                    settings = _uiState.value.settings,
-                    onChosenModel = { chosen -> actualServedModel = chosen }
-                ) { ev ->
-                    when (ev) {
-                        is StreamEvent.ReasoningDelta -> {
-                            if (firstTokenAtMs == null) firstTokenAtMs = System.currentTimeMillis()
-                            reasoningBuilder.append(ev.text)
-                            patchStreamingMessage(
-                                convId = activeConv.id,
-                                msgId = placeholderAssistant.id,
-                                content = contentBuilder.toString(),
-                                reasoning = reasoningBuilder.toString(),
-                                modelId = actualServedModel.id,
-                                lane = actualServedModel.lane.wireKey,
-                                ttftMs = firstTokenAtMs?.minus(turnStartMs),
-                                isStreaming = true
-                            )
+                    allModelsById = freshState.allModels.associateBy { it.id },
+                    combos = freshState.combos,
+                    providersById = freshState.providers.associateBy { it.id },
+                    settings = freshState.settings,
+                    onChosenModel = { m ->
+                        chosenModel = m
+                        // Reset buffers if an earlier candidate failed before content committed
+                        if (contentAcc.isEmpty()) {
+                            reasoningAcc.setLength(0)
+                            ttftMs = null
                         }
-                        is StreamEvent.ContentDelta -> {
-                            val now = System.currentTimeMillis()
-                            if (firstTokenAtMs == null) firstTokenAtMs = now
-                            if (firstContentAtMs == null) firstContentAtMs = now
-                            contentBuilder.append(ev.text)
-                            patchStreamingMessage(
-                                convId = activeConv.id,
-                                msgId = placeholderAssistant.id,
-                                content = contentBuilder.toString(),
-                                reasoning = reasoningBuilder.toString(),
-                                modelId = actualServedModel.id,
-                                lane = actualServedModel.lane.wireKey,
-                                ttftMs = firstTokenAtMs?.minus(turnStartMs),
-                                isStreaming = true
-                            )
+                        flushStreamingMessage(force = true)
+                    },
+                    onEvent = { ev ->
+                        when (ev) {
+                            is StreamEvent.ReasoningDelta -> {
+                                if (ttftMs == null) ttftMs = System.currentTimeMillis() - startedMs
+                                reasoningAcc.append(ev.text)
+                                flushStreamingMessage()
+                            }
+                            is StreamEvent.ContentDelta -> {
+                                if (ttftMs == null) ttftMs = System.currentTimeMillis() - startedMs
+                                contentAcc.append(ev.text)
+                                flushStreamingMessage()
+                            }
+                            is StreamEvent.Usage -> {
+                                inTok = ev.inputTokens
+                                outTok = ev.outputTokens
+                                rTok = ev.reasoningTokens
+                            }
+                            is StreamEvent.Completed -> {
+                                recoveredFlag = ev.recovered
+                            }
+                            else -> Unit
                         }
-                        is StreamEvent.Usage -> {
-                            inTok = ev.inputTokens
-                            outTok = ev.outputTokens
-                            reasonTok = ev.reasoningTokens
-                        }
-                        is StreamEvent.Completed -> {
-                            wasRecovered = ev.recovered
-                        }
-                        else -> Unit
                     }
-                }
-
-                val finishedAt = System.currentTimeMillis()
-                val decodeWindowSec = firstContentAtMs?.let { (finishedAt - it) / 1000.0 } ?: 0.0
-                val visibleOutTokens = (outTok - reasonTok).takeIf { it > 0 }
-                    ?: (contentBuilder.length / 4).coerceAtLeast(1)
-                val tokPerSec = if (decodeWindowSec >= 0.25 && visibleOutTokens > 2) {
-                    (visibleOutTokens / decodeWindowSec).takeIf { it in 0.5..800.0 }
-                } else null
-
-                finalizeAssistantMessage(
-                    convId = activeConv.id,
-                    msgId = placeholderAssistant.id,
-                    content = contentBuilder.toString(),
-                    reasoning = reasoningBuilder.toString(),
-                    modelId = actualServedModel.id,
-                    lane = actualServedModel.lane.wireKey,
-                    inTok = inTok,
-                    outTok = if (outTok > 0) outTok else visibleOutTokens,
-                    reasonTok = reasonTok,
-                    ttftMs = firstTokenAtMs?.minus(turnStartMs),
-                    tokPerSec = tokPerSec,
-                    recovered = wasRecovered,
-                    error = null
                 )
-
+                syncCooldownState()
+                markLiveModelStatus(chosenModel.id, ProbeStatus.AVAILABLE, ttftMs)
+                flushStreamingMessage(force = true, done = true)
                 appendUsageRecord(
                     UsageRecord(
-                        modelId = actualServedModel.id,
-                        lane = actualServedModel.lane.wireKey,
+                        modelId = chosenModel.id,
+                        lane = chosenModel.lane.wireKey,
                         success = true,
-                        recovered = wasRecovered,
-                        durationMs = finishedAt - turnStartMs,
-                        ttftMs = firstTokenAtMs?.minus(turnStartMs),
+                        recovered = recoveredFlag,
+                        durationMs = System.currentTimeMillis() - startedMs,
+                        ttftMs = ttftMs,
                         inputTokens = inTok,
-                        outputTokens = if (outTok > 0) outTok else visibleOutTokens,
-                        reasoningTokens = reasonTok
+                        outputTokens = outTok,
+                        reasoningTokens = rTok
                     )
                 )
             } catch (_: CancellationException) {
-                finalizeAssistantMessage(
-                    convId = activeConv.id,
-                    msgId = placeholderAssistant.id,
-                    content = contentBuilder.toString(),
-                    reasoning = reasoningBuilder.toString(),
-                    modelId = actualServedModel.id,
-                    lane = actualServedModel.lane.wireKey,
-                    inTok = inTok,
-                    outTok = outTok,
-                    reasonTok = reasonTok,
-                    ttftMs = firstTokenAtMs?.minus(turnStartMs),
-                    tokPerSec = null,
-                    recovered = false,
-                    error = if (_uiState.value.settings.language == "ar") "تم إيقاف التوليد" else "Generation stopped"
-                )
+                flushStreamingMessage(force = true, done = true)
             } catch (e: Exception) {
+                syncCooldownState()
+                if (e is UpstreamException) {
+                    val badStatus = when (e.code) {
+                        "retired", "unavailable" -> ProbeStatus.UNAVAILABLE
+                        "region" -> ProbeStatus.REGION_BLOCKED
+                        "quota", "lane_locked" -> ProbeStatus.THROTTLED
+                        else -> null
+                    }
+                    if (badStatus != null) {
+                        markLiveModelStatus(chosenModel.id, badStatus, null)
+                    }
+                }
                 val errMsg = e.message ?: "Request failed"
-                finalizeAssistantMessage(
-                    convId = activeConv.id,
-                    msgId = placeholderAssistant.id,
-                    content = contentBuilder.toString(),
-                    reasoning = reasoningBuilder.toString(),
-                    modelId = actualServedModel.id,
-                    lane = actualServedModel.lane.wireKey,
-                    inTok = inTok,
-                    outTok = outTok,
-                    reasonTok = reasonTok,
-                    ttftMs = firstTokenAtMs?.minus(turnStartMs),
-                    tokPerSec = null,
-                    recovered = false,
-                    error = errMsg
-                )
+                flushStreamingMessage(force = true, done = true, err = errMsg)
                 appendUsageRecord(
                     UsageRecord(
-                        modelId = actualServedModel.id,
-                        lane = actualServedModel.lane.wireKey,
+                        modelId = chosenModel.id,
+                        lane = chosenModel.lane.wireKey,
                         success = false,
-                        durationMs = System.currentTimeMillis() - turnStartMs,
-                        ttftMs = firstTokenAtMs?.minus(turnStartMs),
-                        errorSummary = errMsg.take(180)
+                        durationMs = System.currentTimeMillis() - startedMs,
+                        ttftMs = ttftMs,
+                        errorSummary = errMsg.take(160)
                     )
                 )
-            } finally {
-                _uiState.update { it.copy(isStreamingChat = false) }
             }
         }
     }
 
-    private fun patchStreamingMessage(
-        convId: String,
-        msgId: String,
-        content: String,
-        reasoning: String,
-        modelId: String,
-        lane: String,
-        ttftMs: Long?,
-        isStreaming: Boolean
-    ) {
-        _uiState.update { cur ->
-            val updatedConvs = cur.conversations.map { conv ->
-                if (conv.id != convId) conv else {
-                    conv.copy(
-                        messages = conv.messages.map { m ->
-                            if (m.id != msgId) m else m.copy(
-                                content = content,
-                                reasoning = reasoning,
-                                modelId = modelId,
-                                lane = lane,
-                                ttftMs = ttftMs,
-                                isStreaming = isStreaming
-                            )
-                        }
-                    )
-                }
+    private fun markLiveModelStatus(modelId: String, status: ProbeStatus, ttft: Long?) {
+        _uiState.update { state ->
+            val updatedFree = state.freeModels.map { m ->
+                if (m.id == modelId) {
+                    m.copy(probeStatus = status, ttftMs = ttft ?: m.ttftMs)
+                } else m
             }
-            cur.copy(conversations = updatedConvs)
+            val all = assembleAllModels(updatedFree, state.providers, state.combos)
+            state.copy(freeModels = updatedFree, allModels = all)
         }
     }
 
-    private fun finalizeAssistantMessage(
-        convId: String,
-        msgId: String,
-        content: String,
-        reasoning: String,
-        modelId: String,
-        lane: String,
-        inTok: Int,
-        outTok: Int,
-        reasonTok: Int,
-        ttftMs: Long?,
-        tokPerSec: Double?,
-        recovered: Boolean,
-        error: String?
-    ) {
-        updateConversation(convId) { conv ->
-            conv.copy(
-                updatedAt = System.currentTimeMillis(),
-                messages = conv.messages.map { m ->
-                    if (m.id != msgId) m else m.copy(
-                        content = content,
-                        reasoning = reasoning,
-                        modelId = modelId,
-                        lane = lane,
-                        inputTokens = inTok,
-                        outputTokens = outTok,
-                        reasoningTokens = reasonTok,
-                        ttftMs = ttftMs,
-                        tokensPerSec = tokPerSec,
-                        recovered = recovered,
-                        isStreaming = false,
-                        error = error
-                    )
-                }
-            )
-        }
-    }
-
-    private fun updateConversation(convId: String, transform: (ChatConversation) -> ChatConversation) {
-        _uiState.update { cur ->
-            val next = cur.conversations.map { if (it.id == convId) transform(it) else it }
-            store.saveConversations(next)
-            cur.copy(conversations = next)
-        }
-    }
+    // --- Providers & Fallback Combos ---
 
     fun toggleFavoriteModel(modelId: String) {
-        val cur = _uiState.value.settings
-        val nextFavs = if (modelId in cur.favoriteModelIds) {
-            cur.favoriteModelIds - modelId
-        } else {
-            cur.favoriteModelIds + modelId
+        _uiState.update { state ->
+            val nextFavs = state.settings.favoriteModelIds.toMutableSet()
+            if (!nextFavs.add(modelId)) nextFavs.remove(modelId)
+            val nextSettings = state.settings.copy(favoriteModelIds = nextFavs)
+            store.saveSettings(nextSettings)
+            state.copy(settings = nextSettings)
         }
-        updateSettings(cur.copy(favoriteModelIds = nextFavs))
     }
 
     fun saveProviderConfig(
@@ -570,142 +653,130 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         customBaseUrl: String,
         enabled: Boolean
     ) {
-        _uiState.update { cur ->
-            val updatedProviders = cur.providers.map { p ->
-                if (p.id != providerId) p else p.copy(
-                    apiKey = apiKey.trim(),
-                    customBaseUrl = customBaseUrl.trim(),
-                    enabled = enabled && apiKey.isNotBlank()
-                )
+        _uiState.update { state ->
+            val updated = state.providers.map { p ->
+                if (p.id == providerId) {
+                    p.copy(apiKey = apiKey.trim(), customBaseUrl = customBaseUrl.trim(), enabled = enabled)
+                } else p
             }
-            store.saveProviders(updatedProviders, builtInProviderIds)
-            cur.copy(
-                providers = updatedProviders,
-                allModels = mergeAllModels(cur.freeModels, updatedProviders, cur.combos)
-            )
+            store.saveProviders(updated, builtInProviderIds)
+            val all = assembleAllModels(state.freeModels, updated, state.combos)
+            state.copy(providers = updated, allModels = all)
         }
     }
 
     fun addCustomProvider(name: String, baseUrl: String, apiKey: String, format: String) {
-        val cleanId = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "custom" }
-        val uniqueId = "${cleanId}_${System.currentTimeMillis() % 10000}"
-        val newProv = ProviderConfig(
-            id = uniqueId,
-            name = name.trim(),
-            baseUrl = baseUrl.trim(),
-            apiKey = apiKey.trim(),
-            enabled = true,
-            format = format
-        )
-        _uiState.update { cur ->
-            val updated = listOf(newProv) + cur.providers
-            store.saveProviders(updated, builtInProviderIds)
-            cur.copy(
-                providers = updated,
-                allModels = mergeAllModels(cur.freeModels, updated, cur.combos)
+        val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "custom" }
+        val uniqueId = "custom-$slug-${System.currentTimeMillis() % 10000}"
+        _uiState.update { state ->
+            val newProvider = ProviderConfig(
+                id = uniqueId,
+                name = name.trim(),
+                baseUrl = baseUrl.trim(),
+                apiKey = apiKey.trim(),
+                enabled = true,
+                format = format
             )
+            val updated = listOf(newProvider) + state.providers
+            store.saveProviders(updated, builtInProviderIds)
+            val all = assembleAllModels(state.freeModels, updated, state.combos)
+            state.copy(providers = updated, allModels = all)
         }
         discoverModelsForProvider(uniqueId)
     }
 
-    fun discoverModelsForProvider(providerId: String, onResult: (String) -> Unit = {}) {
+    fun discoverModelsForProvider(providerId: String, onDone: ((String) -> Unit)? = null) {
         val provider = _uiState.value.providers.firstOrNull { it.id == providerId } ?: return
         viewModelScope.launch {
-            val isAr = _uiState.value.settings.language == "ar"
+            val s = _uiState.value
+            val isAr = s.settings.language == "ar"
             runCatching {
-                transport.discoverAggregateModels(provider, _uiState.value.settings)
+                transport.discoverAggregateModels(provider, s.settings)
             }.onSuccess { ids ->
-                _uiState.update { cur ->
-                    val updated = cur.providers.map { p ->
-                        if (p.id != providerId) p else p.copy(discoveredModelIds = ids, enabled = true)
+                val msg = if (isAr) "تم اكتشاف ${ids.size} نموذج من ${provider.name}"
+                else "Discovered ${ids.size} models from ${provider.name}"
+                _uiState.update { state ->
+                    val updated = state.providers.map { p ->
+                        if (p.id == providerId) p.copy(discoveredModelIds = ids, enabled = true) else p
                     }
                     store.saveProviders(updated, builtInProviderIds)
-                    cur.copy(
-                        providers = updated,
-                        allModels = mergeAllModels(cur.freeModels, updated, cur.combos)
-                    )
+                    val all = assembleAllModels(state.freeModels, updated, state.combos)
+                    state.copy(providers = updated, allModels = all, statusBanner = msg)
                 }
-                onResult(
-                    if (isAr) "تم اكتشاف ${ids.size} نموذج بنجاح"
-                    else "Discovered ${ids.size} models"
-                )
+                onDone?.invoke(msg)
             }.onFailure { err ->
-                onResult(err.message ?: "Failed")
+                val msg = if (isAr) "تعذّر جلب نماذج ${provider.name}: ${err.message}"
+                else "Discovery failed for ${provider.name}: ${err.message}"
+                _uiState.update { state ->
+                    state.copy(statusBanner = msg)
+                }
+                onDone?.invoke(msg)
             }
         }
     }
 
-    fun saveCombo(name: String, modelIds: List<String>, existingId: String? = null) {
-        val cleanName = name.trim().replace(Regex("\\s+"), "-")
-        if (cleanName.isEmpty() || modelIds.isEmpty()) return
-        _uiState.update { cur ->
-            val updated = if (existingId != null) {
-                cur.combos.map { c ->
-                    if (c.id == existingId) c.copy(name = cleanName, modelIds = modelIds) else c
-                }
-            } else {
-                cur.combos + FallbackCombo(name = cleanName, modelIds = modelIds, enabled = true)
+    fun saveCombo(combo: FallbackCombo) {
+        _uiState.update { state ->
+            val existingIdx = state.combos.indexOfFirst { it.id == combo.id }
+            val updated = state.combos.toMutableList().apply {
+                if (existingIdx >= 0) set(existingIdx, combo) else add(0, combo)
             }
             store.saveCombos(updated)
-            cur.copy(
-                combos = updated,
-                allModels = mergeAllModels(cur.freeModels, cur.providers, updated)
-            )
+            val all = assembleAllModels(state.freeModels, state.providers, updated)
+            state.copy(combos = updated, allModels = all)
         }
     }
 
     fun deleteCombo(comboId: String) {
-        _uiState.update { cur ->
-            val updated = cur.combos.filterNot { it.id == comboId }
+        _uiState.update { state ->
+            val updated = state.combos.filterNot { it.id == comboId }
             store.saveCombos(updated)
-            cur.copy(
-                combos = updated,
-                allModels = mergeAllModels(cur.freeModels, cur.providers, updated)
-            )
+            val all = assembleAllModels(state.freeModels, state.providers, updated)
+            state.copy(combos = updated, allModels = all)
         }
     }
 
-    fun startGateway() {
-        val settings = _uiState.value.settings
-        val ok = gatewayServer.start(settings)
-        _uiState.update {
-            it.copy(
-                gatewayRunning = ok,
-                gatewayBoundPort = gatewayServer.boundLoopbackPort,
-                gatewayLanPort = gatewayServer.boundLanPort,
-                gatewayError = gatewayServer.lastError,
-                lanAddresses = LocalGatewayServer.detectLocalIpv4Addresses()
-            )
-        }
-    }
+    // --- Settings & Local HTTP Gateway ---
 
-    fun stopGateway() {
-        gatewayServer.stop()
-        _uiState.update {
-            it.copy(
-                gatewayRunning = false,
-                gatewayBoundPort = null,
-                gatewayLanPort = null,
-                gatewayError = null
-            )
-        }
-    }
-
-    fun rotateGatewayKey(isLan: Boolean) {
-        val cur = _uiState.value.settings
-        val updated = if (isLan) {
-            cur.copy(lanKey = store.mintKey("ofm-lan"))
-        } else {
-            cur.copy(gatewayKey = store.mintKey("ofm"))
-        }
-        updateSettings(updated)
-    }
-
-    fun updateSettings(next: AppSettings) {
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val prev = _uiState.value.settings
+        val next = transform(prev)
         store.saveSettings(next)
-        _uiState.update { it.copy(settings = next) }
-        if (gatewayServer.isRunning) {
-            startGateway()
+        _uiState.update { it.copy(settings = next, deviceLanIp = detectDeviceLanIp()) }
+
+        val gatewayConfigChanged = prev.gatewayPort != next.gatewayPort ||
+            prev.lanRelayEnabled != next.lanRelayEnabled ||
+            prev.lanPort != next.lanPort
+        if (gatewayConfigChanged && _uiState.value.gatewayRunning) {
+            startGatewayInternal(next)
+        }
+    }
+
+    fun regenerateGatewayKey(forLan: Boolean) {
+        val fresh = store.mintKey(if (forLan) "ofm-lan" else "ofm")
+        updateSettings { if (forLan) it.copy(lanKey = fresh) else it.copy(gatewayKey = fresh) }
+    }
+
+    fun setGatewayRunning(enabled: Boolean) {
+        if (enabled) {
+            startGatewayInternal(_uiState.value.settings)
+        } else {
+            gatewayServer.stop()
+            _uiState.update { it.copy(gatewayRunning = false, gatewayLanPort = null) }
+        }
+    }
+
+    private fun startGatewayInternal(settings: AppSettings) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = gatewayServer.start(settings)
+            _uiState.update {
+                it.copy(
+                    gatewayRunning = ok,
+                    gatewayLocalPort = gatewayServer.activeLocalPort,
+                    gatewayLanPort = gatewayServer.activeLanPort,
+                    deviceLanIp = detectDeviceLanIp()
+                )
+            }
         }
     }
 
@@ -715,16 +786,27 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun appendUsageRecord(record: UsageRecord) {
-        _uiState.update { cur ->
-            val updated = listOf(record) + cur.usageRecords.take(399)
+        _uiState.update { state ->
+            val updated = (listOf(record) + state.usageRecords).take(350)
             store.saveUsageRecords(updated)
-            cur.copy(usageRecords = updated)
+            state.copy(usageRecords = updated)
         }
     }
 
-    override fun onCleared() {
-        super.onCleared()
-        activeChatJob?.cancel()
-        gatewayServer.stop()
+    private fun detectDeviceLanIp(): String {
+        return runCatching {
+            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            for (intf in interfaces) {
+                if (!intf.isUp || intf.isLoopback) continue
+                for (addr in Collections.list(intf.inetAddresses)) {
+                    if (addr.isLoopbackAddress) continue
+                    val host = addr.hostAddress ?: continue
+                    if (host.indexOf(':') < 0 && !host.startsWith("169.254.")) {
+                        return@runCatching host
+                    }
+                }
+            }
+            "127.0.0.1"
+        }.getOrDefault("127.0.0.1")
     }
 }

@@ -19,6 +19,11 @@ import java.security.SecureRandom
 
 class OfmLocalStore(private val context: Context) {
 
+    companion object {
+        private const val CATALOG_CACHE_SCHEMA_VERSION = 2
+        private const val COMBOS_SCHEMA_VERSION = 2
+    }
+
     private val rootDir = File(context.filesDir, "ofm-mobile-store").apply { mkdirs() }
     private val settingsFile = File(rootDir, "settings.json")
     private val conversationsFile = File(rootDir, "conversations.json")
@@ -26,6 +31,7 @@ class OfmLocalStore(private val context: Context) {
     private val combosFile = File(rootDir, "combos.json")
     private val catalogCacheFile = File(rootDir, "catalog_cache.json")
     private val usageFile = File(rootDir, "usage_log.json")
+    private val sessionMapFile = File(rootDir, "session_map.json")
     private val rng = SecureRandom()
 
     fun mintKey(prefix: String = "ofm"): String {
@@ -39,6 +45,35 @@ class OfmLocalStore(private val context: Context) {
 
     fun loadAssetText(name: String): String {
         return context.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    fun loadSessionMap(): Map<String, String> {
+        val root = readJsonObject(sessionMapFile) ?: return emptyMap()
+        val sessionsObj = root.optJSONObject("sessions") ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        val keys = sessionsObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = sessionsObj.optString(k, "").trim()
+            if (k.isNotBlank() && v.isNotBlank()) {
+                out[k] = v
+            }
+        }
+        return out
+    }
+
+    fun saveSessionMap(map: Map<String, String>) {
+        val sessionsObj = JSONObject()
+        for ((k, v) in map) {
+            if (k.isNotBlank() && v.isNotBlank()) {
+                sessionsObj.put(k, v)
+            }
+        }
+        val root = JSONObject()
+            .put("version", 2)
+            .put("at", System.currentTimeMillis())
+            .put("sessions", sessionsObj)
+        atomicWrite(sessionMapFile, root.toString())
     }
 
     fun loadSettings(): AppSettings {
@@ -59,6 +94,7 @@ class OfmLocalStore(private val context: Context) {
             AppSettings(
                 language = raw.optString("language", "ar"),
                 themeMode = raw.optString("themeMode", "dark"),
+                autoFailoverEnabled = raw.optBoolean("autoFailoverEnabled", true),
                 streamRecoveryEnabled = raw.optBoolean("streamRecoveryEnabled", true),
                 tokenSaverEnabled = raw.optBoolean("tokenSaverEnabled", true),
                 tokenSaverConcisePrompt = raw.optBoolean("tokenSaverConcisePrompt", false),
@@ -86,6 +122,7 @@ class OfmLocalStore(private val context: Context) {
         val obj = JSONObject()
             .put("language", settings.language)
             .put("themeMode", settings.themeMode)
+            .put("autoFailoverEnabled", settings.autoFailoverEnabled)
             .put("streamRecoveryEnabled", settings.streamRecoveryEnabled)
             .put("tokenSaverEnabled", settings.tokenSaverEnabled)
             .put("tokenSaverConcisePrompt", settings.tokenSaverConcisePrompt)
@@ -196,24 +233,27 @@ class OfmLocalStore(private val context: Context) {
         atomicWrite(providersStateFile, root.toString(2))
     }
 
+    private fun defaultSmartFreeCombo(): FallbackCombo = FallbackCombo(
+        name = "smart-free",
+        modelIds = listOf(
+            "kilo-auto/free",
+            "openrouter/free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "deepseek-v4.1-flash-free",
+            "glm-5.3-flash-free",
+            "big-pickle"
+        ),
+        enabled = true
+    )
+
     fun loadCombos(): List<FallbackCombo> {
         val root = readJsonObject(combosFile)
         val arr = root?.optJSONArray("combos")
+        val savedVersion = root?.optInt("version", 1) ?: 1
         if (arr == null) {
-            val defaultCombo = listOf(
-                FallbackCombo(
-                    name = "smart-free",
-                    modelIds = listOf(
-                        "kilo-auto/free",
-                        "deepseek-v4.1-flash-free",
-                        "glm-5.3-flash-free",
-                        "big-pickle"
-                    ),
-                    enabled = true
-                )
-            )
-            saveCombos(defaultCombo)
-            return defaultCombo
+            val defaults = listOf(defaultSmartFreeCombo())
+            saveCombos(defaults)
+            return defaults
         }
         val list = ArrayList<FallbackCombo>()
         for (i in 0 until arr.length()) {
@@ -226,17 +266,26 @@ class OfmLocalStore(private val context: Context) {
             }
             val name = c.optString("name", "").trim()
             if (name.isNotEmpty()) {
+                val migratedModels = if (savedVersion < COMBOS_SCHEMA_VERSION && name == "smart-free") {
+                    defaultSmartFreeCombo().modelIds
+                } else {
+                    models
+                }
                 list.add(
                     FallbackCombo(
                         id = c.optString("id", name),
                         name = name,
-                        modelIds = models,
+                        modelIds = migratedModels,
                         enabled = c.optBoolean("enabled", true)
                     )
                 )
             }
         }
-        return list
+        val result = list.ifEmpty { listOf(defaultSmartFreeCombo()) }
+        if (savedVersion < COMBOS_SCHEMA_VERSION) {
+            saveCombos(result)
+        }
+        return result
     }
 
     fun saveCombos(combos: List<FallbackCombo>) {
@@ -251,11 +300,18 @@ class OfmLocalStore(private val context: Context) {
                     .put("modelIds", mArr)
             )
         }
-        atomicWrite(combosFile, JSONObject().put("combos", arr).toString(2))
+        val root = JSONObject()
+            .put("version", COMBOS_SCHEMA_VERSION)
+            .put("combos", arr)
+        atomicWrite(combosFile, root.toString(2))
     }
 
     fun loadCachedFreeModels(): List<ModelEntry> {
         val root = readJsonObject(catalogCacheFile) ?: return CatalogEngine.starterFreeModels()
+        // Drop pre-v2 cache that contained non-free Kilo promotional entries (`isFree == false`)
+        if (root.optInt("version", 1) < CATALOG_CACHE_SCHEMA_VERSION) {
+            return CatalogEngine.starterFreeModels()
+        }
         val arr = root.optJSONArray("models") ?: return CatalogEngine.starterFreeModels()
         val out = ArrayList<ModelEntry>()
         for (i in 0 until arr.length()) {
@@ -313,7 +369,10 @@ class OfmLocalStore(private val context: Context) {
             m.ttftMs?.let { obj.put("ttftMs", it) }
             arr.put(obj)
         }
-        atomicWrite(catalogCacheFile, JSONObject().put("models", arr).toString())
+        val root = JSONObject()
+            .put("version", CATALOG_CACHE_SCHEMA_VERSION)
+            .put("models", arr)
+        atomicWrite(catalogCacheFile, root.toString())
     }
 
     fun loadConversations(): List<ChatConversation> {
@@ -334,6 +393,9 @@ class OfmLocalStore(private val context: Context) {
                         reasoning = m.optString("reasoning", ""),
                         modelId = m.optString("modelId", ""),
                         lane = m.optString("lane", ""),
+                        switchedFromModelId = if (m.has("switchedFromModelId") && !m.isNull("switchedFromModelId")) {
+                            m.optString("switchedFromModelId").takeIf { it.isNotBlank() }
+                        } else null,
                         timestamp = m.optLong("timestamp", System.currentTimeMillis()),
                         inputTokens = m.optInt("inputTokens", 0),
                         outputTokens = m.optInt("outputTokens", 0),
@@ -378,6 +440,7 @@ class OfmLocalStore(private val context: Context) {
                     .put("outputTokens", m.outputTokens)
                     .put("reasoningTokens", m.reasoningTokens)
                     .put("recovered", m.recovered)
+                m.switchedFromModelId?.let { mObj.put("switchedFromModelId", it) }
                 m.ttftMs?.let { mObj.put("ttftMs", it) }
                 m.tokensPerSec?.let { if (it.isFinite()) mObj.put("tokensPerSec", it) }
                 m.error?.let { mObj.put("error", it) }

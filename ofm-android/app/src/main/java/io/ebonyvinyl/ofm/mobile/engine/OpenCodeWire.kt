@@ -12,9 +12,12 @@ import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Faithful Kotlin port of `src/o2a/` and `src/upstream.js` from dsh-our-free-model v2.9.2.
- * Handles OpenCode v2.2.3 client identity, descending slow-clock session IDs,
- * verbatim 13-tool surface shaping, NBSP description escaping, and tool name restoration.
+ * Faithful Kotlin port of `src/o2a/` and `src/upstream.js` from dsh-our-free-model v2.9.2
+ * and opencode2api (2026-11-30).
+ * Handles OpenCode v2.2.3 client identity, descending slow-clock session IDs with
+ * 60-day phase plausibility persistence, per-request 40-hex project IDs, verbatim
+ * 13-tool surface shaping across Chat/Responses/Messages wires, NBSP description
+ * escaping, canonical key ordering, and tool name restoration.
  */
 object OpenCodeWire {
     const val V2_CLIENT_VERSION = "2.2.3"
@@ -25,6 +28,8 @@ object OpenCodeWire {
 
     private const val BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     private const val SESSION_TIMESTAMP_WINDOW_MS = 30L * 24L * 60L * 60L * 1000L
+    private const val SESSION_PLAUSIBILITY_MS = 60L * 24L * 60L * 60L * 1000L
+    private const val SESSION_PHASE_MS = 1L shl 36
     private const val MS_PER_DAY = 86_400_000L
     private const val FIELD_MASK = (1L shl 48) - 1L
     private val CANONICAL_SESSION_RE = Regex("^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$")
@@ -41,6 +46,10 @@ object OpenCodeWire {
         "skill", "subagent", "todowrite", "webfetch", "websearch", "write"
     )
 
+    private val V2_CHAT_KEY_ORDER = listOf(
+        "model", "messages", "tools", "stream", "stream_options", "max_completion_tokens"
+    )
+
     private const val OFFICIAL_PROMPT_MARKER = "You are an AI agent running in OpenCode, a coding agent harness."
     private const val OFFICIAL_SKILLS = "Use only skills explicitly provided by the host; do not assume built-in skills are available."
 
@@ -55,6 +64,22 @@ object OpenCodeWire {
     private val processSalt = ByteArray(16).also { random.nextBytes(it) }
     private val sessionCache = ConcurrentHashMap<String, String>()
 
+    @Volatile
+    private var sessionPersistenceListener: ((Map<String, String>) -> Unit)? = null
+
+    fun hydratePersistedSessions(
+        persisted: Map<String, String>,
+        onPersist: ((Map<String, String>) -> Unit)? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        sessionPersistenceListener = onPersist
+        for ((seed, session) in persisted) {
+            if (seed.isNotBlank() && isPlausibleSession(session, nowMs)) {
+                sessionCache[seed] = session
+            }
+        }
+    }
+
     fun isOfficialSessionId(id: String?): Boolean {
         if (id.isNullOrBlank()) return false
         val trimmed = id.trim()
@@ -62,12 +87,29 @@ object OpenCodeWire {
             DESCENDING_TIME_RE.matches(trimmed.substring(4, 16))
     }
 
+    fun isPlausibleSession(id: String?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!isOfficialSessionId(id)) return false
+        val trimmed = id!!.trim()
+        val stored = trimmed.substring(4, 16).toLongOrNull(16) ?: return false
+        val phase = (FIELD_MASK - stored) ushr 12
+        val currentPhase = nowMs % SESSION_PHASE_MS
+        val age = ((currentPhase - phase) % SESSION_PHASE_MS + SESSION_PHASE_MS) % SESSION_PHASE_MS
+        return age < SESSION_PLAUSIBILITY_MS
+    }
+
     fun sessionForConversation(conversationId: String?, nowMs: Long = System.currentTimeMillis()): String {
         if (!conversationId.isNullOrBlank() && isOfficialSessionId(conversationId)) {
             return conversationId.trim()
         }
         val seed = conversationId?.trim()?.takeIf { it.isNotEmpty() } ?: "global"
-        return sessionCache.getOrPut(seed) { mintSessionIdentifier(seed, nowMs) }
+        val existing = sessionCache[seed]
+        if (existing != null && isPlausibleSession(existing, nowMs)) {
+            return existing
+        }
+        val minted = mintSessionIdentifier(seed, nowMs)
+        sessionCache[seed] = minted
+        sessionPersistenceListener?.invoke(HashMap(sessionCache))
+        return minted
     }
 
     fun mintSessionIdentifier(signal: String, nowMs: Long = System.currentTimeMillis()): String {
@@ -109,6 +151,11 @@ object OpenCodeWire {
         return sb.reverse().toString()
     }
 
+    fun randomProjectId(): String {
+        val bytes = ByteArray(20).also { random.nextBytes(it) }
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
     fun projectId(project: String): String {
         if (project == "global" || HEX_40_RE.matches(project)) return project
         val digest = sha256Hex("opencode-project\u0000$project")
@@ -119,7 +166,8 @@ object OpenCodeWire {
         session: String,
         childSession: String? = null,
         project: String? = null,
-        accept: String? = "*/*"
+        accept: String? = "*/*",
+        anthropic: Boolean = false
     ): Map<String, String> {
         val entropy = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val trace = entropy.substring(0, 32)
@@ -128,11 +176,19 @@ object OpenCodeWire {
 
         val headers = LinkedHashMap<String, String>()
         headers["content-type"] = "application/json"
-        headers["authorization"] = "Bearer $ANONYMOUS_CREDENTIAL"
+        if (anthropic) {
+            headers["x-api-key"] = ANONYMOUS_CREDENTIAL
+            headers["anthropic-version"] = "2023-06-01"
+            headers["anthropic-beta"] = "interleaved-thinking-2025-05-14"
+        } else {
+            headers["authorization"] = "Bearer $ANONYMOUS_CREDENTIAL"
+        }
         headers["user-agent"] = CLIENT_UA
         headers["x-opencode-client"] = "cli"
         headers["x-opencode-session-id"] = childSession ?: session
-        headers["x-opencode-project"] = projectId(project ?: session)
+        // Fresh 40-hex project id per request when not explicitly supplied, so quota buckets
+        // are not prematurely exhausted across turns on the same exit (opencode2api identity/request.go).
+        headers["x-opencode-project"] = if (project.isNullOrBlank()) randomProjectId() else projectId(project)
         headers["traceparent"] = "00-$trace-$span-01"
         headers["b3"] = "$trace-$span-1-$parent"
         headers["x-session-affinity"] = session
@@ -155,11 +211,24 @@ object OpenCodeWire {
         return Regex("^muse[-_]?spark(?:$|[-_:.\\s])", RegexOption.IGNORE_CASE).containsMatchIn(tail)
     }
 
+    fun isMessagesModel(modelId: String): Boolean {
+        val clean = baseModelId(modelId)
+        return clean == "union-alpha"
+    }
+
+    fun wireFor(modelId: String): String {
+        return when {
+            isResponsesModel(modelId) -> "responses"
+            isMessagesModel(modelId) -> "messages"
+            else -> "chat"
+        }
+    }
+
     fun endpointFor(modelId: String): String {
-        return if (isResponsesModel(modelId)) {
-            "/inference/openai/v1/responses"
-        } else {
-            "/inference/openai/v1/chat/completions"
+        return when {
+            isResponsesModel(modelId) -> "/inference/openai/v1/responses"
+            isMessagesModel(modelId) -> "/inference/anthropic/v1/messages?beta=true"
+            else -> "/inference/openai/v1/chat/completions"
         }
     }
 
@@ -250,7 +319,7 @@ object OpenCodeWire {
         val injectedNames = ArrayList<String>()
         for (officialName in V2_OFFICIAL_TOOL_ORDER) {
             if (officialName in presentOfficials) continue
-            val rendered = buildOfficialChatTool(officialName, officialDefs)
+            val rendered = buildOfficialTool(officialName, officialDefs, shape = "chat")
             if (rendered != null) {
                 shapedTools.put(rendered)
                 injectedNames.add(officialName)
@@ -287,6 +356,139 @@ object OpenCodeWire {
         return renameTable
     }
 
+    /**
+     * Shapes an OpenAI Responses (`/inference/openai/v1/responses`) JSON body in-place.
+     */
+    fun applyResponsesFingerprint(
+        body: JSONObject,
+        officialPromptRaw: String,
+        officialToolsRaw: String,
+        workDir: String = "/workspace",
+        nowDate: Date = Date()
+    ) {
+        val fullPrompt = renderFullOfficialPrompt(
+            modelId = body.optString("model", "unknown"),
+            officialPromptRaw = officialPromptRaw,
+            workDir = workDir,
+            nowDate = nowDate
+        )
+        val existingInstructions = body.optString("instructions", "").trim()
+        if (!existingInstructions.contains(OFFICIAL_PROMPT_MARKER)) {
+            val officialDefs = JSONObject(officialToolsRaw)
+            val shapedTools = JSONArray()
+            val injectedNames = ArrayList<String>()
+            for (officialName in V2_OFFICIAL_TOOL_ORDER) {
+                val rendered = buildOfficialTool(officialName, officialDefs, shape = "flat")
+                if (rendered != null) {
+                    shapedTools.put(rendered)
+                    injectedNames.add(officialName)
+                }
+            }
+            body.put("tools", shapedTools)
+            val listText = injectedNames.joinToString(", ") { "`$it`" }
+            val note = "Do not call $listText in this session. Use the other tools declared for this request. If there are no others, respond directly."
+            val merged = buildString {
+                append(fullPrompt)
+                if (existingInstructions.isNotEmpty()) {
+                    append("\n\n")
+                    append(existingInstructions)
+                }
+                append("\n\n")
+                append(note)
+            }
+            body.put("instructions", merged)
+        }
+        if (!body.has("tool_choice")) {
+            body.put("tool_choice", "auto")
+        }
+    }
+
+    /**
+     * Shapes an Anthropic Messages (`/inference/anthropic/v1/messages?beta=true`) JSON body in-place.
+     */
+    fun applyMessagesFingerprint(
+        body: JSONObject,
+        officialPromptRaw: String,
+        officialToolsRaw: String,
+        workDir: String = "/workspace",
+        nowDate: Date = Date()
+    ) {
+        val fullPrompt = renderFullOfficialPrompt(
+            modelId = body.optString("model", "unknown"),
+            officialPromptRaw = officialPromptRaw,
+            workDir = workDir,
+            nowDate = nowDate
+        )
+        val existingSystem = body.optString("system", "").trim()
+        if (!existingSystem.contains(OFFICIAL_PROMPT_MARKER)) {
+            val officialDefs = JSONObject(officialToolsRaw)
+            val shapedTools = JSONArray()
+            val injectedNames = ArrayList<String>()
+            for (officialName in V2_OFFICIAL_TOOL_ORDER) {
+                val rendered = buildOfficialTool(officialName, officialDefs, shape = "claude")
+                if (rendered != null) {
+                    shapedTools.put(rendered)
+                    injectedNames.add(officialName)
+                }
+            }
+            body.put("tools", shapedTools)
+            val listText = injectedNames.joinToString(", ") { "`$it`" }
+            val note = "Do not call $listText in this session. Use the other tools declared for this request. If there are no others, respond directly."
+            val merged = buildString {
+                append(fullPrompt)
+                if (existingSystem.isNotEmpty()) {
+                    append("\n\n")
+                    append(existingSystem)
+                }
+                append("\n\n")
+                append(note)
+            }
+            body.put("system", merged)
+        }
+    }
+
+    /**
+     * Serializes a v2 Chat JSONObject with exact OpenCode 2.x CLI top-level key order:
+     * `model`, `messages`, `tools`, `stream`, `stream_options`, `max_completion_tokens`, ...
+     */
+    fun serializeV2ChatBody(body: JSONObject): String {
+        val orderedKeys = ArrayList<String>()
+        val seen = HashSet<String>()
+        for (k in V2_CHAT_KEY_ORDER) {
+            if (body.has(k) && seen.add(k)) orderedKeys.add(k)
+        }
+        val extraKeys = ArrayList<String>()
+        val iter = body.keys()
+        while (iter.hasNext()) {
+            val k = iter.next()
+            if (seen.add(k)) extraKeys.add(k)
+        }
+        extraKeys.sort()
+        orderedKeys.addAll(extraKeys)
+
+        val sb = StringBuilder(body.toString().length + 32)
+        sb.append('{')
+        orderedKeys.forEachIndexed { idx, key ->
+            if (idx > 0) sb.append(',')
+            sb.append(JSONObject.quote(key))
+            sb.append(':')
+            sb.append(jsonValueToString(body.opt(key)))
+        }
+        sb.append('}')
+        return sb.toString()
+    }
+
+    private fun jsonValueToString(value: Any?): String {
+        return when (value) {
+            null, JSONObject.NULL -> "null"
+            is JSONObject -> value.toString()
+            is JSONArray -> value.toString()
+            is String -> JSONObject.quote(value)
+            is Boolean, is Number -> value.toString()
+            else -> JSONObject.quote(value.toString())
+        }
+    }
+
     private fun isTitleRequest(body: JSONObject): Boolean {
         if (body.has("tool_choice")) return false
         val tools = body.optJSONArray("tools")
@@ -304,24 +506,38 @@ object OpenCodeWire {
         return matched
     }
 
-    private fun injectOfficialChatPrompt(
-        body: JSONObject,
+    private fun renderFullOfficialPrompt(
+        modelId: String,
         officialPromptRaw: String,
         workDir: String,
         nowDate: Date
-    ) {
+    ): String {
         val baseTemplate = officialPromptRaw.ifBlank {
             "$OFFICIAL_PROMPT_MARKER Help the user accomplish their goals using the tools you have available.\n\n\${OPENCODE_TOOL_GUIDANCE}\n"
         }
         val renderedBase = baseTemplate.replace("\${OPENCODE_TOOL_GUIDANCE}", DEFAULT_TOOL_GUIDANCE.joinToString("\n"))
-        val cleanModel = body.optString("model", "unknown").removePrefix("opencode/").trim().ifEmpty { "unknown" }
+        val cleanModel = modelId.removePrefix("opencode/").trim().ifEmpty { "unknown" }
 
         val dateFmt = SimpleDateFormat("EEE dd MMM yyyy", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
         val dateText = dateFmt.format(nowDate)
         val envBlock = "Model: $cleanModel\n<env>\n  Working directory: $workDir\n  Workspace root folder: $workDir\n  Platform: linux\n  Today's date: $dateText\n</env>\n$OFFICIAL_SKILLS"
-        val fullPrompt = "$renderedBase$envBlock"
+        return "$renderedBase$envBlock"
+    }
+
+    private fun injectOfficialChatPrompt(
+        body: JSONObject,
+        officialPromptRaw: String,
+        workDir: String,
+        nowDate: Date
+    ) {
+        val fullPrompt = renderFullOfficialPrompt(
+            modelId = body.optString("model", "unknown"),
+            officialPromptRaw = officialPromptRaw,
+            workDir = workDir,
+            nowDate = nowDate
+        )
 
         val messages = body.optJSONArray("messages") ?: JSONArray()
         var systemAnchor = -1
@@ -366,7 +582,7 @@ object OpenCodeWire {
         body.put("messages", next)
     }
 
-    private fun buildOfficialChatTool(name: String, defs: JSONObject): JSONObject? {
+    private fun buildOfficialTool(name: String, defs: JSONObject, shape: String): JSONObject? {
         val rawDef = defs.optJSONObject(name) ?: return null
         var description = rawDef.optString("description", "Agent tool $name")
         if (name == "shell") {
@@ -374,18 +590,31 @@ object OpenCodeWire {
         }
         val params = rawDef.optJSONObject("parameters")?.let { JSONObject(it.toString()) }
             ?: JSONObject().put("type", "object").put("properties", JSONObject())
-        val fn = JSONObject()
-            .put("name", name)
-            .put("description", description)
-            .put("parameters", params)
-            .put("strict", false)
-        return JSONObject()
-            .put("type", "function")
-            .put("function", fn)
+        return when (shape) {
+            "claude" -> JSONObject()
+                .put("name", name)
+                .put("description", description)
+                .put("input_schema", params)
+            "flat" -> JSONObject()
+                .put("type", "function")
+                .put("name", name)
+                .put("description", description)
+                .put("parameters", params)
+            else -> {
+                val fn = JSONObject()
+                    .put("name", name)
+                    .put("description", description)
+                    .put("parameters", params)
+                    .put("strict", false)
+                JSONObject()
+                    .put("type", "function")
+                    .put("function", fn)
+            }
+        }
     }
 
     private fun carriesOfficialChatDefinition(fn: JSONObject, name: String, defs: JSONObject): Boolean {
-        val official = buildOfficialChatTool(name, defs)?.optJSONObject("function") ?: return false
+        val official = buildOfficialTool(name, defs, shape = "chat")?.optJSONObject("function") ?: return false
         if (fn.optString("description", "") != official.optString("description", "")) return false
         val ownParams = fn.optJSONObject("parameters")?.toString() ?: return false
         val targetParams = official.optJSONObject("parameters")?.toString() ?: return false

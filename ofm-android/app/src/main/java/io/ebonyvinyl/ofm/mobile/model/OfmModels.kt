@@ -44,6 +44,7 @@ data class ChatMessage(
     val reasoning: String = "",
     val modelId: String = "",
     val lane: String = "",
+    val switchedFromModelId: String? = null,
     val timestamp: Long = System.currentTimeMillis(),
     val inputTokens: Int = 0,
     val outputTokens: Int = 0,
@@ -119,6 +120,7 @@ data class UsageRecord(
 data class AppSettings(
     val language: String = "ar", // "ar" or "en"
     val themeMode: String = "dark", // "system", "dark", "light"
+    val autoFailoverEnabled: Boolean = true,
     val streamRecoveryEnabled: Boolean = true,
     val tokenSaverEnabled: Boolean = true,
     val tokenSaverConcisePrompt: Boolean = false,

@@ -27,6 +27,8 @@ import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
@@ -41,12 +43,73 @@ class OfmTransportEngine(
     private var kiloEtag: String? = null
     private var kiloCachedModels: List<ModelEntry>? = null
 
+    /**
+     * Bounded circuit-breaker cooldown for OpenCode's anonymous egress quota (`429 FreeUsageLimitError`
+     * or `403` IP gate), matching `freeLaneGate` in `dsh-our-free-model/src/adapter.js`.
+     * While active, smart failover immediately routes through Kilo Free / Aggregate models
+     * without stalling or extending the upstream IP block.
+     */
+    @Volatile
+    var openCodeCooldownUntilMs: Long = 0L
+        private set
+
+    @Volatile
+    var openCodeCooldownReason: String? = null
+        private set
+
+    /** Models confirmed retired / ended free period (`401 Free period ended`, `410`, `unavailable`). */
+    private val retiredModelIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Per-model short cooldowns when an individual Kilo/Aggregate model hits 429 or 503. */
+    private val modelCooldownUntilMs = ConcurrentHashMap<String, Long>()
+
     data class ProbeResult(
         val status: ProbeStatus,
         val latencyMs: Long,
         val ttftMs: Long? = null,
         val detail: String? = null
     )
+
+    fun isOpenCodeCoolingDown(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return openCodeCooldownUntilMs > nowMs
+    }
+
+    fun clearLaneCooldowns() {
+        openCodeCooldownUntilMs = 0L
+        openCodeCooldownReason = null
+        modelCooldownUntilMs.clear()
+        retiredModelIds.clear()
+    }
+
+    fun retiredModelsSnapshot(): Set<String> = HashSet(retiredModelIds)
+
+    private fun recordModelOutcome(model: ModelEntry, error: Exception?) {
+        val now = System.currentTimeMillis()
+        if (error == null) {
+            modelCooldownUntilMs.remove(model.id)
+            if (model.lane == ChannelLane.OPENCODE_FREE) {
+                openCodeCooldownUntilMs = 0L
+                openCodeCooldownReason = null
+            }
+            return
+        }
+        if (error is UpstreamException) {
+            if (error.code in setOf("retired", "unavailable")) {
+                retiredModelIds.add(model.id)
+                return
+            }
+            if (model.lane == ChannelLane.OPENCODE_FREE && error.code in setOf("quota", "lane_locked", "auth")) {
+                val cooldown = (error.retryAfterMs ?: DEFAULT_OPENCODE_COOLDOWN_MS)
+                    .coerceIn(60_000L, MAX_OPENCODE_COOLDOWN_MS)
+                openCodeCooldownUntilMs = now + cooldown
+                openCodeCooldownReason = error.message
+                return
+            }
+            if (error.code in setOf("quota", "server")) {
+                modelCooldownUntilMs[model.id] = now + 90_000L
+            }
+        }
+    }
 
     @Synchronized
     private fun clientFor(proxyUrl: String): OkHttpClient {
@@ -60,8 +123,8 @@ class OfmTransportEngine(
 
     private fun buildClient(proxySpec: String): OkHttpClient {
         val builder = OkHttpClient.Builder()
-            .connectTimeout(18, TimeUnit.SECONDS)
-            .readTimeout(180, TimeUnit.SECONDS)
+            .connectTimeout(16, TimeUnit.SECONDS)
+            .readTimeout(150, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
 
@@ -83,33 +146,51 @@ class OfmTransportEngine(
         return builder.build()
     }
 
-    suspend fun fetchKiloModels(settings: AppSettings): List<ModelEntry> = withContext(Dispatchers.IO) {
-        val base = settings.kiloBaseUrl.trim().trimEnd('/')
-        val reqBuilder = Request.Builder()
-            .url("$base/models")
-            .header("accept", "application/json")
-            .header("user-agent", "dsh-our-free-model")
-            .header("http-referer", "https://kilo.ai/")
-            .header("x-title", "Our Free Model")
-        kiloEtag?.let { reqBuilder.header("if-none-match", it) }
-
-        val call = clientFor(settings.proxyUrl).newCall(reqBuilder.build())
-        executeCancellable(call).use { response ->
-            if (response.code == 304 && kiloCachedModels != null) {
-                return@withContext kiloCachedModels!!
-            }
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw classifyHttpError(response.code, text, response.header("retry-after"))
-            }
-            val parsed = CatalogEngine.parseKiloListing(text)
-            val etag = response.header("etag")
-            if (!etag.isNullOrBlank()) {
-                kiloEtag = etag
-                kiloCachedModels = parsed
-            }
-            parsed
+    private fun kiloCandidateBases(settings: AppSettings): List<String> {
+        val primary = settings.kiloBaseUrl.trim().trimEnd('/').ifEmpty { DEFAULT_KILO_BASE }
+        return if (primary == DEFAULT_KILO_BASE) {
+            listOf(DEFAULT_KILO_BASE, FALLBACK_KILO_BASE)
+        } else {
+            listOf(primary)
         }
+    }
+
+    suspend fun fetchKiloModels(settings: AppSettings): List<ModelEntry> = withContext(Dispatchers.IO) {
+        var lastError: Exception? = null
+        for (base in kiloCandidateBases(settings)) {
+            try {
+                val reqBuilder = Request.Builder()
+                    .url("$base/models")
+                    .header("accept", "application/json")
+                    .header("user-agent", "dsh-our-free-model")
+                    .header("http-referer", "https://kilo.ai/")
+                    .header("x-title", "Our Free Model")
+                kiloEtag?.let { reqBuilder.header("if-none-match", it) }
+
+                val call = clientFor(settings.proxyUrl).newCall(reqBuilder.build())
+                return@withContext executeCancellable(call).use { response ->
+                    if (response.code == 304 && kiloCachedModels != null) {
+                        return@use kiloCachedModels!!
+                    }
+                    val text = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw classifyHttpError(response.code, text, response.header("retry-after"), isKilo = true)
+                    }
+                    val parsed = CatalogEngine.parseKiloListing(text)
+                    val etag = response.header("etag")
+                    if (!etag.isNullOrBlank()) {
+                        kiloEtag = etag
+                        kiloCachedModels = parsed
+                    }
+                    parsed
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: UpstreamException("Failed to fetch Kilo models", "transport", null)
     }
 
     suspend fun fetchOpenCodeModels(settings: AppSettings): List<ModelEntry> = withContext(Dispatchers.IO) {
@@ -123,7 +204,7 @@ class OfmTransportEngine(
         executeCancellable(call).use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw classifyHttpError(response.code, text, response.header("retry-after"))
+                throw classifyHttpError(response.code, text, response.header("retry-after"), isKilo = false)
             }
             CatalogEngine.parseOpenCodeListing(text)
         }
@@ -148,7 +229,7 @@ class OfmTransportEngine(
             executeCancellable(call).use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    throw classifyHttpError(response.code, text, response.header("retry-after"))
+                    throw classifyHttpError(response.code, text, response.header("retry-after"), isKilo = false)
                 }
                 val root = JSONObject(text)
                 val arr = root.optJSONArray("data") ?: root.optJSONArray("models") ?: JSONArray()
@@ -167,9 +248,21 @@ class OfmTransportEngine(
         providersById: Map<String, ProviderConfig>,
         settings: AppSettings
     ): ProbeResult = withContext(Dispatchers.IO) {
+        val isAr = settings.language == "ar"
+        if (model.lane == ChannelLane.OPENCODE_FREE && isOpenCodeCoolingDown()) {
+            return@withContext ProbeResult(
+                status = ProbeStatus.THROTTLED,
+                latencyMs = 0L,
+                detail = if (isAr) {
+                    "مسار OpenCode في فترة تهدئة مؤقتة (429) — استخدم نماذج Kilo المجانية الآن أو صفّر التهدئة من الإعدادات."
+                } else {
+                    "OpenCode lane is in 429 quota cooldown — Kilo Free models remain active."
+                }
+            )
+        }
+
         val start = System.currentTimeMillis()
         var ttft: Long? = null
-        var receivedAny = false
         try {
             val pingMessages = listOf(ChatMessage(role = "user", content = "ping"))
             streamModelSingle(
@@ -177,7 +270,7 @@ class OfmTransportEngine(
                 conversationId = "probe:our-free-model:${model.id}",
                 systemPrompt = "",
                 messages = pingMessages,
-                effort = "auto",
+                effort = if (model.canDisableThinking && "disabled" in model.efforts) "disabled" else "low",
                 maxTokensOverride = 16,
                 providersById = providersById,
                 settings = settings.copy(streamRecoveryEnabled = false, tokenSaverConcisePrompt = false)
@@ -185,37 +278,126 @@ class OfmTransportEngine(
                 when (event) {
                     is StreamEvent.ContentDelta, is StreamEvent.ReasoningDelta -> {
                         if (ttft == null) ttft = System.currentTimeMillis() - start
-                        receivedAny = true
                     }
                     else -> Unit
                 }
             }
+            recordModelOutcome(model, null)
             val elapsed = System.currentTimeMillis() - start
             ProbeResult(
-                status = if (receivedAny || ttft != null) ProbeStatus.AVAILABLE else ProbeStatus.AVAILABLE,
+                status = ProbeStatus.AVAILABLE,
                 latencyMs = elapsed,
                 ttftMs = ttft ?: elapsed
             )
         } catch (ce: CancellationException) {
             throw ce
         } catch (ue: UpstreamException) {
+            recordModelOutcome(model, ue)
             val elapsed = System.currentTimeMillis() - start
             val mapped = when (ue.code) {
                 "region" -> ProbeStatus.REGION_BLOCKED
-                "quota" -> ProbeStatus.THROTTLED
-                "unavailable", "client" -> ProbeStatus.UNAVAILABLE
+                "quota", "lane_locked" -> ProbeStatus.THROTTLED
+                "retired", "unavailable", "client", "auth" -> ProbeStatus.UNAVAILABLE
                 else -> ProbeStatus.THROTTLED
             }
-            ProbeResult(status = mapped, latencyMs = elapsed, detail = ue.message.take(180))
+            ProbeResult(
+                status = mapped,
+                latencyMs = elapsed,
+                detail = humanizeUpstreamError(ue, isAr).take(220)
+            )
         } catch (e: Exception) {
             val elapsed = System.currentTimeMillis() - start
-            ProbeResult(status = ProbeStatus.UNAVAILABLE, latencyMs = elapsed, detail = e.message?.take(180))
+            ProbeResult(
+                status = ProbeStatus.UNAVAILABLE,
+                latencyMs = elapsed,
+                detail = humanizeGenericException(e, isAr).take(220)
+            )
         }
     }
 
     /**
+     * Builds an ordered list of concrete candidate models for a turn.
+     * - Expands `COMBO` entries first.
+     * - When `settings.autoFailoverEnabled` is true (default), appends healthy cross-lane
+     *   free fallbacks (prioritizing Kilo Free routers & models when OpenCode hits 429,
+     *   skipping retired models and cooling lanes) so the user's conversation continues
+     *   seamlessly instead of breaking after 1-2 replies.
+     */
+    fun buildSmartCandidateChain(
+        targetModel: ModelEntry,
+        allModelsById: Map<String, ModelEntry>,
+        combos: List<FallbackCombo>,
+        settings: AppSettings
+    ): List<ModelEntry> {
+        val now = System.currentTimeMillis()
+        val ocCooling = isOpenCodeCoolingDown(now)
+        val primaryList = ArrayList<ModelEntry>()
+        val seenIds = HashSet<String>()
+
+        fun addCandidate(m: ModelEntry?, allowCoolingPrimary: Boolean = false) {
+            if (m == null || m.lane == ChannelLane.COMBO) return
+            if (m.id in retiredModelIds) return
+            if (!allowCoolingPrimary) {
+                if (m.lane == ChannelLane.OPENCODE_FREE && ocCooling) return
+                val modelCool = modelCooldownUntilMs[m.id] ?: 0L
+                if (modelCool > now) return
+            }
+            if (seenIds.add(m.id)) primaryList.add(m)
+        }
+
+        if (targetModel.lane == ChannelLane.COMBO) {
+            val comboName = targetModel.id.removePrefix("combo:").trim()
+            val combo = combos.firstOrNull { it.name.trim().equals(comboName, ignoreCase = true) }
+            combo?.modelIds?.forEach { id ->
+                addCandidate(allModelsById[id], allowCoolingPrimary = false)
+            }
+        } else {
+            // If auto-failover is off, always attempt the exact requested model;
+            // if auto-failover is on and OpenCode is already known to be 429-locked,
+            // skip straight to live fallbacks unless no other model exists.
+            val skipKnownLockedOpenCode = settings.autoFailoverEnabled &&
+                targetModel.lane == ChannelLane.OPENCODE_FREE &&
+                ocCooling
+            if (!skipKnownLockedOpenCode) {
+                addCandidate(targetModel, allowCoolingPrimary = !settings.autoFailoverEnabled)
+            }
+        }
+
+        if (settings.autoFailoverEnabled) {
+            // 1. Top resilient Kilo auto-routers first
+            addCandidate(allModelsById["kilo-auto/free"])
+            addCandidate(allModelsById["openrouter/free"])
+
+            // 2. Remaining healthy Kilo Free models (prefer non-throttled)
+            allModelsById.values
+                .filter { it.lane == ChannelLane.KILO_FREE && it.probeStatus != ProbeStatus.UNAVAILABLE }
+                .sortedBy { if (it.probeStatus == ProbeStatus.AVAILABLE) 0 else 1 }
+                .forEach { addCandidate(it) }
+
+            // 3. Enabled user Aggregate models
+            allModelsById.values
+                .filter { it.lane == ChannelLane.AGGREGATE }
+                .forEach { addCandidate(it) }
+
+            // 4. Healthy OpenCode Free models (when OpenCode lane is not cooling)
+            allModelsById.values
+                .filter { it.lane == ChannelLane.OPENCODE_FREE && it.probeStatus != ProbeStatus.UNAVAILABLE }
+                .forEach { addCandidate(it) }
+        }
+
+        // Last-resort safety: if every candidate was cooling down, try the explicit target anyway
+        if (primaryList.isEmpty() && targetModel.lane != ChannelLane.COMBO) {
+            primaryList.add(targetModel)
+        } else if (primaryList.isEmpty()) {
+            allModelsById.values.firstOrNull { it.lane != ChannelLane.COMBO }?.let { primaryList.add(it) }
+        }
+
+        return primaryList.take(MAX_FAILOVER_CANDIDATES)
+    }
+
+    /**
      * High-level entry point used by both the in-app Chat UI and the Local HTTP Gateway.
-     * Supports Combo fallback chains, Stream Recovery, Token Saver, and Effort budgets.
+     * Supports Combo chains, Smart Cross-Lane Auto-Failover, Stream Recovery, Token Saver, and Effort budgets.
      */
     suspend fun streamConversation(
         targetModel: ModelEntry,
@@ -230,58 +412,72 @@ class OfmTransportEngine(
         onChosenModel: (ModelEntry) -> Unit = {},
         onEvent: suspend (StreamEvent) -> Unit
     ) {
-        if (targetModel.lane == ChannelLane.COMBO) {
-            val comboName = targetModel.id.removePrefix("combo:").trim()
-            val combo = combos.firstOrNull { it.name.trim().equals(comboName, ignoreCase = true) }
-                ?: throw UpstreamException("Combo '$comboName' not found", "client", 404)
-            val candidates = combo.modelIds.mapNotNull { allModelsById[it] }
-            if (candidates.isEmpty()) {
-                throw UpstreamException("Combo '$comboName' has no available models", "client", 400)
-            }
-            var lastError: Exception? = null
-            for ((idx, candidate) in candidates.withIndex()) {
-                var committedContent = false
-                try {
-                    onChosenModel(candidate)
-                    streamWithOptionalRecovery(
-                        model = candidate,
-                        conversationId = conversationId,
-                        systemPrompt = systemPrompt,
-                        messages = messages,
-                        effort = effort,
-                        providersById = providersById,
-                        settings = settings
-                    ) { ev ->
-                        if (ev is StreamEvent.ContentDelta && ev.text.isNotEmpty()) {
-                            committedContent = true
-                        }
-                        onEvent(ev)
+        val candidates = buildSmartCandidateChain(
+            targetModel = targetModel,
+            allModelsById = allModelsById,
+            combos = combos,
+            settings = settings
+        )
+        if (candidates.isEmpty()) {
+            throw UpstreamException("No available models in catalog", "unavailable", 404)
+        }
+
+        var lastError: Exception? = null
+        for ((idx, candidate) in candidates.withIndex()) {
+            var committedContent = false
+            try {
+                onChosenModel(candidate)
+                streamWithOptionalRecovery(
+                    model = candidate,
+                    conversationId = conversationId,
+                    systemPrompt = systemPrompt,
+                    messages = messages,
+                    effort = sanitizeEffortForModel(effort, candidate),
+                    providersById = providersById,
+                    settings = settings
+                ) { ev ->
+                    if (ev is StreamEvent.ContentDelta && ev.text.isNotEmpty()) {
+                        committedContent = true
                     }
-                    return
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    lastError = e
-                    // Only advance to next link if no visible content was committed yet
-                    if (committedContent || idx == candidates.lastIndex) {
-                        throw e
-                    }
+                    onEvent(ev)
+                }
+                recordModelOutcome(candidate, null)
+                return
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                recordModelOutcome(candidate, e)
+                lastError = e
+                val deterministicRequestError = e is UpstreamException && e.code == "deterministic_client"
+                if (committedContent || deterministicRequestError || idx == candidates.lastIndex) {
+                    throw translateForUi(e, settings.language == "ar")
                 }
             }
-            throw lastError ?: UpstreamException("All combo candidates failed", "server", 502)
-        } else {
-            onChosenModel(targetModel)
-            streamWithOptionalRecovery(
-                model = targetModel,
-                conversationId = conversationId,
-                systemPrompt = systemPrompt,
-                messages = messages,
-                effort = effort,
-                providersById = providersById,
-                settings = settings,
-                onEvent = onEvent
+        }
+        val finalErr = lastError ?: UpstreamException("All model candidates failed", "server", 502)
+        throw translateForUi(finalErr, settings.language == "ar")
+    }
+
+    private fun translateForUi(error: Exception, isAr: Boolean): Exception {
+        return when (error) {
+            is UpstreamException -> UpstreamException(
+                message = humanizeUpstreamError(error, isAr),
+                code = error.code,
+                status = error.status,
+                retryAfterMs = error.retryAfterMs
+            )
+            else -> UpstreamException(
+                message = humanizeGenericException(error, isAr),
+                code = "transport",
+                status = null
             )
         }
+    }
+
+    private fun sanitizeEffortForModel(requestedEffort: String, model: ModelEntry): String {
+        if (requestedEffort == "auto" || requestedEffort.isBlank()) return "auto"
+        if (model.efforts.isEmpty()) return "auto"
+        return if (requestedEffort in model.efforts) requestedEffort else "auto"
     }
 
     private suspend fun streamWithOptionalRecovery(
@@ -328,7 +524,7 @@ class OfmTransportEngine(
                         onEvent(ev)
                     }
                     is StreamEvent.ToolCallDelta -> onEvent(ev)
-                    is StreamEvent.Completed -> Unit // hold until recovery check finishes
+                    is StreamEvent.Completed -> Unit
                 }
             }
         } catch (ce: CancellationException) {
@@ -351,9 +547,8 @@ class OfmTransportEngine(
             return
         }
 
-        // Perform 1 bounded continuation turn using the reasoning checkpoint
         val checkpoint = collectedReasoning.toString().takeLast(32_000)
-        val recoveryPrompt = "You already completed your internal analysis below, and the stream ended before your final response. Using your notes below, write the final direct answer for the user concisely and clearly (under 800 words). Do not repeat your thinking process.\n\n<thinking_checkpoint>\n$checkpoint\n</thinking_checkpoint>"
+        val recoveryPrompt = "You already completed your internal analysis below, and the stream ended before your final response. Using your notes below, write the final direct answer for the user concisely and clearly (under 800 words). Do not call tools and do not repeat your thinking process.\n\n<thinking_checkpoint>\n$checkpoint\n</thinking_checkpoint>"
         val recoveryMessages = messages + ChatMessage(role = "user", content = recoveryPrompt)
 
         var recoveredContent = false
@@ -362,7 +557,7 @@ class OfmTransportEngine(
             conversationId = conversationId,
             systemPrompt = systemPrompt,
             messages = recoveryMessages,
-            effort = if (model.canDisableThinking) "disabled" else "low",
+            effort = if (model.canDisableThinking && "disabled" in model.efforts) "disabled" else "low",
             maxTokensOverride = minOf(8192, settings.maxOutputTokens),
             providersById = providersById,
             settings = settings.copy(streamRecoveryEnabled = false)
@@ -401,6 +596,7 @@ class OfmTransportEngine(
         onEvent: suspend (StreamEvent) -> Unit
     ) = withContext(Dispatchers.IO) {
         val effectiveSystem = buildEffectiveSystemPrompt(systemPrompt, settings)
+        val cleanMessages = sanitizeChatHistory(messages)
         val maxOut = (maxTokensOverride ?: settings.maxOutputTokens).coerceIn(16, model.maxOutput.coerceAtLeast(1024))
 
         when (model.lane) {
@@ -408,55 +604,126 @@ class OfmTransportEngine(
                 val body = buildOpenAiChatBody(
                     modelId = model.id,
                     systemPrompt = effectiveSystem,
-                    messages = messages,
+                    messages = cleanMessages,
                     maxTokens = maxOut,
                     settings = settings
                 )
                 applyKiloEffort(body, model, effort)
-                val base = settings.kiloBaseUrl.trim().trimEnd('/')
-                val req = Request.Builder()
-                    .url("$base/chat/completions")
-                    .header("content-type", "application/json")
-                    .header("accept", "text/event-stream")
-                    .header("user-agent", "dsh-our-free-model")
-                    .header("http-referer", "https://kilo.ai/")
-                    .header("x-title", "Our Free Model")
-                    .post(body.toString().toRequestBody(jsonMediaType))
-                    .build()
-                executeStreamingCall(req, settings, wire = "chat", renameTable = null, callerTools = emptySet(), onEvent = onEvent)
+                val payloadBytes = body.toString().toRequestBody(jsonMediaType)
+
+                var lastErr: Exception? = null
+                val bases = kiloCandidateBases(settings)
+                for ((idx, base) in bases.withIndex()) {
+                    var emittedAny = false
+                    try {
+                        val req = Request.Builder()
+                            .url("$base/chat/completions")
+                            .header("content-type", "application/json")
+                            .header("accept", "text/event-stream")
+                            .header("user-agent", "dsh-our-free-model")
+                            .header("http-referer", "https://kilo.ai/")
+                            .header("x-title", "Our Free Model")
+                            .post(payloadBytes)
+                            .build()
+                        executeStreamingCall(
+                            request = req,
+                            settings = settings,
+                            wire = "chat",
+                            isKilo = true,
+                            renameTable = null,
+                            callerTools = emptySet()
+                        ) { ev ->
+                            if (ev is StreamEvent.ContentDelta || ev is StreamEvent.ReasoningDelta) {
+                                emittedAny = true
+                            }
+                            onEvent(ev)
+                        }
+                        return@withContext
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        lastErr = e
+                        val canTryAltHost = !emittedAny && idx < bases.lastIndex &&
+                            (e !is UpstreamException || e.code in setOf("server", "transport"))
+                        if (!canTryAltHost) throw e
+                    }
+                }
+                throw lastErr ?: UpstreamException("Kilo request failed", "transport", null)
             }
 
             ChannelLane.OPENCODE_FREE -> {
                 val base = settings.opencodeBaseUrl.trim().trimEnd('/')
                 val session = OpenCodeWire.sessionForConversation(conversationId)
-                val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
 
-                if (model.wire == "responses") {
-                    val body = buildResponsesBody(model.id, effectiveSystem, messages, maxOut)
-                    val reqBuilder = Request.Builder()
-                        .url("$base${OpenCodeWire.endpointFor(model.id)}")
-                        .post(body.toString().toRequestBody(jsonMediaType))
-                    for ((k, v) in headers) reqBuilder.header(k, v)
-                    executeStreamingCall(reqBuilder.build(), settings, wire = "responses", renameTable = null, callerTools = emptySet(), onEvent = onEvent)
-                } else {
-                    val body = buildOpenAiChatBody(
-                        modelId = model.id,
-                        systemPrompt = effectiveSystem,
-                        messages = messages,
-                        maxTokens = maxOut,
-                        settings = settings
-                    )
-                    applyOpenAiEffort(body, model, effort)
-                    val renames = OpenCodeWire.applyChatFingerprint(
-                        body = body,
-                        officialPromptRaw = officialPromptRaw,
-                        officialToolsRaw = officialToolsRaw
-                    )
-                    val reqBuilder = Request.Builder()
-                        .url("$base${OpenCodeWire.endpointFor(model.id)}")
-                        .post(body.toString().toRequestBody(jsonMediaType))
-                    for ((k, v) in headers) reqBuilder.header(k, v)
-                    executeStreamingCall(reqBuilder.build(), settings, wire = "chat", renameTable = renames, callerTools = emptySet(), onEvent = onEvent)
+                when (model.wire) {
+                    "responses" -> {
+                        val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
+                        val body = buildResponsesBody(model.id, effectiveSystem, cleanMessages, maxOut)
+                        OpenCodeWire.applyResponsesFingerprint(body, officialPromptRaw, officialToolsRaw)
+                        val reqBuilder = Request.Builder()
+                            .url("$base${OpenCodeWire.endpointFor(model.id)}")
+                            .post(body.toString().toRequestBody(jsonMediaType))
+                        for ((k, v) in headers) reqBuilder.header(k, v)
+                        executeStreamingCall(
+                            request = reqBuilder.build(),
+                            settings = settings,
+                            wire = "responses",
+                            isKilo = false,
+                            renameTable = null,
+                            callerTools = emptySet(),
+                            onEvent = onEvent
+                        )
+                    }
+
+                    "messages" -> {
+                        val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null, anthropic = true)
+                        val body = buildAnthropicMessagesBody(model.id, effectiveSystem, cleanMessages, maxOut)
+                        OpenCodeWire.applyMessagesFingerprint(body, officialPromptRaw, officialToolsRaw)
+                        val reqBuilder = Request.Builder()
+                            .url("$base${OpenCodeWire.endpointFor(model.id)}")
+                            .post(body.toString().toRequestBody(jsonMediaType))
+                        for ((k, v) in headers) reqBuilder.header(k, v)
+                        executeStreamingCall(
+                            request = reqBuilder.build(),
+                            settings = settings,
+                            wire = "messages",
+                            isKilo = false,
+                            renameTable = null,
+                            callerTools = emptySet(),
+                            onEvent = onEvent
+                        )
+                    }
+
+                    else -> {
+                        val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
+                        val body = buildOpenAiChatBody(
+                            modelId = model.id,
+                            systemPrompt = effectiveSystem,
+                            messages = cleanMessages,
+                            maxTokens = if (maxTokensOverride != null) maxOut else null,
+                            settings = settings
+                        )
+                        applyOpenCodeChatEffort(body, model, effort)
+                        val renames = OpenCodeWire.applyChatFingerprint(
+                            body = body,
+                            officialPromptRaw = officialPromptRaw,
+                            officialToolsRaw = officialToolsRaw
+                        )
+                        val serialized = OpenCodeWire.serializeV2ChatBody(body)
+                        val reqBuilder = Request.Builder()
+                            .url("$base${OpenCodeWire.endpointFor(model.id)}")
+                            .post(serialized.toRequestBody(jsonMediaType))
+                        for ((k, v) in headers) reqBuilder.header(k, v)
+                        executeStreamingCall(
+                            request = reqBuilder.build(),
+                            settings = settings,
+                            wire = "chat",
+                            isKilo = false,
+                            renameTable = renames,
+                            callerTools = emptySet(),
+                            onEvent = onEvent
+                        )
+                    }
                 }
             }
 
@@ -466,7 +733,7 @@ class OfmTransportEngine(
                 val rawModelId = model.id.removePrefix("${provider.id}/")
                 val base = provider.effectiveBaseUrl
                 if (provider.format == "anthropic-messages") {
-                    val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, messages, maxOut)
+                    val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, cleanMessages, maxOut)
                     val req = Request.Builder()
                         .url("$base/messages")
                         .header("content-type", "application/json")
@@ -475,12 +742,12 @@ class OfmTransportEngine(
                         .header("anthropic-version", "2023-06-01")
                         .post(body.toString().toRequestBody(jsonMediaType))
                         .build()
-                    executeStreamingCall(req, settings, wire = "messages", renameTable = null, callerTools = emptySet(), onEvent = onEvent)
+                    executeStreamingCall(req, settings, wire = "messages", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
                 } else {
                     val body = buildOpenAiChatBody(
                         modelId = rawModelId,
                         systemPrompt = effectiveSystem,
-                        messages = messages,
+                        messages = cleanMessages,
                         maxTokens = maxOut,
                         settings = settings
                     )
@@ -492,7 +759,7 @@ class OfmTransportEngine(
                         .header("authorization", "Bearer ${provider.apiKey.trim()}")
                         .post(body.toString().toRequestBody(jsonMediaType))
                         .build()
-                    executeStreamingCall(req, settings, wire = "chat", renameTable = null, callerTools = emptySet(), onEvent = onEvent)
+                    executeStreamingCall(req, settings, wire = "chat", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
                 }
             }
 
@@ -501,16 +768,49 @@ class OfmTransportEngine(
     }
 
     /**
-     * Raw JSON passthrough for the Local HTTP Gateway (`/v1/chat/completions`) when external
-     * apps send custom tool declarations!
+     * Raw JSON passthrough for the Local HTTP Gateway (`/v1/chat/completions`), now also
+     * supporting smart candidate failover before the first chunk is committed!
      */
     suspend fun streamRawGatewayChatRequest(
+        targetModel: ModelEntry,
+        rawRequestBody: JSONObject,
+        allModelsById: Map<String, ModelEntry>,
+        combos: List<FallbackCombo>,
+        providersById: Map<String, ProviderConfig>,
+        settings: AppSettings,
+        onEvent: suspend (StreamEvent) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val candidates = buildSmartCandidateChain(targetModel, allModelsById, combos, settings)
+        var lastError: Exception? = null
+        for ((idx, model) in candidates.withIndex()) {
+            var committed = false
+            try {
+                streamRawGatewaySingle(model, rawRequestBody, providersById, settings) { ev ->
+                    if (ev is StreamEvent.ContentDelta || ev is StreamEvent.ReasoningDelta || ev is StreamEvent.ToolCallDelta) {
+                        committed = true
+                    }
+                    onEvent(ev)
+                }
+                recordModelOutcome(model, null)
+                return@withContext
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                recordModelOutcome(model, e)
+                lastError = e
+                if (committed || idx == candidates.lastIndex) throw e
+            }
+        }
+        throw lastError ?: UpstreamException("Gateway request failed", "server", 502)
+    }
+
+    private suspend fun streamRawGatewaySingle(
         model: ModelEntry,
         rawRequestBody: JSONObject,
         providersById: Map<String, ProviderConfig>,
         settings: AppSettings,
         onEvent: suspend (StreamEvent) -> Unit
-    ) = withContext(Dispatchers.IO) {
+    ) {
         val cloned = JSONObject(rawRequestBody.toString())
         cloned.put("stream", true)
         val callerTools = HashSet<String>()
@@ -535,7 +835,7 @@ class OfmTransportEngine(
                     .header("x-title", "Our Free Model")
                     .post(cloned.toString().toRequestBody(jsonMediaType))
                     .build()
-                executeStreamingCall(req, settings, wire = "chat", renameTable = null, callerTools = callerTools, onEvent = onEvent)
+                executeStreamingCall(req, settings, wire = "chat", isKilo = true, renameTable = null, callerTools = callerTools, onEvent = onEvent)
             }
 
             ChannelLane.OPENCODE_FREE -> {
@@ -543,12 +843,13 @@ class OfmTransportEngine(
                 val session = OpenCodeWire.sessionForConversation(cloned.optString("user", "gateway"))
                 val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
                 val renames = OpenCodeWire.applyChatFingerprint(cloned, officialPromptRaw, officialToolsRaw)
+                val serialized = OpenCodeWire.serializeV2ChatBody(cloned)
                 val base = settings.opencodeBaseUrl.trim().trimEnd('/')
                 val reqBuilder = Request.Builder()
                     .url("$base${OpenCodeWire.endpointFor(model.id)}")
-                    .post(cloned.toString().toRequestBody(jsonMediaType))
+                    .post(serialized.toRequestBody(jsonMediaType))
                 for ((k, v) in headers) reqBuilder.header(k, v)
-                executeStreamingCall(reqBuilder.build(), settings, wire = "chat", renameTable = renames, callerTools = callerTools, onEvent = onEvent)
+                executeStreamingCall(reqBuilder.build(), settings, wire = "chat", isKilo = false, renameTable = renames, callerTools = callerTools, onEvent = onEvent)
             }
 
             ChannelLane.AGGREGATE -> {
@@ -563,7 +864,7 @@ class OfmTransportEngine(
                     .header("authorization", "Bearer ${provider.apiKey.trim()}")
                     .post(cloned.toString().toRequestBody(jsonMediaType))
                     .build()
-                executeStreamingCall(req, settings, wire = "chat", renameTable = null, callerTools = callerTools, onEvent = onEvent)
+                executeStreamingCall(req, settings, wire = "chat", isKilo = false, renameTable = null, callerTools = callerTools, onEvent = onEvent)
             }
 
             ChannelLane.COMBO -> throw UpstreamException("Combo resolved before raw dispatch", "client", 400)
@@ -574,6 +875,7 @@ class OfmTransportEngine(
         request: Request,
         settings: AppSettings,
         wire: String,
+        isKilo: Boolean,
         renameTable: OpenCodeWire.ToolRenameTable?,
         callerTools: Set<String>,
         onEvent: suspend (StreamEvent) -> Unit
@@ -582,7 +884,7 @@ class OfmTransportEngine(
         executeCancellable(call).use { response ->
             if (!response.isSuccessful) {
                 val errText = response.body?.string().orEmpty()
-                throw classifyHttpError(response.code, errText, response.header("retry-after"))
+                throw classifyHttpError(response.code, errText, response.header("retry-after"), isKilo = isKilo)
             }
             val body = response.body ?: throw UpstreamException("Empty upstream response body", "empty", response.code)
             val reader = BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
@@ -607,12 +909,12 @@ class OfmTransportEngine(
                             val payload = dataBuffer.toString().trim()
                             dataBuffer.setLength(0)
                             if (payload == "[DONE]") break
-                            val fr = handlePayloadFrame(payload, wire, renameTable, callerTools, onEvent)
+                            val fr = handlePayloadFrame(payload, wire, isKilo, renameTable, callerTools, onEvent)
                             if (fr != null) finishReason = fr
                         }
                         continue
                     }
-                    if (line.startsWith(":")) continue // SSE keepalive comment (e.g. `: KILO PROCESSING`)
+                    if (line.startsWith(":")) continue // SSE keepalive comment (`: KILO PROCESSING`)
                     if (line.startsWith("data:")) {
                         val slice = line.substring(5).let { if (it.startsWith(" ")) it.substring(1) else it }
                         if (dataBuffer.isNotEmpty()) dataBuffer.append('\n')
@@ -622,15 +924,14 @@ class OfmTransportEngine(
                 if (dataBuffer.isNotEmpty()) {
                     val payload = dataBuffer.toString().trim()
                     if (payload != "[DONE]") {
-                        val fr = handlePayloadFrame(payload, wire, renameTable, callerTools, onEvent)
+                        val fr = handlePayloadFrame(payload, wire, isKilo, renameTable, callerTools, onEvent)
                         if (fr != null) finishReason = fr
                     }
                 }
                 onEvent(StreamEvent.Completed(finishReason = finishReason))
             } else {
-                // Single non-SSE JSON document returned by gateway
                 val fullText = reader.readText()
-                val fr = handleSingleJsonDocument(fullText, wire, renameTable, callerTools, onEvent)
+                val fr = handleSingleJsonDocument(fullText, wire, isKilo, renameTable, callerTools, onEvent)
                 onEvent(StreamEvent.Completed(finishReason = fr))
             }
         }
@@ -639,17 +940,16 @@ class OfmTransportEngine(
     private suspend fun handlePayloadFrame(
         payload: String,
         wire: String,
+        isKilo: Boolean,
         renameTable: OpenCodeWire.ToolRenameTable?,
         callerTools: Set<String>,
         onEvent: suspend (StreamEvent) -> Unit
     ): String? {
         val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return null
 
-        // Check mid-stream error frame
+        // Classify mid-stream error frames accurately so quota/retired errors trigger smart failover!
         if (obj.optString("type") == "error" || (obj.has("error") && !obj.isNull("error"))) {
-            val errObj = obj.optJSONObject("error") ?: obj
-            val msg = errObj.optString("message", payload.take(200))
-            throw UpstreamException(msg, "server", 502)
+            throw classifyHttpError(200, payload, null, isKilo = isKilo)
         }
 
         if (wire == "messages") {
@@ -659,7 +959,6 @@ class OfmTransportEngine(
             return decodeResponsesSseFrame(obj, onEvent)
         }
 
-        // OpenAI Chat Completions frame
         var finish: String? = null
         val choices = obj.optJSONArray("choices")
         if (choices != null && choices.length() > 0) {
@@ -721,6 +1020,7 @@ class OfmTransportEngine(
     private suspend fun handleSingleJsonDocument(
         fullText: String,
         wire: String,
+        isKilo: Boolean,
         renameTable: OpenCodeWire.ToolRenameTable?,
         callerTools: Set<String>,
         onEvent: suspend (StreamEvent) -> Unit
@@ -728,10 +1028,10 @@ class OfmTransportEngine(
         val obj = runCatching { JSONObject(fullText) }.getOrElse {
             throw UpstreamException("Unexpected non-JSON response: ${fullText.take(180)}", "server", 502)
         }
-        if (obj.has("error") && !obj.isNull("error")) {
-            throw classifyHttpError(200, fullText, null)
+        if (obj.optString("type") == "error" || (obj.has("error") && !obj.isNull("error"))) {
+            throw classifyHttpError(200, fullText, null, isKilo = isKilo)
         }
-        return handlePayloadFrame(fullText, wire, renameTable, callerTools, onEvent) ?: "stop"
+        return handlePayloadFrame(fullText, wire, isKilo, renameTable, callerTools, onEvent) ?: "stop"
     }
 
     private suspend fun decodeAnthropicSseFrame(
@@ -813,11 +1113,30 @@ class OfmTransportEngine(
             .replace(Regex("\\n{4,}"), "\n\n\n")
     }
 
+    /**
+     * Removes failed/empty assistant error placeholders and merges consecutive same-role
+     * messages so upstream APIs never reject a conversation after a failed turn!
+     */
+    fun sanitizeChatHistory(messages: List<ChatMessage>): List<ChatMessage> {
+        val out = ArrayList<ChatMessage>(messages.size)
+        for (m in messages) {
+            if (m.role == "system") continue
+            if (m.content.isBlank()) continue
+            val last = out.lastOrNull()
+            if (last != null && last.role == m.role) {
+                out[out.lastIndex] = last.copy(content = "${last.content}\n\n${m.content}")
+            } else {
+                out.add(m)
+            }
+        }
+        return out
+    }
+
     private fun buildOpenAiChatBody(
         modelId: String,
         systemPrompt: String,
         messages: List<ChatMessage>,
-        maxTokens: Int,
+        maxTokens: Int?,
         settings: AppSettings
     ): JSONObject {
         val arr = JSONArray()
@@ -825,15 +1144,18 @@ class OfmTransportEngine(
             arr.put(JSONObject().put("role", "system").put("content", systemPrompt))
         }
         for (m in messages) {
-            if (m.content.isBlank() && m.role == "assistant") continue
+            if (m.content.isBlank()) continue
             val content = if (m.role == "user") compactTextIfEnabled(m.content, settings) else m.content
             arr.put(JSONObject().put("role", m.role).put("content", content))
         }
-        return JSONObject()
+        val body = JSONObject()
             .put("model", modelId)
             .put("messages", arr)
             .put("stream", true)
-            .put("max_tokens", maxTokens)
+        if (maxTokens != null) {
+            body.put("max_tokens", maxTokens)
+        }
+        return body
     }
 
     private fun buildResponsesBody(
@@ -884,11 +1206,35 @@ class OfmTransportEngine(
     }
 
     private fun applyKiloEffort(body: JSONObject, model: ModelEntry, selectedEffort: String) {
-        if (model.efforts.isEmpty() || selectedEffort == "auto") return
+        if (model.efforts.isEmpty()) return
+        if (selectedEffort == "auto") {
+            // Keep auto-routers unmodified; on concrete reasoning models use fast `low` by default
+            // so mobile responses start quickly without burning excessive reasoning tokens.
+            if (model.id !in setOf("kilo-auto/free", "openrouter/free") && "low" in model.efforts) {
+                body.put("reasoning", JSONObject().put("effort", "low"))
+            }
+            return
+        }
         if (selectedEffort == "disabled" && model.canDisableThinking) {
             body.put("reasoning", JSONObject().put("enabled", false))
         } else if (selectedEffort in model.efforts && selectedEffort != "disabled") {
             body.put("reasoning", JSONObject().put("effort", selectedEffort))
+        }
+    }
+
+    private fun applyOpenCodeChatEffort(body: JSONObject, model: ModelEntry, selectedEffort: String) {
+        if (model.efforts.isEmpty()) return
+        val effective = if (selectedEffort == "auto") {
+            // Default mobile "auto" to "low" when supported so responses arrive in ~3-6s instead
+            // of ~115s and preserve 4-5x more free rolling quota; users can pick "high"/"max" explicitly.
+            if ("low" in model.efforts) "low" else return
+        } else {
+            selectedEffort
+        }
+        if (effective == "disabled" && model.canDisableThinking) {
+            body.put("reasoning_effort", "none")
+        } else if (effective in model.efforts && effective != "disabled") {
+            body.put("reasoning_effort", effective)
         }
     }
 
@@ -902,6 +1248,12 @@ class OfmTransportEngine(
     }
 
     companion object {
+        private const val DEFAULT_KILO_BASE = "https://ai-gateway.kilo.ai/api/v1"
+        private const val FALLBACK_KILO_BASE = "https://api.kilo.ai/api/gateway"
+        private const val DEFAULT_OPENCODE_COOLDOWN_MS = 10L * 60L * 1000L // 10 minutes
+        private const val MAX_OPENCODE_COOLDOWN_MS = 20L * 60L * 1000L
+        private const val MAX_FAILOVER_CANDIDATES = 6
+
         fun sniffIsSse(headText: String): Boolean {
             val trimmed = headText.trimStart()
             return trimmed.startsWith("data:") ||
@@ -916,27 +1268,112 @@ class OfmTransportEngine(
             return obj.optString(key, "")
         }
 
-        private fun classifyHttpError(status: Int, bodyText: String, retryHeader: String?): UpstreamException {
-            val retryMs = retryHeader?.toLongOrNull()?.times(1000L)
+        fun classifyHttpError(
+            status: Int,
+            bodyText: String,
+            retryHeader: String?,
+            isKilo: Boolean = false
+        ): UpstreamException {
+            val retryMs = retryHeader?.trim()?.toLongOrNull()?.times(1000L)
             val parsed = runCatching { JSONObject(bodyText) }.getOrNull()
             val errObj = parsed?.optJSONObject("error")
             val errType = parsed?.optString("error_type")?.takeIf { it.isNotEmpty() }
                 ?: errObj?.optString("type")?.takeIf { it.isNotEmpty() }
                 ?: errObj?.optString("code")?.takeIf { it.isNotEmpty() }
                 ?: ""
-            val errMsg = errObj?.optString("message")?.takeIf { it.isNotEmpty() }
+
+            var errMsg = errObj?.optString("message")?.takeIf { it.isNotEmpty() }
                 ?: parsed?.optString("message")?.takeIf { it.isNotEmpty() }
-                ?: bodyText.take(240).ifBlank { "HTTP $status" }
+                ?: bodyText.take(260).ifBlank { "HTTP $status" }
+
+            // Extract nested Kilo `error.metadata.raw` detail (`src/kilo.js` lines 183-203)
+            if (isKilo) {
+                val meta = errObj?.optJSONObject("metadata") ?: parsed?.optJSONObject("metadata")
+                val rawMeta = meta?.optString("raw", "")?.trim().orEmpty()
+                if (rawMeta.isNotEmpty()) {
+                    val nested = runCatching { JSONObject(rawMeta) }.getOrNull()
+                    val detail = nested?.optString("message")?.takeIf { it.isNotEmpty() }
+                        ?: nested?.optJSONObject("error")?.optString("message")?.takeIf { it.isNotEmpty() }
+                        ?: nested?.optString("error")?.takeIf { it.isNotEmpty() }
+                        ?: rawMeta.take(180)
+                    if (!errMsg.contains(detail, ignoreCase = true)) {
+                        errMsg = "$errMsg: $detail"
+                    }
+                }
+            }
+
+            val flat = "$errType $errMsg".lowercase()
 
             val code = when {
-                errType.contains("PAID_MODEL_AUTH_REQUIRED", ignoreCase = true) -> "client"
-                errType.contains("Region", ignoreCase = true) || errMsg.contains("region", ignoreCase = true) -> "region"
-                status == 429 || errType.contains("Limit", ignoreCase = true) || errType.contains("Quota", ignoreCase = true) -> "quota"
-                status in setOf(400, 404, 422) -> "unavailable"
+                errType.contains("PAID_MODEL_AUTH_REQUIRED", ignoreCase = true) ||
+                    flat.contains("free period ended") ||
+                    flat.contains("free trial ended") ||
+                    flat.contains("no longer free") ||
+                    flat.contains("not on the free pool") ||
+                    status == 410 -> "retired"
+
+                errType.equals("FreeTierError", ignoreCase = true) ||
+                    flat.contains("free tier can only be used from within") ||
+                    flat.contains("abusive traffic") ||
+                    flat.contains("abuse traffic") ||
+                    flat.contains("free models aren't available") -> "lane_locked"
+
+                errType.equals("RegionError", ignoreCase = true) ||
+                    flat.contains("not available in your country") ||
+                    flat.contains("region") -> "region"
+
+                status == 429 ||
+                    errType.equals("FreeUsageLimitError", ignoreCase = true) ||
+                    flat.contains("free usage limit") ||
+                    flat.contains("rate limit") ||
+                    flat.contains("usage limit") ||
+                    flat.contains("quota") -> "quota"
+
+                status in setOf(400, 422) && (
+                    flat.contains("context_length_exceeded") ||
+                        flat.contains("maximum context length") ||
+                        flat.contains("prompt is too long")
+                    ) -> "deterministic_client"
+
+                status in setOf(400, 404, 422) ||
+                    flat.contains("model is unavailable") ||
+                    flat.contains("no such model") ||
+                    flat.contains("not supported") -> "unavailable"
+
                 status in setOf(401, 403) -> "auth"
                 else -> "server"
             }
+
             return UpstreamException("[$status] $errMsg", code, status, retryMs)
+        }
+
+        fun humanizeUpstreamError(error: UpstreamException, isAr: Boolean): String {
+            if (!isAr) return error.message
+            val raw = error.message
+            return when (error.code) {
+                "retired" ->
+                    "انتهت الفترة المجانية لهذا النموذج المحدد لدى المصدر — اختر سلسلة combo:smart-free أو نموذجاً آخر من مسار Kilo المجاني."
+                "quota" ->
+                    "وصل مسار هذا النموذج للحد المجاني المؤقت (429) على عنوان الشبكة الحالي — تم تفعيل التبديل التلقائي لمسار Kilo المجاني، أو انتظر دقائق قبل إعادة المحاولة عليه."
+                "lane_locked" ->
+                    "رفضت بوابة OpenCode الطلب مؤقتاً من هذه الشبكة — استخدم نماذج Kilo المجانية (تعمل مباشرة دون قيود) أو غيّر الشبكة/الوكيل."
+                "region" ->
+                    "هذا النموذج غير متاح في منطقتك الجغرافية حالياً — استخدم نماذج Kilo المجانية أو سلسلة combo:smart-free."
+                "deterministic_client" ->
+                    "طول المحادثة تجاوز سعة سياق النموذج — ابدأ محادثة جديدة (+) للمتابعة."
+                "unavailable" ->
+                    "هذا النموذج غير متاح مؤقتاً لدى المصدر (${error.status ?: ""}) — جرّب نموذجاً مجانياً آخر."
+                else -> "تعذّر إكمال الطلب من المصدر: $raw"
+            }
+        }
+
+        fun humanizeGenericException(error: Exception, isAr: Boolean): String {
+            if (!isAr) return error.message ?: "Network request failed"
+            return when (error) {
+                is UnknownHostException ->
+                    "لا يوجد اتصال بالإنترنت أو تعذّر الوصول للخادم — تأكد من اتصال شبكة الـ Wi-Fi أو بيانات الهاتف."
+                else -> "انقطع الاتصال بالشبكة أثناء الطلب (${error.message?.take(100) ?: "خطأ اتصال"})."
+            }
         }
 
         private suspend fun executeCancellable(call: Call): Response =

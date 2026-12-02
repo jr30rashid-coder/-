@@ -4,11 +4,16 @@ import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
 import io.ebonyvinyl.ofm.mobile.engine.OpenCodeWire
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
+import io.ebonyvinyl.ofm.mobile.model.AppSettings
+import io.ebonyvinyl.ofm.mobile.model.ChannelLane
+import io.ebonyvinyl.ofm.mobile.model.ChatMessage
+import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
+import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -27,32 +32,36 @@ class OfmWireAndCatalogTest {
     }
 
     @Test
-    fun `minted session IDs match OpenCode v2 descending phase contract`() {
-        val session = OpenCodeWire.mintSessionIdentifier("conv-12345")
+    fun `minted session IDs match OpenCode v2 descending phase contract and plausibility window`() {
+        val now = 1_796_000_000_000L
+        val session = OpenCodeWire.mintSessionIdentifier("conv-12345", now)
         assertTrue("Session must match canonical regex: $session", OpenCodeWire.isOfficialSessionId(session))
+        assertTrue("Freshly minted session must be plausible", OpenCodeWire.isPlausibleSession(session, now))
         assertEquals(30, session.length)
         assertTrue(session.startsWith("ses_"))
     }
 
     @Test
-    fun `gateway headers match v2 wire requirements and omit v1 request header`() {
+    fun `gateway headers match v2 wire requirements and mint fresh project ID per call`() {
         val session = OpenCodeWire.mintSessionIdentifier("test-chat")
-        val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
+        val h1 = OpenCodeWire.gatewayHeaders(session = session, accept = null)
+        val h2 = OpenCodeWire.gatewayHeaders(session = session, accept = null)
 
-        assertEquals("Bearer public", headers["authorization"])
-        assertEquals("opencode/latest/2.2.3/cli", headers["user-agent"])
-        assertEquals("cli", headers["x-opencode-client"])
-        assertEquals(session, headers["x-opencode-session"])
-        assertEquals(session, headers["x-opencode-session-id"])
-        assertEquals(session, headers["x-session-affinity"])
-        assertEquals(session, headers["x-session-id"])
-        assertEquals(40, headers["x-opencode-project"]?.length)
-        assertFalse(headers.containsKey("x-opencode-request"))
-        assertFalse(headers.containsKey("accept"))
+        assertEquals("Bearer public", h1["authorization"])
+        assertEquals("opencode/latest/2.2.3/cli", h1["user-agent"])
+        assertEquals("cli", h1["x-opencode-client"])
+        assertEquals(session, h1["x-opencode-session"])
+        assertEquals(session, h1["x-opencode-session-id"])
+        assertEquals(session, h1["x-session-affinity"])
+        assertEquals(session, h1["x-session-id"])
+        assertEquals(40, h1["x-opencode-project"]?.length)
+        assertNotEquals("Unpinned project IDs must rotate per request", h1["x-opencode-project"], h2["x-opencode-project"])
+        assertFalse(h1.containsKey("x-opencode-request"))
+        assertFalse(h1.containsKey("accept"))
     }
 
     @Test
-    fun `applyChatFingerprint injects 13 verbatim tools and renames caller tools with NBSP`() {
+    fun `applyChatFingerprint and serializeV2ChatBody enforce exact v2 key order and tool contract`() {
         val promptRaw = readAssetFile("ofm_official_prompt_v2.txt")
         val toolsRaw = readAssetFile("ofm_official_tools_v2.json")
 
@@ -91,6 +100,83 @@ class OfmWireAndCatalogTest {
         assertFalse("Caller description ASCII spaces must become NBSP", renamedCaller.getString("description").contains(' '))
         assertEquals("bash", renames.resolve(wireName))
         assertTrue("Injected read tool must be detected as decoy", renames.isDecoy("read", setOf("bash")))
+        assertFalse("Official tool must carry strict=false", outTools.getJSONObject(1).getJSONObject("function").getBoolean("strict"))
+
+        val serialized = OpenCodeWire.serializeV2ChatBody(body)
+        assertTrue(
+            "Top-level JSON must start with model,messages,tools",
+            serialized.startsWith("""{"model":"deepseek-v4.1-flash-free","messages":[""")
+        )
+    }
+
+    @Test
+    fun `kilo catalog parser strictly requires isFree==true and rejects expired promotional models`() {
+        val kiloSample = """
+            {"data":[
+              {"id":"kilo-auto/free","name":"Kilo Auto Free","isFree":true,"context_length":200000,"supported_parameters":["reasoning"]},
+              {"id":"deepseek/deepseek-chat-v3-0324:free","name":"DeepSeek V3 (free)","isFree":false,"pricing":{"prompt":"0","completion":"0"}},
+              {"id":"openai/gpt-5-pro","name":"GPT-5 Pro","isFree":false}
+            ]}
+        """.trimIndent()
+        val kiloModels = CatalogEngine.parseKiloListing(kiloSample)
+        assertEquals("Expired :free row with isFree=false must be excluded", 1, kiloModels.size)
+        assertEquals("kilo-auto/free", kiloModels.first().id)
+
+        val ocSample = """
+            {"data":[
+              {"id":"deepseek-v4.1-flash-free","context_length":409600},
+              {"id":"retired-alpha-free","status":"deprecated"},
+              {"id":"claude-opus-paid","context_length":200000}
+            ]}
+        """.trimIndent()
+        val ocModels = CatalogEngine.parseOpenCodeListing(ocSample)
+        assertEquals(1, ocModels.size)
+        assertEquals("deepseek-v4.1-flash-free", ocModels.first().id)
+        assertEquals(listOf("disabled", "low", "high", "max"), ocModels.first().efforts)
+        assertEquals(200000, ocModels.first().contextWindow)
+        assertEquals(32000, ocModels.first().maxOutput)
+    }
+
+    @Test
+    fun `error classifier distinguishes Free period ended (retired) and 429 FreeUsageLimitError (quota)`() {
+        val kiloEnded = """{"error":{"message":"Provider returned error","code":"PAID_MODEL_AUTH_REQUIRED","metadata":{"raw":"{\"error\":\"Free period ended for this model\"}"}}}"""
+        val exRetired = OfmTransportEngine.classifyHttpError(401, kiloEnded, null, isKilo = true)
+        assertEquals("retired", exRetired.code)
+        assertTrue(OfmTransportEngine.humanizeUpstreamError(exRetired, isAr = true).contains("الفترة المجانية"))
+
+        val ocQuota = """{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached, please wait and try again later"}}"""
+        val exQuota = OfmTransportEngine.classifyHttpError(429, ocQuota, null, isKilo = false)
+        assertEquals("quota", exQuota.code)
+    }
+
+    @Test
+    fun `sanitizeChatHistory drops empty errored turns and merges consecutive user messages`() {
+        val engine = OfmTransportEngine("", "{}")
+        val dirty = listOf(
+            ChatMessage(role = "user", content = "First question"),
+            ChatMessage(role = "assistant", content = "", error = "[429] Free usage limit reached"),
+            ChatMessage(role = "user", content = "Second question after retry")
+        )
+        val cleaned = engine.sanitizeChatHistory(dirty)
+        assertEquals(1, cleaned.size)
+        assertEquals("user", cleaned.first().role)
+        assertTrue(cleaned.first().content.contains("First question"))
+        assertTrue(cleaned.first().content.contains("Second question after retry"))
+    }
+
+    @Test
+    fun `smart candidate chain appends Kilo fallbacks behind single OpenCode model`() {
+        val engine = OfmTransportEngine("", "{}")
+        val ocModel = ModelEntry(id = "deepseek-v4.1-flash-free", name = "DeepSeek", lane = ChannelLane.OPENCODE_FREE)
+        val kiloRouter = ModelEntry(id = "kilo-auto/free", name = "Kilo Auto", lane = ChannelLane.KILO_FREE)
+        val byId = mapOf(ocModel.id to ocModel, kiloRouter.id to kiloRouter)
+        val chain = engine.buildSmartCandidateChain(
+            targetModel = ocModel,
+            allModelsById = byId,
+            combos = listOf(FallbackCombo(name = "smart-free", modelIds = listOf("kilo-auto/free", "deepseek-v4.1-flash-free"))),
+            settings = AppSettings(autoFailoverEnabled = true)
+        )
+        assertEquals(listOf("deepseek-v4.1-flash-free", "kilo-auto/free"), chain.map { it.id })
     }
 
     @Test
@@ -98,30 +184,6 @@ class OfmWireAndCatalogTest {
         val registryJson = readAssetFile("providers_registry.json")
         val providers = CatalogEngine.parseProvidersRegistry(registryJson)
         assertTrue("Expected at least 70 providers, got ${providers.size}", providers.size >= 70)
-    }
-
-    @Test
-    fun `kilo and opencode catalog parsers filter free models accurately`() {
-        val kiloSample = """
-            {"data":[
-              {"id":"nvidia/nemotron:free","name":"NVIDIA: Nemotron (free)","isFree":true,"context_length":262144,"supported_parameters":["reasoning"]},
-              {"id":"openai/gpt-5-pro","name":"GPT-5 Pro","isFree":false}
-            ]}
-        """.trimIndent()
-        val kiloModels = CatalogEngine.parseKiloListing(kiloSample)
-        assertEquals(1, kiloModels.size)
-        assertEquals("nvidia/nemotron:free", kiloModels.first().id)
-        assertTrue(kiloModels.first().efforts.contains("high"))
-
-        val ocSample = """
-            {"data":[
-              {"id":"deepseek-v4.1-flash-free","context_length":409600},
-              {"id":"claude-opus-paid","context_length":200000}
-            ]}
-        """.trimIndent()
-        val ocModels = CatalogEngine.parseOpenCodeListing(ocSample)
-        assertEquals(1, ocModels.size)
-        assertEquals("deepseek-v4.1-flash-free", ocModels.first().id)
     }
 
     @Test

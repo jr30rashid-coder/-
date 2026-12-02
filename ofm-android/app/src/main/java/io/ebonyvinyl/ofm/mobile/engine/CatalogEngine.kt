@@ -26,39 +26,166 @@ object CatalogEngine {
         val contextWindow: Int = 131072,
         val maxOutput: Int = 32768,
         val efforts: List<String> = emptyList(),
-        val effortDefault: String = "high"
+        val effortDefault: String = "high",
+        val canDisableThinking: Boolean? = null
+    )
+
+    /**
+     * Exact per-ID overrides synced with `FREE_ID_OVERRIDES` in `dsh-our-free-model/src/catalog.js` (v2.9.2).
+     * Never offer undeclared effort levels (e.g. `minimal`/`medium`/`xhigh` on `deepseek-v4.1-flash-free`),
+     * because the OpenCode gateway validates `reasoning_effort` and rejects undeclared values with HTTP 400.
+     */
+    private val EXACT_FREE_OVERRIDES: Map<String, LocalCapRule> = mapOf(
+        "deepseek-v4.1-flash-free" to LocalCapRule(
+            regex = Regex("^deepseek-v4\\.1-flash-free$"),
+            displayName = "DeepSeek V4.1 Flash",
+            vision = true,
+            reasoning = true,
+            contextWindow = 200000,
+            maxOutput = 32000,
+            efforts = listOf("disabled", "low", "high", "max"),
+            effortDefault = "high",
+            canDisableThinking = true
+        ),
+        "glm-5.3-flash-free" to LocalCapRule(
+            regex = Regex("^glm-5\\.3-flash-free$"),
+            displayName = "GLM 5.3 Flash",
+            vision = true,
+            reasoning = true,
+            contextWindow = 200000,
+            maxOutput = 32000,
+            efforts = listOf("low", "high", "max"),
+            effortDefault = "high",
+            canDisableThinking = false
+        ),
+        "nemotron-3.5-super-vl-free" to LocalCapRule(
+            regex = Regex("^nemotron-3\\.5-super-vl-free$"),
+            displayName = "Nemotron 3.5 Super VL",
+            vision = true,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 131072,
+            efforts = listOf("disabled", "minimal", "low", "medium", "high", "xhigh"),
+            effortDefault = "high",
+            canDisableThinking = true
+        ),
+        "beam-free" to LocalCapRule(
+            regex = Regex("^beam-free$"),
+            displayName = "Beam Free",
+            vision = false,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 131072,
+            efforts = listOf("low", "medium", "high", "xhigh", "max"),
+            effortDefault = "high",
+            canDisableThinking = false
+        ),
+        "flint-40b-free" to LocalCapRule(
+            regex = Regex("^flint-40b-free$"),
+            displayName = "Flint 40B Free",
+            vision = false,
+            reasoning = true,
+            contextWindow = 262144,
+            maxOutput = 65536,
+            efforts = listOf("low", "medium", "high", "xhigh", "max"),
+            effortDefault = "high",
+            canDisableThinking = false
+        ),
+        "pulse-alpha-free" to LocalCapRule(
+            regex = Regex("^pulse-alpha-free$"),
+            displayName = "Pulse Alpha Free",
+            vision = true,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 131072,
+            efforts = listOf("low", "high", "max"),
+            effortDefault = "high",
+            canDisableThinking = false
+        ),
+        "crouton-alpha-free" to LocalCapRule(
+            regex = Regex("^crouton-alpha-free$"),
+            displayName = "Crouton Alpha Free",
+            vision = true,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 262144,
+            efforts = listOf("minimal", "low", "medium", "high", "xhigh", "max"),
+            effortDefault = "high",
+            canDisableThinking = false
+        ),
+        "nemotron-3.5-lightning-free" to LocalCapRule(
+            regex = Regex("^nemotron-3\\.5-lightning-free$"),
+            displayName = "Nemotron 3.5 Lightning",
+            vision = false,
+            reasoning = true,
+            contextWindow = 262144,
+            maxOutput = 262144
+        ),
+        "longcat-2.5-free" to LocalCapRule(
+            regex = Regex("^longcat-2\\.5-free$"),
+            displayName = "LongCat 2.5",
+            vision = false,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 262144
+        ),
+        "big-pickle" to LocalCapRule(
+            regex = Regex("^big-pickle$"),
+            displayName = "Big Pickle",
+            vision = true,
+            reasoning = true,
+            contextWindow = 262144,
+            maxOutput = 131072
+        ),
+        "hy4-flash-free" to LocalCapRule(
+            regex = Regex("^hy4-flash-free$"),
+            displayName = "Hy4 Flash",
+            vision = true,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 65536
+        ),
+        "iceman-free" to LocalCapRule(
+            regex = Regex("^iceman-free$"),
+            displayName = "Iceman",
+            vision = false,
+            reasoning = true,
+            contextWindow = 262144,
+            maxOutput = 131072
+        ),
+        "tidepool-alpha-free" to LocalCapRule(
+            regex = Regex("^tidepool-alpha-free$"),
+            displayName = "Tidepool Alpha",
+            vision = false,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 131072
+        )
     )
 
     private val LOCAL_CAP_RULES = listOf(
         LocalCapRule(
-            Regex("^(?:opencode/)?deepseek-v4(?:\\.1)?-flash"),
-            displayName = "DeepSeek V4.1 Flash",
-            vision = false,
-            reasoning = true,
-            contextWindow = 409600,
-            maxOutput = 8192,
-            efforts = listOf("disabled", "minimal", "low", "medium", "high", "xhigh", "max"),
-            effortDefault = "high"
-        ),
-        LocalCapRule(
-            Regex("^(?:opencode/)?glm-5\\.3-flash"),
-            displayName = "GLM 5.3 Flash",
-            vision = false,
-            reasoning = true,
-            contextWindow = 409600,
-            maxOutput = 8192,
-            efforts = listOf("minimal", "low", "medium", "high", "xhigh", "max"),
-            effortDefault = "high"
-        ),
-        LocalCapRule(
-            Regex("mimo-v2(?:\\.6)?-flash", RegexOption.IGNORE_CASE),
+            Regex("^mimo.*v2\\.[56]", RegexOption.IGNORE_CASE),
             displayName = "MiMo V2.6 Flash",
             vision = true,
             reasoning = true,
             contextWindow = 1048576,
-            maxOutput = 65536,
-            efforts = listOf("disabled", "low", "medium", "high"),
-            effortDefault = "high"
+            maxOutput = 131072,
+            canDisableThinking = false
+        ),
+        LocalCapRule(
+            Regex("^mimo", RegexOption.IGNORE_CASE),
+            vision = true,
+            reasoning = true,
+            contextWindow = 262144,
+            maxOutput = 131072
+        ),
+        LocalCapRule(
+            Regex("^muse.?spark", RegexOption.IGNORE_CASE),
+            vision = true,
+            reasoning = true,
+            contextWindow = 1048576,
+            maxOutput = 131072
         ),
         LocalCapRule(
             Regex("kimi-k3", RegexOption.IGNORE_CASE),
@@ -71,27 +198,18 @@ object CatalogEngine {
             effortDefault = "high"
         ),
         LocalCapRule(
-            Regex("nemotron-3\\.5-super-vl", RegexOption.IGNORE_CASE),
-            displayName = "Nemotron 3.5 Super VL",
-            vision = true,
-            reasoning = true,
-            contextWindow = 262144,
-            maxOutput = 32768
-        ),
-        LocalCapRule(
             Regex("nemotron", RegexOption.IGNORE_CASE),
             vision = false,
             reasoning = true,
-            contextWindow = 262144,
+            contextWindow = 128000,
             maxOutput = 32768
         ),
         LocalCapRule(
-            Regex("big-pickle", RegexOption.IGNORE_CASE),
-            displayName = "Big Pickle (Free)",
-            vision = true,
+            Regex("^deepseek", RegexOption.IGNORE_CASE),
+            vision = false,
             reasoning = true,
-            contextWindow = 200000,
-            maxOutput = 32768
+            contextWindow = 128000,
+            maxOutput = 64000
         )
     )
 
@@ -99,7 +217,7 @@ object CatalogEngine {
         val seeds = listOf(
             ModelEntry(
                 id = "kilo-auto/free",
-                name = "Kilo Auto Free Router",
+                name = "Kilo · Auto Free Router",
                 lane = ChannelLane.KILO_FREE,
                 providerId = "kilo",
                 contextWindow = 200000,
@@ -108,29 +226,47 @@ object CatalogEngine {
                 reasoning = true,
                 efforts = listOf("low", "medium", "high"),
                 effortDefault = "high",
-                canDisableThinking = false
+                canDisableThinking = false,
+                probeStatus = ProbeStatus.AVAILABLE
             ),
             ModelEntry(
-                id = "deepseek/deepseek-chat-v3-0324:free",
-                name = "Kilo DeepSeek V3 (Free)",
+                id = "openrouter/free",
+                name = "Kilo · OpenRouter Free Router",
                 lane = ChannelLane.KILO_FREE,
                 providerId = "kilo",
-                contextWindow = 163840,
+                contextWindow = 200000,
+                maxOutput = 32768,
+                vision = true,
+                reasoning = true,
+                efforts = listOf("low", "medium", "high"),
+                effortDefault = "high",
+                canDisableThinking = false,
+                probeStatus = ProbeStatus.AVAILABLE
+            ),
+            ModelEntry(
+                id = "nvidia/nemotron-3.5-lightning:free",
+                name = "Kilo · Nemotron 3.5 Lightning",
+                lane = ChannelLane.KILO_FREE,
+                providerId = "kilo",
+                contextWindow = 262144,
                 maxOutput = 32768,
                 vision = false,
-                reasoning = false,
-                canDisableThinking = true
+                reasoning = true,
+                efforts = listOf("disabled", "low", "medium", "high"),
+                effortDefault = "high",
+                canDisableThinking = true,
+                probeStatus = ProbeStatus.AVAILABLE
             ),
             ModelEntry(
                 id = "deepseek-v4.1-flash-free",
                 name = "DeepSeek V4.1 Flash",
                 lane = ChannelLane.OPENCODE_FREE,
                 providerId = "opencode",
-                contextWindow = 409600,
-                maxOutput = 8192,
-                vision = false,
+                contextWindow = 200000,
+                maxOutput = 32000,
+                vision = true,
                 reasoning = true,
-                efforts = listOf("disabled", "minimal", "low", "medium", "high", "xhigh", "max"),
+                efforts = listOf("disabled", "low", "high", "max"),
                 effortDefault = "high",
                 canDisableThinking = true
             ),
@@ -139,11 +275,11 @@ object CatalogEngine {
                 name = "GLM 5.3 Flash",
                 lane = ChannelLane.OPENCODE_FREE,
                 providerId = "opencode",
-                contextWindow = 409600,
-                maxOutput = 8192,
-                vision = false,
+                contextWindow = 200000,
+                maxOutput = 32000,
+                vision = true,
                 reasoning = true,
-                efforts = listOf("minimal", "low", "medium", "high", "xhigh", "max"),
+                efforts = listOf("low", "high", "max"),
                 effortDefault = "high",
                 canDisableThinking = false
             ),
@@ -152,8 +288,8 @@ object CatalogEngine {
                 name = "Big Pickle",
                 lane = ChannelLane.OPENCODE_FREE,
                 providerId = "opencode",
-                contextWindow = 200000,
-                maxOutput = 32768,
+                contextWindow = 262144,
+                maxOutput = 131072,
                 vision = true,
                 reasoning = true,
                 canDisableThinking = true
@@ -162,6 +298,13 @@ object CatalogEngine {
         return seeds.map { it.copy(tags = computeTags(it)) }
     }
 
+    /**
+     * Strictly matches `isKiloFreeRow` in `dsh-our-free-model/src/catalog.js` (line 933):
+     * ONLY rows with `isFree == true` are on Kilo's keyless free pool!
+     * Rows that merely end with `:free` or show 0 pricing while `isFree == false` have had
+     * their promotional free window ended and answer HTTP 401 (`Free period ended` /
+     * `PAID_MODEL_AUTH_REQUIRED`).
+     */
     fun parseKiloListing(jsonText: String): List<ModelEntry> {
         val root = JSONObject(jsonText)
         val data = root.optJSONArray("data") ?: return emptyList()
@@ -172,11 +315,12 @@ object CatalogEngine {
             val row = data.optJSONObject(i) ?: continue
             val id = row.optString("id", "").trim()
             if (id.isEmpty()) continue
-            val isFree = row.optBoolean("isFree", false) ||
-                id.endsWith(":free") ||
-                id == "kilo-auto/free" ||
-                isZeroPriced(row.optJSONObject("pricing"))
+            val isFree = row.optBoolean("isFree", false)
             if (!isFree || !seen.add(id)) continue
+
+            // Skip models explicitly marked deprecated by upstream metadata
+            val status = row.optString("status", "").trim()
+            if (status.equals("deprecated", ignoreCase = true)) continue
 
             val topProvider = row.optJSONObject("top_provider")
             val contextWindow = positiveInt(row, "context_length")
@@ -214,7 +358,7 @@ object CatalogEngine {
                 contextWindow = contextWindow,
                 maxOutput = maxOutput,
                 vision = vision,
-                reasoning = hasReasoningMenu || id.contains("r1", ignoreCase = true) || id.contains("thinking", ignoreCase = true),
+                reasoning = true,
                 efforts = efforts,
                 effortDefault = "high",
                 canDisableThinking = canDisable,
@@ -240,10 +384,13 @@ object CatalogEngine {
                 else -> ""
             }.trim()
             if (rawId.isEmpty() || !OpenCodeWire.isFreeLaneModelId(rawId)) continue
+            if (row?.optString("status", "")?.trim()?.equals("deprecated", ignoreCase = true) == true) continue
+
             val base = OpenCodeWire.baseModelId(rawId)
             if (!seen.add(base)) continue
 
-            val rule = LOCAL_CAP_RULES.firstOrNull { it.regex.containsMatchIn(base) }
+            val rule = EXACT_FREE_OVERRIDES[base]
+                ?: LOCAL_CAP_RULES.firstOrNull { it.regex.containsMatchIn(base) }
             val wireContext = positiveInt(row, "context_length") ?: positiveInt(row, "context_window")
             val wireOutput = positiveInt(row, "max_output")
             val wireEfforts = stringList(row?.optJSONArray("reasoning_efforts"))
@@ -254,7 +401,7 @@ object CatalogEngine {
 
             val contextWindow = when {
                 base == "deepseek-v4.1-flash-free" || base == "glm-5.3-flash-free" ->
-                    minOf(rule?.contextWindow ?: 409600, wireContext ?: (rule?.contextWindow ?: 409600))
+                    minOf(rule?.contextWindow ?: 200000, wireContext ?: (rule?.contextWindow ?: 200000))
                 wireContext != null && rule != null -> maxOf(wireContext, rule.contextWindow)
                 wireContext != null -> wireContext
                 rule != null -> rule.contextWindow
@@ -262,7 +409,7 @@ object CatalogEngine {
             }
             val maxOutput = when {
                 base == "deepseek-v4.1-flash-free" || base == "glm-5.3-flash-free" ->
-                    minOf(rule?.maxOutput ?: 8192, wireOutput ?: (rule?.maxOutput ?: 8192))
+                    minOf(rule?.maxOutput ?: 32000, wireOutput ?: (rule?.maxOutput ?: 32000))
                 wireOutput != null && rule != null -> maxOf(wireOutput, rule.maxOutput)
                 wireOutput != null -> wireOutput
                 rule != null -> rule.maxOutput
@@ -278,20 +425,26 @@ object CatalogEngine {
                 (rule?.vision == true) ||
                 Regex("(?:^|[-_])vl(?:$|[-_.])", RegexOption.IGNORE_CASE).containsMatchIn(base)
 
+            val canDisable = when {
+                efforts.isNotEmpty() -> efforts.contains("disabled")
+                rule?.canDisableThinking != null -> rule.canDisableThinking
+                else -> true
+            }
+
             val name = rule?.displayName ?: prettifyModelId(base)
             val entry = ModelEntry(
                 id = base,
                 name = name,
                 lane = ChannelLane.OPENCODE_FREE,
                 providerId = "opencode",
-                wire = if (OpenCodeWire.isResponsesModel(base)) "responses" else "chat",
+                wire = OpenCodeWire.wireFor(base),
                 contextWindow = contextWindow,
                 maxOutput = maxOutput,
                 vision = vision,
                 reasoning = row?.optBoolean("reasoning", rule?.reasoning ?: true) ?: true,
                 efforts = efforts,
                 effortDefault = rule?.effortDefault ?: "high",
-                canDisableThinking = if (efforts.isNotEmpty()) efforts.contains("disabled") else true
+                canDisableThinking = canDisable
             )
             result.add(entry.copy(tags = computeTags(entry)))
         }
@@ -376,20 +529,21 @@ object CatalogEngine {
     }
 
     fun buildComboModels(combos: List<FallbackCombo>, availableById: Map<String, ModelEntry>): List<ModelEntry> {
-        return combos.filter { it.enabled && it.name.isNotBlank() && it.modelIds.isNotEmpty() }.map { combo ->
+        return combos.filter { it.enabled && it.name.isNotBlank() && it.modelIds.isNotEmpty() }.mapNotNull { combo ->
             val resolved = combo.modelIds.mapNotNull { availableById[it] }
+            if (resolved.isEmpty()) return@mapNotNull null
             val minContext = resolved.minOfOrNull { it.contextWindow } ?: 131072
             val minOutput = resolved.minOfOrNull { it.maxOutput } ?: 32768
-            val allVision = resolved.isNotEmpty() && resolved.all { it.vision }
+            val anyVision = resolved.any { it.vision }
             ModelEntry(
                 id = combo.comboModelId,
-                name = "Combo · ${combo.name.trim()} (${combo.modelIds.size})",
+                name = "Combo · ${combo.name.trim()} (${resolved.size})",
                 lane = ChannelLane.COMBO,
                 providerId = "combo",
                 wire = "chat",
                 contextWindow = minContext,
                 maxOutput = minOutput,
-                vision = allVision,
+                vision = anyVision,
                 reasoning = resolved.any { it.reasoning },
                 probeStatus = ProbeStatus.AVAILABLE,
                 tags = listOf("fallback-chain")
@@ -424,13 +578,6 @@ object CatalogEngine {
                 if (word.first().isDigit() || word.uppercase() == word) word
                 else word.replaceFirstChar { it.uppercase() }
             }
-    }
-
-    private fun isZeroPriced(pricing: JSONObject?): Boolean {
-        if (pricing == null) return false
-        val prompt = pricing.optString("prompt", "").toDoubleOrNull() ?: return false
-        val completion = pricing.optString("completion", "").toDoubleOrNull() ?: return false
-        return prompt == 0.0 && completion == 0.0
     }
 
     private fun positiveInt(obj: JSONObject?, key: String): Int? {

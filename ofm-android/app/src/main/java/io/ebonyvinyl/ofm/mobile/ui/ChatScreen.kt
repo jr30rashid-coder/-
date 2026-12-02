@@ -3,7 +3,6 @@ package io.ebonyvinyl.ofm.mobile.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,41 +13,48 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
@@ -76,46 +83,46 @@ import androidx.compose.ui.unit.sp
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
-import io.ebonyvinyl.ofm.mobile.ui.theme.formatContextCount
+import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     state: OfmUiState,
     onSendMessage: (String) -> Unit,
-    onStopGeneration: () -> Unit,
-    onNewChat: () -> Unit,
-    onSelectConversation: (String) -> Unit,
-    onDeleteConversation: (String) -> Unit,
+    onStopStreaming: () -> Unit,
+    onRetryLastMessage: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectEffort: (String) -> Unit,
-    onUpdateSystemPrompt: (String) -> Unit
+    onUpdateSystemPrompt: (String) -> Unit,
+    onNewConversation: () -> Unit,
+    onSelectConversation: (String) -> Unit,
+    onDeleteConversation: (String) -> Unit,
+    onClearOpenCodeCooldown: () -> Unit
 ) {
     val isAr = state.settings.language == "ar"
     val activeConv = state.activeConversation
-    val activeModel = state.allModels.firstOrNull { it.id == activeConv?.selectedModelId }
+    val messages = activeConv?.messages.orEmpty()
+    val selectedModel = state.allModels.firstOrNull { it.id == activeConv?.selectedModelId }
         ?: state.allModels.firstOrNull()
 
     var inputText by rememberSaveable { mutableStateOf("") }
     var showModelSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
-    var showSystemPromptDialog by remember { mutableStateOf(false) }
+    var showSystemDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    val messages = activeConv?.messages.orEmpty()
-
     LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-    ) {
-        // Top Header Bar
+    val openCodeCooling = state.openCodeCooldownUntilMs > System.currentTimeMillis()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Top Chat Header Bar
         Surface(
             tonalElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
@@ -127,12 +134,12 @@ fun ChatScreen(
                 ) {
                     IconButton(onClick = { showHistorySheet = true }) {
                         Icon(
-                            Icons.Default.History,
-                            contentDescription = if (isAr) "سجل المحادثات" else "Chat history"
+                            Icons.Default.Forum,
+                            contentDescription = if (isAr) "المحادثات" else "Chats"
                         )
                     }
 
-                    // Model Picker Pill
+                    // Active Model Selector Pill
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -143,71 +150,67 @@ fun ChatScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Text(
-                                text = activeModel?.name ?: (if (isAr) "اختر نموذجاً" else "Select Model"),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
+                            LaneBadgeDot(selectedModel?.lane ?: ChannelLane.KILO_FREE)
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = selectedModel?.name ?: "Select Model",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = laneShortLabel(selectedModel?.lane, isAr),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Icon(
-                                Icons.Default.ArrowDropDown,
+                                Icons.Default.ExpandMore,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    IconButton(onClick = { showSystemPromptDialog = true }) {
+                    IconButton(onClick = { showSystemDialog = true }) {
                         Icon(
                             Icons.Default.Tune,
-                            contentDescription = if (isAr) "تعليمات النظام" else "System prompt"
+                            contentDescription = if (isAr) "تعليمات النظام" else "System Prompt"
                         )
                     }
-
-                    IconButton(onClick = onNewChat) {
+                    IconButton(onClick = onNewConversation) {
                         Icon(
                             Icons.Default.Add,
-                            contentDescription = if (isAr) "محادثة جديدة" else "New chat"
+                            contentDescription = if (isAr) "محادثة جديدة" else "New Chat"
                         )
                     }
                 }
 
-                // Thinking effort row when model declares reasoning efforts
-                if (activeModel != null && activeModel.efforts.isNotEmpty()) {
-                    val options = listOf("auto") + activeModel.efforts
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                // Reasoning Effort Selector Row (when supported by selected model)
+                val efforts = selectedModel?.efforts.orEmpty()
+                if (efforts.isNotEmpty()) {
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(top = 4.dp)
+                        contentPadding = PaddingValues(top = 4.dp)
                     ) {
-                        Icon(
-                            Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isAr) "عمق التفكير:" else "Thinking:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        options.forEach { lvl ->
-                            val selected = (activeConv?.effort ?: "auto") == lvl
+                        val allOpts = listOf("auto") + efforts
+                        items(allOpts) { opt ->
+                            val isSelected = (activeConv?.effort ?: "auto") == opt
                             FilterChip(
-                                selected = selected,
-                                onClick = { onSelectEffort(lvl) },
+                                selected = isSelected,
+                                onClick = { onSelectEffort(opt) },
                                 label = {
                                     Text(
-                                        text = localizeEffort(lvl, isAr),
-                                        style = MaterialTheme.typography.labelSmall
+                                        text = effortLabel(opt, isAr),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             )
@@ -217,23 +220,77 @@ fun ChatScreen(
             }
         }
 
-        // Chat Body
+        // OpenCode Cooldown Notice Strip (explains automatic Kilo failover + manual unlock)
+        if (openCodeCooling) {
+            Surface(
+                color = Color(0xFF3A2A10),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        Icons.Default.SwapHoriz,
+                        contentDescription = null,
+                        tint = Color(0xFFFFCA28),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isAr) {
+                            "مسار OpenCode في تهدئة مؤقتة (429) — يتم التوجيه تلقائياً عبر نماذج Kilo المجانية دون توقف"
+                        } else {
+                            "OpenCode lane cooling down (429) — auto-routing via Kilo Free models"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFE082),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onClearOpenCodeCooldown,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = if (isAr) "تصفير" else "Reset",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF4FD8EB),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+
+        // Messages Area or Starter Welcome
         if (messages.isEmpty()) {
-            EmptyChatWelcome(
+            EmptyChatHero(
                 isAr = isAr,
-                activeModel = activeModel,
-                onQuickPrompt = { prompt -> onSendMessage(prompt) },
-                modifier = Modifier.weight(1f)
+                modelCount = state.allModels.size,
+                onPromptSelected = { prompt -> onSendMessage(prompt) }
             )
         } else {
             LazyColumn(
                 state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(messages, key = { it.id }) { msg ->
-                    ChatMessageBubble(message = msg, isAr = isAr)
+                    val isLastAssistant = msg.id == messages.lastOrNull()?.id && msg.role == "assistant"
+                    MessageBubble(
+                        message = msg,
+                        isAr = isAr,
+                        canRetry = isLastAssistant && !state.isStreamingChat,
+                        onRetry = onRetryLastMessage,
+                        onSwitchToSmartComboAndRetry = {
+                            onSelectModel("combo:smart-free")
+                            onRetryLastMessage()
+                        }
+                    )
                 }
             }
         }
@@ -247,28 +304,28 @@ fun ChatScreen(
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp, max = 148.dp),
                     placeholder = {
                         Text(
-                            if (isAr) "اكتب رسالتك هنا للنموذج المجاني..."
-                            else "Message the free model..."
+                            if (isAr) "اكتب رسالتك هنا... (مجاناً بدون مفاتيح)"
+                            else "Message Our Free Model..."
                         )
                     },
-                    maxLines = 5,
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.weight(1f)
+                    shape = RoundedCornerShape(22.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(Modifier.width(8.dp))
                 if (state.isStreamingChat) {
                     FilledIconButton(
-                        onClick = onStopGeneration,
+                        onClick = onStopStreaming,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            containerColor = MaterialTheme.colorScheme.error
                         ),
                         modifier = Modifier.size(48.dp)
                     ) {
@@ -277,8 +334,8 @@ fun ChatScreen(
                 } else {
                     FilledIconButton(
                         onClick = {
-                            if (inputText.isNotBlank()) {
-                                val toSend = inputText
+                            val toSend = inputText.trim()
+                            if (toSend.isNotEmpty()) {
                                 inputText = ""
                                 onSendMessage(toSend)
                             }
@@ -286,7 +343,7 @@ fun ChatScreen(
                         enabled = inputText.isNotBlank(),
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(Icons.Default.Send, contentDescription = "Send")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
                     }
                 }
             }
@@ -295,19 +352,20 @@ fun ChatScreen(
 
     // Model Picker Bottom Sheet
     if (showModelSheet) {
-        ModelPickerSheet(
+        ModelPickerBottomSheet(
             models = state.allModels,
-            selectedModelId = activeModel?.id.orEmpty(),
+            favoriteIds = state.settings.favoriteModelIds,
+            selectedModelId = selectedModel?.id.orEmpty(),
             isAr = isAr,
-            onDismiss = { showModelSheet = false },
-            onChoose = { id ->
+            onSelect = { id ->
                 onSelectModel(id)
                 showModelSheet = false
-            }
+            },
+            onDismiss = { showModelSheet = false }
         )
     }
 
-    // History Bottom Sheet
+    // Conversation History Bottom Sheet
     if (showHistorySheet) {
         ModalBottomSheet(onDismissRequest = { showHistorySheet = false }) {
             Column(
@@ -317,37 +375,34 @@ fun ChatScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = if (isAr) "سجل المحادثات" else "Conversations",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = {
-                        onNewChat()
+                        onNewConversation()
                         showHistorySheet = false
                     }) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text(if (isAr) "محادثة جديدة" else "New Chat")
+                        Text(if (isAr) "جديدة" else "New")
                     }
                 }
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(Modifier.height(8.dp))
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(state.conversations, key = { it.id }) { conv ->
-                        val isCurrent = conv.id == state.activeConversationId
+                        val active = conv.id == activeConv?.id
                         Card(
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isCurrent) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
+                                containerColor = if (active) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -364,16 +419,14 @@ fun ChatScreen(
                                     Text(
                                         text = conv.title,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${conv.messages.size} ${if (isAr) "رسائل" else "msgs"} · ${conv.selectedModelId}",
+                                        text = "\u2066${conv.selectedModelId}\u2069 · ${conv.messages.size} ${if (isAr) "رسالة" else "msgs"}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 IconButton(onClick = { onDeleteConversation(conv.id) }) {
@@ -393,36 +446,36 @@ fun ChatScreen(
     }
 
     // System Prompt Dialog
-    if (showSystemPromptDialog) {
+    if (showSystemDialog) {
         var draftPrompt by remember(activeConv?.id) { mutableStateOf(activeConv?.systemPrompt.orEmpty()) }
         AlertDialog(
-            onDismissRequest = { showSystemPromptDialog = false },
-            title = { Text(if (isAr) "تعليمات النظام (System Prompt)" else "System Instructions") },
+            onDismissRequest = { showSystemDialog = false },
+            title = { Text(if (isAr) "تعليمات النظام للمحادثة" else "Conversation System Prompt") },
             text = {
                 OutlinedTextField(
                     value = draftPrompt,
                     onValueChange = { draftPrompt = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp),
                     placeholder = {
                         Text(
-                            if (isAr) "مثال: أجب دائماً بالعربية الفصحى وبأسلوب هندسي منظم..."
-                            else "e.g. Always answer concisely with clean code examples..."
+                            if (isAr) "مثال: أجب باللغة العربية بأسلوب تقني مختصر ومنظم..."
+                            else "Example: Reply concisely with clean code examples..."
                         )
-                    },
-                    minLines = 4,
-                    maxLines = 8,
-                    modifier = Modifier.fillMaxWidth()
+                    }
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     onUpdateSystemPrompt(draftPrompt)
-                    showSystemPromptDialog = false
+                    showSystemDialog = false
                 }) {
                     Text(if (isAr) "حفظ" else "Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSystemPromptDialog = false }) {
+                TextButton(onClick = { showSystemDialog = false }) {
                     Text(if (isAr) "إلغاء" else "Cancel")
                 }
             }
@@ -431,70 +484,71 @@ fun ChatScreen(
 }
 
 @Composable
-private fun EmptyChatWelcome(
+private fun EmptyChatHero(
     isAr: Boolean,
-    activeModel: ModelEntry?,
-    onQuickPrompt: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modelCount: Int,
+    onPromptSelected: (String) -> Unit
 ) {
     val suggestions = if (isAr) {
         listOf(
-            "اشرح لي كيف تعمل بنيات الذكاء الاصطناعي الحديثة باختصار",
-            "اكتب كود Python لخادم FastAPI مع شرح الخطوات",
-            "لخّص أهم نصائح تحسين أداء تطبيقات الهواتف الذكية"
+            "اشرح لي بنية تطبيق أندرويد نظيف بلغة Kotlin مع أمثلة عملية",
+            "قارن بين خوارزميات التوجيه الذكي في الطائرات المُسيّرة",
+            "اكتب سكربت Python لتحليل البيانات وتصدير تقرير منظم",
+            "لخّص أهم مبادئ أمن الشبكات وتطبيقات الويب الحديثة"
         )
     } else {
         listOf(
-            "Explain modern LLM reasoning architectures concisely",
-            "Write a clean Kotlin coroutine retry helper with exponential backoff",
-            "Give me a 5-step checklist to audit API security"
+            "Design a clean Kotlin Coroutines architecture for Android",
+            "Compare path-planning algorithms for autonomous 3D drones",
+            "Write a Python script to benchmark REST endpoints",
+            "Summarize modern mobile security best practices"
         )
     }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(24.dp)
     ) {
+        Spacer(Modifier.height(16.dp))
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer,
             modifier = Modifier.size(64.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = "ofm.",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(32.dp)
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = if (isAr) "كل شيء يبدأ من هاتفك مجاناً" else "Free Frontier Models on Your Phone",
+            text = "Our Free Model · Mobile",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
-        Spacer(Modifier.height(6.dp))
         Text(
             text = if (isAr) {
-                "متصل مباشرة بمسارات Kilo و OpenCode المجانية دون الحاجة لمفتاح API أو تسجيل حساب.\nالنموذج المحدد: ${activeModel?.name ?: "—"}"
+                "تبديل ذكي تلقائي بين مسارَي Kilo و OpenCode المجانيين ($modelCount نموذج نشط)"
             } else {
-                "Connected directly to keyless Kilo & OpenCode free lanes — no login or API key needed.\nActive: ${activeModel?.name ?: "—"}"
+                "Smart auto-failover across Kilo & OpenCode free lanes ($modelCount active models)"
             },
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(20.dp))
-        suggestions.forEach { item ->
+        suggestions.forEach { prompt ->
             AssistChip(
-                onClick = { onQuickPrompt(item) },
+                onClick = { onPromptSelected(prompt) },
                 label = {
                     Text(
-                        text = item,
+                        text = prompt,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(vertical = 4.dp)
@@ -509,14 +563,20 @@ private fun EmptyChatWelcome(
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean) {
+private fun MessageBubble(
+    message: ChatMessage,
+    isAr: Boolean,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+    onSwitchToSmartComboAndRetry: () -> Unit
+) {
     val isUser = message.role == "user"
     val clipboard = LocalClipboardManager.current
     var showReasoning by rememberSaveable(message.id) { mutableStateOf(false) }
 
     Row(
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
         Card(
             shape = RoundedCornerShape(
@@ -526,26 +586,77 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean) {
                 bottomEnd = if (isUser) 4.dp else 18.dp
             ),
             colors = CardDefaults.cardColors(
-                containerColor = if (isUser) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                }
+                containerColor = if (isUser) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
             ),
-            modifier = Modifier.widthIn(max = 340.dp)
+            modifier = Modifier.widthIn(max = 345.dp)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                if (!isUser && message.modelId.isNotBlank()) {
-                    Text(
-                        text = message.modelId,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (!isUser) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = message.modelId.ifEmpty { "Assistant" },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (message.recovered) {
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer
+                            ) {
+                                Text(
+                                    text = if (isAr) "تم الاسترداد" else "Recovered",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Show reassuring badge when smart auto-failover rescued the turn
+                    if (!message.switchedFromModelId.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF00C896).copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00C896),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isAr) {
+                                        "تم التحويل تلقائياً من \u2066${message.switchedFromModelId}\u2069"
+                                    } else {
+                                        "Auto-switched from ${message.switchedFromModelId}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF00C896)
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                 }
 
-                // Collapsible Thinking / Reasoning Section
+                // Expandable Thinking / Reasoning Block
                 if (message.reasoning.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -560,27 +671,35 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean) {
                                 Icon(
                                     Icons.Default.Psychology,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.secondary
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (message.isStreaming && message.content.isEmpty()) {
-                                        if (isAr) "جارٍ التفكير العميق..." else "Thinking..."
+                                    text = if (isAr) {
+                                        "التفكير التحليلي (${message.reasoning.length} حرف)"
                                     } else {
-                                        if (isAr) "عملية التفكير (${if (showReasoning) "إخفاء" else "عرض"})"
-                                        else "Reasoning (${if (showReasoning) "Hide" else "Show"})"
+                                        "Thinking (${message.reasoning.length} chars)"
                                     },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    if (showReasoning) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            AnimatedVisibility(visible = showReasoning || (message.isStreaming && message.content.isEmpty())) {
+                            AnimatedVisibility(visible = showReasoning) {
                                 SelectionContainer {
                                     Text(
                                         text = message.reasoning,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.5.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                                         modifier = Modifier.padding(top = 6.dp)
                                     )
                                 }
@@ -590,154 +709,122 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean) {
                     Spacer(Modifier.height(8.dp))
                 }
 
-                // Content with fenced code block rendering
-                if (message.content.isNotBlank()) {
-                    FormattedMessageContent(text = message.content, isAr = isAr)
-                } else if (message.isStreaming && message.reasoning.isBlank()) {
-                    Text(
-                        text = if (isAr) "يتصل بالنموذج..." else "Connecting...",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (!message.error.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "⚠️ ${message.error}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                // Footer metrics & Copy button for assistant turns
-                if (!isUser && !message.isStreaming) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val metrics = buildList {
-                            message.ttftMs?.let { add("TTFT ${it}ms") }
-                            message.tokensPerSec?.let { add("%.1f tok/s".format(it)) }
-                            if (message.outputTokens > 0) add("${message.outputTokens} tok")
-                            if (message.recovered) add(if (isAr) "مستأنف" else "Recovered")
-                        }.joinToString(" · ")
-
+                // Main Content
+                if (message.content.isNotEmpty()) {
+                    SelectionContainer {
                         Text(
-                            text = metrics,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (message.content.isNotBlank()) {
-                            IconButton(
-                                onClick = { clipboard.setText(AnnotatedString(message.content)) },
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = "Copy",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private sealed interface ContentSegment {
-    data class Prose(val text: String) : ContentSegment
-    data class CodeBlock(val language: String, val code: String) : ContentSegment
-}
-
-private fun splitCodeSegments(raw: String): List<ContentSegment> {
-    val regex = Regex("```([a-zA-Z0-9_+\\-.]*)\\n([\\s\\S]*?)```")
-    val segments = ArrayList<ContentSegment>()
-    var lastIndex = 0
-    for (match in regex.findAll(raw)) {
-        if (match.range.first > lastIndex) {
-            val prose = raw.substring(lastIndex, match.range.first).trim('\n')
-            if (prose.isNotBlank()) segments.add(ContentSegment.Prose(prose))
-        }
-        segments.add(
-            ContentSegment.CodeBlock(
-                language = match.groupValues[1].ifBlank { "code" },
-                code = match.groupValues[2].trimEnd()
-            )
-        )
-        lastIndex = match.range.last + 1
-    }
-    if (lastIndex < raw.length) {
-        val tail = raw.substring(lastIndex).trim('\n')
-        if (tail.isNotBlank()) segments.add(ContentSegment.Prose(tail))
-    }
-    return segments.ifEmpty { listOf(ContentSegment.Prose(raw)) }
-}
-
-@Composable
-private fun FormattedMessageContent(text: String, isAr: Boolean) {
-    val segments = remember(text) { splitCodeSegments(text) }
-    val clipboard = LocalClipboardManager.current
-
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            segments.forEach { seg ->
-                when (seg) {
-                    is ContentSegment.Prose -> {
-                        Text(
-                            text = seg.text,
+                            text = message.content,
                             style = MaterialTheme.typography.bodyMedium,
                             lineHeight = 22.sp
                         )
                     }
-                    is ContentSegment.CodeBlock -> {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                } else if (message.isStreaming) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isAr) "جاري التوليد..." else "Generating...",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+
+                // Error Banner with Inline Retry & Smart Switch Actions
+                if (!message.error.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = message.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            if (canRetry) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = onRetry,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isAr) "إعادة المحاولة" else "Retry",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onSwitchToSmartComboAndRetry,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
-                                            text = seg.language,
+                                            text = if (isAr) "تبديل ذكي (Kilo)" else "Smart Combo",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
-                                        TextButton(
-                                            onClick = { clipboard.setText(AnnotatedString(seg.code)) },
-                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                        ) {
-                                            Text(
-                                                text = if (isAr) "نسخ الكود" else "Copy",
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
                                     }
-                                    Text(
-                                        text = seg.code,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp,
-                                        lineHeight = 18.sp,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(10.dp)
-                                    )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Assistant Footer Metrics & Copy (LTR-isolated so numbers & units never scramble in Arabic!)
+                if (!isUser && !message.isStreaming && message.content.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val statsText = buildList {
+                            message.ttftMs?.let {
+                                val sec = String.format(Locale.US, "%.1fs", it / 1000.0)
+                                add("TTFT $sec")
+                            }
+                            message.tokensPerSec?.let {
+                                if (it.isFinite()) add(String.format(Locale.US, "%.1f tok/s", it))
+                            }
+                            if (message.outputTokens > 0) {
+                                add("${message.outputTokens} tok")
+                            }
+                        }.joinToString(" · ")
+
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = statsText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        IconButton(
+                            onClick = { clipboard.setText(AnnotatedString(message.content)) },
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Copy",
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                     }
                 }
@@ -748,20 +835,27 @@ private fun FormattedMessageContent(text: String, isAr: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelPickerSheet(
+private fun ModelPickerBottomSheet(
     models: List<ModelEntry>,
+    favoriteIds: Set<String>,
     selectedModelId: String,
     isAr: Boolean,
-    onDismiss: () -> Unit,
-    onChoose: (String) -> Unit
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(models, query) {
-        if (query.isBlank()) models
-        else models.filter {
-            it.name.contains(query, ignoreCase = true) || it.id.contains(query, ignoreCase = true)
-        }
-    }
+    var search by remember { mutableStateOf("") }
+    var laneFilter by remember { mutableStateOf<ChannelLane?>(null) }
+
+    val filtered = models.filter { m ->
+        (laneFilter == null || m.lane == laneFilter) &&
+            (search.isBlank() ||
+                m.name.contains(search, ignoreCase = true) ||
+                m.id.contains(search, ignoreCase = true))
+    }.sortedWith(
+        compareByDescending<ModelEntry> { it.lane == ChannelLane.COMBO }
+            .thenByDescending { it.id in favoriteIds }
+            .thenBy { if (it.probeStatus == ProbeStatus.THROTTLED) 1 else 0 }
+    )
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -770,85 +864,143 @@ private fun ModelPickerSheet(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = if (isAr) "اختر النموذج أو سلسلة التبديل" else "Select Model or Fallback Chain",
+                text = if (isAr) "اختر النموذج أو سلسلة التبديل الذكية" else "Choose Model or Fallback Chain",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text(if (isAr) "ابحث بالاسم أو المعرّف..." else "Search model name or ID...") },
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text(if (isAr) "ابحث عن نموذج بالاسم أو المعرّف..." else "Search model...") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = laneFilter == null,
+                        onClick = { laneFilter = null },
+                        label = { Text(if (isAr) "الكل (${models.size})" else "All (${models.size})") }
+                    )
+                }
+                items(ChannelLane.entries) { lane ->
+                    FilterChip(
+                        selected = laneFilter == lane,
+                        onClick = { laneFilter = if (laneFilter == lane) null else lane },
+                        label = { Text(laneShortLabel(lane, isAr)) }
+                    )
+                }
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             LazyColumn(
-                modifier = Modifier.heightIn(max = 440.dp),
+                modifier = Modifier.heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(filtered, key = { "${it.lane}:${it.id}" }) { m ->
-                    val isSelected = m.id == selectedModelId
+                items(filtered, key = { it.id }) { m ->
+                    val active = m.id == selectedModelId
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            }
+                            containerColor = if (active) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onChoose(m.id) }
+                            .clickable { onSelect(m.id) }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(12.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
+                            LaneBadgeDot(m.lane)
+                            Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = m.name,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "${laneBadgeLabel(m.lane, isAr)} · ${formatContextCount(m.contextWindow)} ctx · ${m.id}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = "${m.id} · ${m.contextWindow / 1000}K ctx",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            if (m.vision) {
-                                Text("👁️", modifier = Modifier.padding(start = 4.dp))
-                            }
-                            if (m.reasoning) {
-                                Text("🧠", modifier = Modifier.padding(start = 4.dp))
+                            if (m.lane == ChannelLane.COMBO) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFFFB300).copy(alpha = 0.2f)
+                                ) {
+                                    Text(
+                                        text = if (isAr) "موصى به" else "Recommended",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFFCA28),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else if (m.probeStatus == ProbeStatus.THROTTLED) {
+                                Text(
+                                    text = if (isAr) "ضغط مؤقت" else "429",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB300)
+                                )
+                            } else if (m.vision) {
+                                Text(
+                                    text = "VL",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-fun laneBadgeLabel(lane: ChannelLane, isAr: Boolean): String = when (lane) {
-    ChannelLane.KILO_FREE -> if (isAr) "Kilo مجاني" else "Kilo Free"
-    ChannelLane.OPENCODE_FREE -> if (isAr) "OpenCode مجاني" else "OpenCode Free"
-    ChannelLane.AGGREGATE -> if (isAr) "مزود خارجي" else "Aggregate"
-    ChannelLane.COMBO -> if (isAr) "سلسلة تبديل" else "Fallback Chain"
+@Composable
+fun LaneBadgeDot(lane: ChannelLane) {
+    val color = when (lane) {
+        ChannelLane.KILO_FREE -> Color(0xFF00C896)
+        ChannelLane.OPENCODE_FREE -> Color(0xFF4FD8EB)
+        ChannelLane.AGGREGATE -> Color(0xFFB388FF)
+        ChannelLane.COMBO -> Color(0xFFFFB300)
+    }
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color)
+    )
 }
 
-private fun localizeEffort(effort: String, isAr: Boolean): String {
-    if (!isAr) return effort.replaceFirstChar { it.uppercase() }
+fun laneShortLabel(lane: ChannelLane?, isAr: Boolean): String {
+    return when (lane) {
+        ChannelLane.KILO_FREE -> if (isAr) "مجاني · Kilo" else "Free · Kilo"
+        ChannelLane.OPENCODE_FREE -> if (isAr) "مجاني · OpenCode" else "Free · OpenCode"
+        ChannelLane.AGGREGATE -> if (isAr) "مزوّد مجمّع" else "Aggregate"
+        ChannelLane.COMBO -> if (isAr) "سلسلة تبديل ذكية" else "Fallback Combo"
+        null -> ""
+    }
+}
+
+fun effortLabel(effort: String, isAr: Boolean): String {
+    if (!isAr) return if (effort == "auto") "Effort: Auto" else effort.replaceFirstChar { it.uppercase() }
     return when (effort) {
-        "auto" -> "تلقائي"
-        "disabled", "none" -> "إيقاف"
+        "auto" -> "تفكير: تلقائي سريع"
+        "disabled" -> "بدون تفكير"
         "minimal" -> "أدنى"
-        "low" -> "منخفض"
+        "low" -> "خفيف"
         "medium" -> "متوسط"
         "high" -> "عالي"
         "xhigh" -> "فائق"

@@ -1,6 +1,5 @@
 package io.ebonyvinyl.ofm.mobile.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,12 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
@@ -27,7 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,130 +44,180 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
-import io.ebonyvinyl.ofm.mobile.ui.theme.formatContextCount
 
 @Composable
 fun ModelsScreen(
     state: OfmUiState,
     onRefreshCatalog: () -> Unit,
     onProbeModel: (String) -> Unit,
+    onProbeVisible: (List<ModelEntry>) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onChatWithModel: (String) -> Unit
+    onStartChatWithModel: (String) -> Unit
 ) {
     val isAr = state.settings.language == "ar"
     var search by rememberSaveable { mutableStateOf("") }
-    var activeFilter by rememberSaveable { mutableStateOf("all") }
-    val clipboard = LocalClipboardManager.current
+    var laneFilter by rememberSaveable { mutableStateOf<ChannelLane?>(null) }
+    var onlyFavorites by rememberSaveable { mutableStateOf(false) }
+    var onlyVision by rememberSaveable { mutableStateOf(false) }
 
-    val filtered = remember(state.allModels, search, activeFilter, state.settings.favoriteModelIds) {
+    val filtered = remember(state.allModels, state.settings.favoriteModelIds, search, laneFilter, onlyFavorites, onlyVision) {
         state.allModels.filter { m ->
-            val matchesQuery = search.isBlank() ||
-                m.name.contains(search, ignoreCase = true) ||
-                m.id.contains(search, ignoreCase = true)
-            val matchesTab = when (activeFilter) {
-                "kilo" -> m.lane == ChannelLane.KILO_FREE
-                "opencode" -> m.lane == ChannelLane.OPENCODE_FREE
-                "combo" -> m.lane == ChannelLane.COMBO
-                "aggregate" -> m.lane == ChannelLane.AGGREGATE
-                "vision" -> m.vision
-                "reasoning" -> m.reasoning
-                "fav" -> m.id in state.settings.favoriteModelIds
-                else -> true
-            }
-            matchesQuery && matchesTab
-        }
+            (laneFilter == null || m.lane == laneFilter) &&
+                (!onlyFavorites || m.id in state.settings.favoriteModelIds) &&
+                (!onlyVision || m.vision) &&
+                (search.isBlank() ||
+                    m.name.contains(search, ignoreCase = true) ||
+                    m.id.contains(search, ignoreCase = true))
+        }.sortedWith(
+            compareByDescending<ModelEntry> { it.lane == ChannelLane.COMBO }
+                .thenByDescending { it.id in state.settings.favoriteModelIds }
+                .thenBy { if (it.lane == ChannelLane.KILO_FREE) 0 else 1 }
+        )
     }
 
+    val kiloCount = state.freeModels.count { it.lane == ChannelLane.KILO_FREE }
+    val ocCount = state.freeModels.count { it.lane == ChannelLane.OPENCODE_FREE }
+    val aggCount = state.allModels.count { it.lane == ChannelLane.AGGREGATE }
+
     Column(modifier = Modifier.fillMaxSize()) {
+        // Header Summary & Actions
         Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(14.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isAr) "دليل النماذج المجانية" else "Free & Routed Models",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = if (isAr) "كتالوج النماذج المجانية النشطة" else "Live Free Models Catalog",
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (isAr) {
-                                "${state.allModels.size} نموذج متاح في الكتالوج الحالي"
+                                "\u2066$kiloCount Kilo\u2069 · \u2066$ocCount OpenCode\u2069 · $aggCount مجمّع"
                             } else {
-                                "${state.allModels.size} models in active catalog"
+                                "Kilo: $kiloCount · OpenCode: $ocCount · Aggregate: $aggCount"
                             },
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FilledTonalButton(
+                    OutlinedButton(
+                        onClick = { onProbeVisible(filtered) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (isAr) "فحص ذكي" else "Probe",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Button(
                         onClick = onRefreshCatalog,
-                        enabled = !state.isRefreshingCatalog
+                        enabled = !state.isRefreshingCatalog,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         if (state.isRefreshingCatalog) {
                             CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
+                                color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isAr) "تحديث" else "Refresh")
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (isAr) "تحديث" else "Sync",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 
-                if (!state.catalogStatusBanner.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = state.catalogStatusBanner,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = {
-                        Text(if (isAr) "ابحث عن نموذج (DeepSeek, GLM, Nemotron...)" else "Search models...")
-                    },
                     singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = if (isAr) "ابحث عن نموذج بالاسم أو المعرّف..."
+                            else "Search by model name or ID...",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(Modifier.height(8.dp))
-                val filters = listOf(
-                    "all" to (if (isAr) "الكل" else "All"),
-                    "kilo" to (if (isAr) "Kilo مجاني" else "Kilo Free"),
-                    "opencode" to (if (isAr) "OpenCode مجاني" else "OpenCode Free"),
-                    "combo" to (if (isAr) "سلاسل التبديل" else "Combos"),
-                    "aggregate" to (if (isAr) "المزودون" else "Aggregate"),
-                    "vision" to (if (isAr) "صور Vision" else "Vision"),
-                    "reasoning" to (if (isAr) "تفكير Reasoning" else "Reasoning"),
-                    "fav" to (if (isAr) "المفضلة ★" else "Favorites ★")
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    filters.forEach { (key, label) ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
                         FilterChip(
-                            selected = activeFilter == key,
-                            onClick = { activeFilter = key },
-                            label = { Text(label) }
+                            selected = laneFilter == null,
+                            onClick = { laneFilter = null },
+                            label = {
+                                Text(
+                                    text = if (isAr) "الكل (${state.allModels.size})" else "All (${state.allModels.size})",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                    items(ChannelLane.entries) { lane ->
+                        FilterChip(
+                            selected = laneFilter == lane,
+                            onClick = { laneFilter = if (laneFilter == lane) null else lane },
+                            label = {
+                                Text(
+                                    text = laneShortLabel(lane, isAr),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = onlyFavorites,
+                            onClick = { onlyFavorites = !onlyFavorites },
+                            label = {
+                                Text(
+                                    text = if (isAr) "المفضلة ★" else "Favorites ★",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = onlyVision,
+                            onClick = { onlyVision = !onlyVision },
+                            label = {
+                                Text(
+                                    text = if (isAr) "رؤية VL" else "Vision",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         )
                     }
                 }
@@ -176,20 +225,19 @@ fun ModelsScreen(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(filtered, key = { "${it.lane}:${it.id}" }) { model ->
-                ModelCardItem(
+            items(filtered, key = { it.id }) { model ->
+                ModelCard(
                     model = model,
                     isFavorite = model.id in state.settings.favoriteModelIds,
                     isProbing = model.id in state.probingModelIds,
                     isAr = isAr,
-                    onCopyId = { clipboard.setText(AnnotatedString(model.id)) },
                     onToggleFavorite = { onToggleFavorite(model.id) },
                     onProbe = { onProbeModel(model.id) },
-                    onChat = { onChatWithModel(model.id) }
+                    onChat = { onStartChatWithModel(model.id) }
                 )
             }
         }
@@ -197,76 +245,72 @@ fun ModelsScreen(
 }
 
 @Composable
-private fun ModelCardItem(
+private fun ModelCard(
     model: ModelEntry,
     isFavorite: Boolean,
     isProbing: Boolean,
     isAr: Boolean,
-    onCopyId: () -> Unit,
     onToggleFavorite: () -> Unit,
     onProbe: () -> Unit,
     onChat: () -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LaneBadgeDot(model.lane)
+                Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = model.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = model.id,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = model.id,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                IconButton(onClick = onCopyId) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy ID", modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = onToggleFavorite) {
+                ProbeStatusBadge(model.probeStatus, model.ttftMs ?: model.latencyMs, isAr)
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                         contentDescription = "Favorite",
-                        tint = if (isFavorite) Color(0xFFF5B400) else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (isFavorite) Color(0xFFFFCA28) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             Spacer(Modifier.height(8.dp))
-
-            // Spec Badges Row
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
-                SpecTag(laneBadgeLabel(model.lane, isAr), MaterialTheme.colorScheme.primaryContainer)
-                SpecTag("Ctx ${formatContextCount(model.contextWindow)}", MaterialTheme.colorScheme.secondaryContainer)
-                SpecTag("Out ${formatContextCount(model.maxOutput)}", MaterialTheme.colorScheme.secondaryContainer)
-                if (model.vision) SpecTag(if (isAr) "يدعم الصور 👁️" else "Vision 👁️", MaterialTheme.colorScheme.tertiaryContainer)
-                if (model.reasoning) SpecTag(if (isAr) "تفكير 🧠" else "Reasoning 🧠", MaterialTheme.colorScheme.secondaryContainer)
-                if (model.probeStatus != ProbeStatus.UNKNOWN) {
-                    val statusLabel = when (model.probeStatus) {
-                        ProbeStatus.AVAILABLE -> if (isAr) "متاح ✓" else "Available ✓"
-                        ProbeStatus.THROTTLED -> if (isAr) "مزدحم 429" else "Rate-limited"
-                        ProbeStatus.REGION_BLOCKED -> if (isAr) "مقيد إقليمياً" else "Region gated"
-                        ProbeStatus.UNAVAILABLE -> if (isAr) "غير متاح" else "Unavailable"
-                        ProbeStatus.UNKNOWN -> ""
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    SpecTag(text = "\u2066${model.contextWindow / 1000}K\u2069 ${if (isAr) "سياق" else "ctx"}")
+                }
+                item {
+                    SpecTag(text = "\u2066${model.maxOutput / 1000}K\u2069 ${if (isAr) "مخرج" else "out"}")
+                }
+                item {
+                    SpecTag(text = laneShortLabel(model.lane, isAr))
+                }
+                if (model.vision) {
+                    item { SpecTag(text = if (isAr) "رؤية VL" else "Vision") }
+                }
+                if (model.efforts.isNotEmpty()) {
+                    item {
+                        SpecTag(text = "${model.efforts.size} ${if (isAr) "مستويات تفكير" else "efforts"}")
                     }
-                    val latencyStr = model.ttftMs?.let { " · ${it}ms" } ?: ""
-                    SpecTag("$statusLabel$latencyStr", MaterialTheme.colorScheme.surface)
                 }
             }
 
@@ -275,7 +319,7 @@ private fun ModelCardItem(
                 Text(
                     text = model.probeDetail,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = Color(0xFFFFCA28),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -284,30 +328,47 @@ private fun ModelCardItem(
             Spacer(Modifier.height(10.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (model.lane != ChannelLane.COMBO) {
                     OutlinedButton(
                         onClick = onProbe,
                         enabled = !isProbing,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         if (isProbing) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isAr) "فحص التوفر" else "Probe")
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (isAr) "فحص" else "Probe",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
                 Button(
                     onClick = onChat,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (isAr) "تحدث الآن" else "Chat Now")
+                    Text(
+                        text = if (isAr) "تحدث الآن" else "Chat Now",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -315,15 +376,56 @@ private fun ModelCardItem(
 }
 
 @Composable
-private fun SpecTag(text: String, containerColor: Color) {
+private fun SpecTag(text: String) {
     Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(8.dp)
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun ProbeStatusBadge(status: ProbeStatus, ms: Long?, isAr: Boolean) {
+    val (label, bg, fg) = when (status) {
+        ProbeStatus.AVAILABLE -> Triple(
+            if (ms != null) "\u2066${ms}ms\u2069" else if (isAr) "متاح" else "OK",
+            Color(0xFF00C896).copy(alpha = 0.18f),
+            Color(0xFF00C896)
+        )
+        ProbeStatus.THROTTLED -> Triple(
+            if (isAr) "ضغط مؤقت" else "429",
+            Color(0xFFFFB300).copy(alpha = 0.2f),
+            Color(0xFFFFB300)
+        )
+        ProbeStatus.REGION_BLOCKED -> Triple(
+            if (isAr) "محجوب جغرافياً" else "Region",
+            Color(0xFFFF5252).copy(alpha = 0.2f),
+            Color(0xFFFF5252)
+        )
+        ProbeStatus.UNAVAILABLE -> Triple(
+            if (isAr) "متوقف" else "Down",
+            Color(0xFFFF5252).copy(alpha = 0.2f),
+            Color(0xFFFF5252)
+        )
+        ProbeStatus.UNKNOWN -> return
+    }
+    Surface(shape = RoundedCornerShape(8.dp), color = bg) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
     }
 }
