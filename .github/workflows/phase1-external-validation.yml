@@ -36,18 +36,23 @@ jobs:
       - name: Set up Node for independent C# grammar parsing
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
-      - name: Parse every C# file with tree-sitter-c-sharp
+      - name: Install independent C# parser
         run: |
           set -euo pipefail
           mkdir -p /tmp/phase1-csharp-parser
           cd /tmp/phase1-csharp-parser
           npm init -y >/dev/null 2>&1
-          npm install --no-audit --no-fund web-tree-sitter@0.27.2 >/dev/null
-          npm pack tree-sitter-c-sharp@0.24.0 --silent >/dev/null
-          tar -xzf tree-sitter-c-sharp-0.24.0.tgz package/tree-sitter-c_sharp.wasm --strip-components=1
-          node <<'JS' | tee -a "$GITHUB_WORKSPACE/phase1-validation-report.txt"
+          npm install --no-audit --no-fund web-tree-sitter@0.27.2
+          TARBALL=$(npm pack tree-sitter-c-sharp@0.24.0 --silent | tail -n 1)
+          echo "Grammar package: $TARBALL"
+          tar -xzf "$TARBALL" package/tree-sitter-c_sharp.wasm --strip-components=1
+
+      - name: Parse every C# file with tree-sitter-c-sharp
+        run: |
+          set -o pipefail
+          node <<'JS' 2>&1 | tee -a "$GITHUB_WORKSPACE/phase1-validation-report.txt"
           const { Parser, Language } = require('/tmp/phase1-csharp-parser/node_modules/web-tree-sitter');
           const fs = require('fs');
           const path = require('path');
@@ -56,7 +61,7 @@ jobs:
             const parser = new Parser();
             parser.setLanguage(await Language.load('/tmp/phase1-csharp-parser/tree-sitter-c_sharp.wasm'));
             let count = 0;
-            let failed = false;
+            const failures = [];
             function walk(directory) {
               for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
                 const fullPath = path.join(directory, entry.name);
@@ -64,17 +69,19 @@ jobs:
                 else if (fullPath.endsWith('.cs')) {
                   count++;
                   const tree = parser.parse(fs.readFileSync(fullPath, 'utf8'));
-                  if (tree.rootNode.hasError) {
-                    failed = true;
-                    console.log('C# SYNTAX FAILURE:', fullPath);
-                  }
+                  if (tree.rootNode.hasError) failures.push(fullPath);
                 }
               }
             }
             walk(process.env.GITHUB_WORKSPACE + '/Assets/Scripts');
-            console.log(`Independent C# syntax parse: ${count} files, failures: ${failed ? 1 : 0}`);
-            process.exitCode = failed ? 1 : 0;
-          })();
+            for (const failure of failures) console.log('C# SYNTAX FAILURE:', failure);
+            console.log(`Independent C# syntax parse: ${count} files, failures: ${failures.length}`);
+            fs.writeFileSync(process.env.GITHUB_WORKSPACE + '/phase1-csharp-failures.txt', failures.join('\n'));
+            process.exitCode = failures.length ? 1 : 0;
+          })().catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
           JS
 
       - name: Package the externally validated Unity project
@@ -84,12 +91,14 @@ jobs:
           sha256sum phase1-unity-project.zip > phase1-unity-project.zip.sha256
 
       - name: Upload validation report and project artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: MonsterHunt-Phase1-External-Validation
           path: |
             phase1-validation-report.txt
+            phase1-csharp-failures.txt
             phase1-unity-project.zip
             phase1-unity-project.zip.sha256
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
