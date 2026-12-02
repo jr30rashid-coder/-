@@ -74,12 +74,16 @@ jobs:
               }
             }
             walk(process.env.GITHUB_WORKSPACE + '/Assets/Scripts');
-            for (const failure of failures) console.log('C# SYNTAX FAILURE:', failure);
+            for (const failure of failures) {
+              console.log('C# SYNTAX FAILURE:', failure);
+              console.log(`::error file=${failure}::C# syntax parse failed`);
+            }
             console.log(`Independent C# syntax parse: ${count} files, failures: ${failures.length}`);
             fs.writeFileSync(process.env.GITHUB_WORKSPACE + '/phase1-csharp-failures.txt', failures.join('\n'));
             process.exitCode = failures.length ? 1 : 0;
           })().catch(error => {
             console.error(error);
+            console.log('::error::' + String(error && error.stack ? error.stack : error));
             process.exitCode = 1;
           });
           JS
