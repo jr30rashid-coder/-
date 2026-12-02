@@ -1,0 +1,47 @@
+MonsterHunt Phase 1 — External Validation Report
+================================================
+
+Validation service : GitHub Actions (GitHub-hosted Ubuntu runner)
+Workflow           : .github/workflows/phase1-external-validation.yml
+Run URL            : https://github.com/jr30rashid-coder/-/actions/runs/46803411543
+Run conclusion     : success
+Run started (UTC)  : 2026-12-02T03:33:19Z
+Validated commit   : 59f4bf0829f8d0e99e70b371e6fb74abbf7243ae
+Trigger            : push to arena/68280a8c-repo
+
+External checks
+--------------
+PHASE 1 EXTERNAL VALIDATION: PASSED
+Checks completed: 99
+C# files: 17
+Verified content files: 3
+Independent C# syntax parse: 17 files, failures: 0
+
+The independent C# check used web-tree-sitter 0.27.2 with the
+tree-sitter-c-sharp 0.24.0 grammar on the GitHub-hosted runner.
+
+Downloadable archive cross-check
+-------------------------------
+Archive : MonsterHunt_Phase1_UnityProject.zip
+Size    : 42087 bytes
+SHA-256 : 0a4e3683302a1b67546bef83586be4078b893f762f2d58cd4861b3678b079191
+
+All 28 files under Assets, Packages, and ProjectSettings in the archive
+were compared byte-for-byte with the externally validated repository
+files at the commit above. No files were missing and no content differed.
+The archive additionally contains PHASE_1_README.txt.
+
+CI artifact
+-----------
+Name      : MonsterHunt-Phase1-External-Validation
+Artifact  : https://api.github.com/repos/jr30rashid-coder/-/actions/artifacts/15567142625/zip
+Retention : 14 days
+Contents  : validation report, C# parser output, project ZIP, ZIP SHA-256
+
+Scope limitation
+----------------
+This external run validates project structure, JSON data, content-pack
+integrity and hashes, simulated installation, and C# grammar. It does not
+compile the project with Unity Editor and does not run it on an Android
+device. A Unity 2022.3 LTS build and on-device gameplay test remain
+required before Phase 1 can be considered gameplay-verified.
