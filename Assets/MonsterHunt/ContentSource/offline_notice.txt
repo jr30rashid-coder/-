@@ -1,0 +1,5 @@
+Monster Hunt: Offline - Phase 1
+
+This content pack is installed into Application.persistentDataPath on first launch.
+No network connection, account, analytics service, or cloud save is used.
+The pack is a local ZIP container stored in StreamingAssets and is verified with SHA-256.

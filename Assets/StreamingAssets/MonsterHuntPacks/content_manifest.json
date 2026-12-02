@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": "1.0.0",
+  "packs": [
+    {
+      "fileName": "core_content.zip",
+      "size": 1071,
+      "sha256": "6d8241ef0cb69b8e8e13b5b24658d70dd19d0a83acdebda79a90904276a5b6bb"
+    }
+  ],
+  "files": [
+    {
+      "path": "Data/game_config.json",
+      "size": 310,
+      "sha256": "7f6d8e461d314f1d917a5f03cc8c0a875d1d68b8820143bf8d21e36da2270697"
+    },
+    {
+      "path": "Data/phase_one_content.json",
+      "size": 498,
+      "sha256": "c3032a1310b943798dd4b5d83693d38c8c7505faae0836dbeb5e852fd92dcecf"
+    },
+    {
+      "path": "Data/offline_notice.txt",
+      "size": 286,
+      "sha256": "15ce9da9c12dea71678a2b677436fcf2bcc92a681d9941267e6eb50fb2a8ac94"
+    }
+  ]
+}

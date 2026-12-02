@@ -1,0 +1,95 @@
+name: Phase 1 External Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "arena/68280a8c-repo"
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - "tools/validate_phase1.py"
+      - ".github/workflows/phase1-external-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Phase 1 on GitHub-hosted Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate structure, JSON, ZIP, hashes, and simulated install
+        run: python3 tools/validate_phase1.py | tee phase1-validation-report.txt
+
+      - name: Set up Node for independent C# grammar parsing
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Parse every C# file with tree-sitter-c-sharp
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/phase1-csharp-parser
+          cd /tmp/phase1-csharp-parser
+          npm init -y >/dev/null 2>&1
+          npm install --no-audit --no-fund web-tree-sitter@0.27.2 >/dev/null
+          npm pack tree-sitter-c-sharp@0.24.0 --silent >/dev/null
+          tar -xzf tree-sitter-c-sharp-0.24.0.tgz package/tree-sitter-c_sharp.wasm --strip-components=1
+          node <<'JS' | tee -a "$GITHUB_WORKSPACE/phase1-validation-report.txt"
+          const { Parser, Language } = require('/tmp/phase1-csharp-parser/node_modules/web-tree-sitter');
+          const fs = require('fs');
+          const path = require('path');
+          (async () => {
+            await Parser.init();
+            const parser = new Parser();
+            parser.setLanguage(await Language.load('/tmp/phase1-csharp-parser/tree-sitter-c_sharp.wasm'));
+            let count = 0;
+            let failed = false;
+            function walk(directory) {
+              for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+                const fullPath = path.join(directory, entry.name);
+                if (entry.isDirectory()) walk(fullPath);
+                else if (fullPath.endsWith('.cs')) {
+                  count++;
+                  const tree = parser.parse(fs.readFileSync(fullPath, 'utf8'));
+                  if (tree.rootNode.hasError) {
+                    failed = true;
+                    console.log('C# SYNTAX FAILURE:', fullPath);
+                  }
+                }
+              }
+            }
+            walk(process.env.GITHUB_WORKSPACE + '/Assets/Scripts');
+            console.log(`Independent C# syntax parse: ${count} files, failures: ${failed ? 1 : 0}`);
+            process.exitCode = failed ? 1 : 0;
+          })();
+          JS
+
+      - name: Package the externally validated Unity project
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          zip -qr phase1-unity-project.zip Assets Packages ProjectSettings
+          sha256sum phase1-unity-project.zip > phase1-unity-project.zip.sha256
+
+      - name: Upload validation report and project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonsterHunt-Phase1-External-Validation
+          path: |
+            phase1-validation-report.txt
+            phase1-unity-project.zip
+            phase1-unity-project.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

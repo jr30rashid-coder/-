@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "startingZone": "Hunter's Proving Ground",
+  "spawnPoint": {
+    "x": 0.0,
+    "y": 0.1,
+    "z": 0.0
+  },
+  "controls": {
+    "movement": "Floating virtual joystick or WASD",
+    "lightAttack": "Light Attack button or J or left mouse",
+    "heavyAttack": "Heavy Attack button or K or right mouse",
+    "dodge": "Dodge button or Space",
+    "lockOn": "Lock-On button or Tab",
+    "useItem": "Use Item button or E",
+    "buildInteract": "Build / Interact button or B"
+  }
+}

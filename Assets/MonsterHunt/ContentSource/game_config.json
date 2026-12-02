@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameName": "Monster Hunt: Offline",
+  "contentVersion": "1.0.0",
+  "offlineOnly": true,
+  "simulation": {
+    "fixedTimeStep": 0.02,
+    "targetFrameRates": [30, 60]
+  },
+  "phaseOne": {
+    "playerMaxHealth": 100,
+    "playerMaxStamina": 100,
+    "autoSaveIntervalSeconds": 30
+  }
+}
