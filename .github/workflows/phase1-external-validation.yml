@@ -92,7 +92,10 @@ jobs:
           cat "$PARSER_LOG"
           cat "$PARSER_LOG" >> "$GITHUB_WORKSPACE/phase1-validation-report.txt"
           if [ $status -ne 0 ]; then
-            echo "::error::C# parser process failed with exit code $status"
+            echo "::error::C# parser process failed with exit code $status; log bytes: $(wc -c < "$PARSER_LOG")"
+            tail -n 20 "$PARSER_LOG" | while IFS= read -r line; do
+              echo "::error::$line"
+            done
             exit $status
           fi
 
