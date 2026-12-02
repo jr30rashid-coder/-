@@ -51,8 +51,9 @@ jobs:
 
       - name: Parse every C# file with tree-sitter-c-sharp
         run: |
-          set -o pipefail
-          node <<'JS' 2>&1 | tee -a "$GITHUB_WORKSPACE/phase1-validation-report.txt"
+          set +e
+          PARSER_LOG="$GITHUB_WORKSPACE/phase1-parser-output.txt"
+          node <<'JS' > "$PARSER_LOG" 2>&1
           const { Parser, Language } = require('/tmp/phase1-csharp-parser/node_modules/web-tree-sitter');
           const fs = require('fs');
           const path = require('path');
@@ -87,6 +88,13 @@ jobs:
             process.exitCode = 1;
           });
           JS
+          status=$?
+          cat "$PARSER_LOG"
+          cat "$PARSER_LOG" >> "$GITHUB_WORKSPACE/phase1-validation-report.txt"
+          if [ $status -ne 0 ]; then
+            echo "::error::C# parser process failed with exit code $status"
+            exit $status
+          fi
 
       - name: Package the externally validated Unity project
         run: |
@@ -101,6 +109,7 @@ jobs:
           name: MonsterHunt-Phase1-External-Validation
           path: |
             phase1-validation-report.txt
+            phase1-parser-output.txt
             phase1-csharp-failures.txt
             phase1-unity-project.zip
             phase1-unity-project.zip.sha256
