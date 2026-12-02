@@ -4,6 +4,12 @@
 Kotlin، GPL-3.0، ★815 على GitHub). لا يوجد كود لعب جديد: الكود كله كود
 المشروع الأصلي، والتغييرات محدودة ومُوثّقة في `MODIFICATIONS.md`.
 
+## حالة البناء
+
+آخر بناء ناجح: **Build APK #1** — https://github.com/jr30rashid-coder/-/actions/runs/46999053817
+المخرَج: `minefield-debug.apk` بحجم **14.6 م.ب** (نكهة foss، بدون خدمات Google).
+يعمل على أندرويد 5.0 (minSdk 21) وما بعده، ويستهدف أندرويد 15 (targetSdk 35).
+
 ## كيف تحصل على ملف APK
 
 1. افتح المستودع على GitHub → تبويب **Actions**.
