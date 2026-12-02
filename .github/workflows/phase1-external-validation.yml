@@ -59,7 +59,7 @@ jobs:
           PARSER_LOG="$GITHUB_WORKSPACE/phase1-parser-output.txt"
           set +e
           node <<'JS' > "$PARSER_LOG" 2>&1
-          const { Parser, Language } = require('/tmp/phase1-csharp-parser/node_modules/web-tree-sitter');
+          const { Parser, Language } = require('web-tree-sitter');
           const fs = require('fs');
           const path = require('path');
           (async () => {
