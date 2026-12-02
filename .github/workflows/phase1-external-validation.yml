@@ -76,7 +76,7 @@ jobs:
             walk(process.env.GITHUB_WORKSPACE + '/Assets/Scripts');
             for (const failure of failures) {
               console.log('C# SYNTAX FAILURE:', failure);
-              console.log(`::error file=${failure}::C# syntax parse failed`);
+              console.log(`::error::C# syntax parse failed: ${failure}`);
             }
             console.log(`Independent C# syntax parse: ${count} files, failures: ${failures.length}`);
             fs.writeFileSync(process.env.GITHUB_WORKSPACE + '/phase1-csharp-failures.txt', failures.join('\n'));
