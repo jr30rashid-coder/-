@@ -14,8 +14,8 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * Pure-Kotlin reader and installer for OFM `.tgz` / `.tar.gz` packages:
- *  1. Full DSH release tarballs (`ebony-vinyl-dsh-our-free-model-2.9.3.tgz` / `dsh-our-free-model-*.tgz`)
- *     containing `package.json` + `vendor/ofm-native/*.json.gz` (`ofm-native-archive/1`).
+ *  1. Full DSH release tarballs (`ebony-vinyl-dsh-our-free-model-2.9.3.tgz` / `dsh-our-free-model-<ver>.tgz`)
+ *     containing `package.json` + `vendor/ofm-native/<digest>.json.gz` (`ofm-native-archive/1`).
  *  2. Individual OFM extension `.tgz` packages containing `ofm-plugin.json` (Schema v1 or API v3).
  */
 object TgzPackageImporter {

@@ -892,11 +892,8 @@ class OfmTransportEngine(
                         onEvent(StreamEvent.ContentDelta(answer))
                         onEvent(StreamEvent.Completed("stop", false))
                     }
-                    return
-                }
-
-                // 2. Anthropic Messages SSE wire (`anthropic-compatible` & `zcode` from v2.9.3)
-                if (ext.defaultWire == "messages") {
+                } else if (ext.defaultWire == "messages") {
+                    // 2. Anthropic Messages SSE wire (`anthropic-compatible` & `zcode` from v2.9.3)
                     val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, cleanMessages, maxOut)
                     ExtensionEngine.applyBodyEnhancements(body, "messages", extensions)
                     val endpoint = if (configuredBase.endsWith("/v1")) "$configuredBase/messages" else "$configuredBase/v1/messages"
