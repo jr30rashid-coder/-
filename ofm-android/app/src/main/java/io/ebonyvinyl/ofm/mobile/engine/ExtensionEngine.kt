@@ -8,25 +8,31 @@ import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionConfigField
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
  * Native Android port of the OFM Extension Platform (`src/extensions.js`, `src/plugins.js`,
- * and the 17 official extensions from `Ebony-Vinyl/ofm-extensions`).
+ * `vendor/ofm-native` from `ebony-vinyl-dsh-our-free-model-2.9.3.tgz`, and `Ebony-Vinyl/ofm-extensions`).
  *
  * Includes:
  * 1. The 5 built-in OFM Core Descriptors (`builtinDescriptors()`).
- * 2. All 17 official marketplace packages from `extensions_registry.json` (plus live GitHub sync).
- * 3. Native Android execution of Enhancement hooks (`web-search`, `system-prompt`, `model-filter`,
- *    `output-cleaner`, `param-override`, `context-compression`, `context-folding`, `history-recall`)
- *    and Channel extensions (`openai-compatible`, `anthropic-compatible`, `amd-cloud`, `deepai-code`,
- *    `kilo-free`, plus Community Bridge channels).
+ * 2. All 22 Native API v3 packages bundled inside `ebony-vinyl-dsh-our-free-model-2.9.3.tgz`
+ *    (`copilot`, `v0`, `gumloop`, `grok`, `tools-search1api`, `gemini-web v1.1.0`, `zen-free`,
+ *    `agnes`, `atomcode`, `autoclaw`, `zcode`, `qoder`, `trae`, `raccoon`, `kiro`, `joycode`,
+ *    `kimi-work`, `zed`, `agy-cli`, `middleware-aelios`, `middleware-nowledge-mem`, `middleware-respire-memory`).
+ * 3. All 17 official marketplace packages from `extensions_registry.json` (plus live GitHub sync).
+ * 4. `.tgz` archive manifest parser (`manifestJsonToExtensionEntry`) for on-device tarball import.
  */
 object ExtensionEngine {
+
+    const val COPILOT_CLIENT_ID = "Iv1.b507a08c87ecfe98"
 
     val REGISTRY_URLS = listOf(
         "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json",
@@ -35,18 +41,21 @@ object ExtensionEngine {
 
     private val DEFAULT_PREINSTALLED_IDS = setOf(
         "kilo-free",
+        "zen-free",
         "web-search",
         "output-cleaner",
         "context-compression",
-        "history-recall"
+        "history-recall",
+        "middleware-respire-memory"
     )
 
     private data class LocalizedMeta(val arTitle: String, val arDesc: String)
 
     private val ARABIC_META: Map<String, LocalizedMeta> = mapOf(
+        // Marketplace 17
         "web-search" to LocalizedMeta(
             "البحث المباشر في الويب (Web Search)",
-            "يبحث فورياً في مصادر الويب (ويكيبيديا العربية والإنجليزية و DuckDuckGo) عند تفعيل زر 🌐 بحث ويب أو كتابة [search] أو [بحث] في بداية الرسالة."
+            "يبحث فورياً في مصادر الويب (ويكيبيديا العربية والإنجليزية و DuckDuckGo) عند تفعيل زر 🌐 بحث ويب أو كتابة [search] أو [بحث]."
         ),
         "system-prompt" to LocalizedMeta(
             "توجيه النظام الشامل (System Prompt)",
@@ -58,15 +67,15 @@ object ExtensionEngine {
         ),
         "output-cleaner" to LocalizedMeta(
             "منظّف المخرجات وسجلات الطرفية (Output Cleaner)",
-            "يزيل رموز ANSI وأشرطة التقدم المتكررة من المخرجات البرمجية والسجلات لتقليل استهلاك الرموز وتحسين الفهم."
+            "يزيل رموز ANSI وأشرطة التقدم المتكررة من المخرجات البرمجية والسجلات لتقليل استهلاك الرموز."
         ),
         "param-override" to LocalizedMeta(
             "تقييد معاملات التوليد (Param Override)",
-            "يفرض سقفاً أقصى لـ max_tokens ويمكنه حذف معامل temperature من الطلبات الصادرة لضمان توافق النماذج الاستدلالية."
+            "يفرض سقفاً أقصى لـ max_tokens ويمكنه حذف معامل temperature من الطلبات الصادرة."
         ),
         "context-compression" to LocalizedMeta(
             "ضغط السياق الذكي RTK (Context Compression)",
-            "يضغط الفروقات البرمجية الطويلة (git diff) والأسطر المتكررة تلقائياً مع حماية آخر الرسائل وتعليمات النظام."
+            "يضغط الفروقات البرمجية الطويلة (git diff) والأسطر المتكررة تلقائياً مع حماية آخر الرسائل."
         ),
         "context-folding" to LocalizedMeta(
             "طيّ السياق الطويل (Context Folding)",
@@ -74,7 +83,7 @@ object ExtensionEngine {
         ),
         "history-recall" to LocalizedMeta(
             "استدعاء ذاكرة المحادثات (History Recall)",
-            "يسترجع المقتطفات ذات الصلة من محادثاتك السابقة المحفوظة محلياً على الهاتف عند الحاجة ويلحقها كمرجع."
+            "يسترجع المقتطفات ذات الصلة من محادثاتك السابقة المحفوظة محلياً على الهاتف عند الحاجة."
         ),
         "kilo-free" to LocalizedMeta(
             "قناة Kilo المجانية بدون مفتاح (Kilo Free)",
@@ -98,20 +107,117 @@ object ExtensionEngine {
         ),
         "ai-studio" to LocalizedMeta(
             "جسر Google AI Studio المجتمعي",
-            "يتصل بجسر OFM المجتمعي المحلي/الشبكي لاستخدام حساب Google AI Studio الخاص بك."
+            "يتصل بجسر OFM المجتمعي لاستخدام حساب Google AI Studio الخاص بك."
         ),
         "deepseek-web" to LocalizedMeta(
             "جسر DeepSeek Web المجتمعي",
-            "يتصل بجسر OFM المجتمعي لاستخدام جلسة DeepSeek Web الخاصة بك عبر الشبكة المحلية."
+            "يتصل بجسر OFM المجتمعي لاستخدام جلسة DeepSeek Web عبر الشبكة المحلية."
         ),
         "gemini-web" to LocalizedMeta(
-            "جسر Gemini Web المجتمعي",
-            "يتصل بجسر OFM المجتمعي لاستخدام جلسة Gemini Web الخاصة بك عبر الشبكة المحلية."
+            "قناة Gemini Web المستقلة v1.1 (من حزمة 2.9.3)",
+            "بروتوكول Gemini Web المحدّث في v2.9.3: يدعم كوكيز الجلسة (PSID/PSIDTS) أو الجسر المحلي."
         ),
         "muse-web" to LocalizedMeta(
             "جسر Muse Web المجتمعي",
             "يتصل بجسر OFM المجتمعي لاستخدام نماذج Muse Web عبر الشبكة المحلية."
+        ),
+
+        // 22 Native v2.9.3 Bundle Packages (`ebony-vinyl-dsh-our-free-model-2.9.3.tgz`)
+        "zen-free" to LocalizedMeta(
+            "قناة OpenCode Zen المجانية الأصلية (حزمة 2.9.3)",
+            "ملحق OpenCode Zen Free الأصيل من حزمة v2.9.3 للاستدلال المجاني بدون حساب مع اكتشاف ديناميكي للنماذج."
+        ),
+        "copilot" to LocalizedMeta(
+            "ملحق GitHub Copilot الرسمي (Device OAuth — حزمة 2.9.3)",
+            "تسجيل دخول مباشر لحساب GitHub Copilot عبر رمز الجهاز (Device Code) من الهاتف، مع تبديل الرموز المؤقتة وتشغيل نماذج Copilot."
+        ),
+        "v0" to LocalizedMeta(
+            "قناة Vercel v0 الأصلية (حزمة 2.9.3)",
+            "يشغّل نماذج Vercel v0 (v0-mini / v0-pro / v0-max / v0-max-fast) عبر مفتاح منصة v0 وبروتوكول v0-private-chat/1."
+        ),
+        "gumloop" to LocalizedMeta(
+            "قناة Gumloop متعددة النماذج (حزمة 2.9.3)",
+            "يتصل ببوابة Gumloop عبر مفتاح API ومعرّف المستخدم لتشغيل نماذج GLM-5.3 و Kimi-K3 و DeepSeek-V4.1 و Gemma-4."
+        ),
+        "grok" to LocalizedMeta(
+            "قناة xAI Grok الأصلية (حزمة 2.9.3)",
+            "يتصل بنماذج Grok (grok-3 / grok-3-mini / grok-4) عبر رمز الوصول أو مفتاح واجهة xAI."
+        ),
+        "tools-search1api" to LocalizedMeta(
+            "أداة البحث الفائق Search1API (حزمة 2.9.3)",
+            "ملحق بحث متقدم للويب والأخبار والأبحاث (Google / Bing / ArXiv / GitHub) يندمج تلقائياً مع زر البحث المباشر."
+        ),
+        "agnes" to LocalizedMeta(
+            "قناة Agnes AI (حزمة 2.9.3)",
+            "يتصل ببوابة apihub.agnes-ai.com لتشغيل نماذج حساب Agnes واكتشاف الكتالوج."
+        ),
+        "atomcode" to LocalizedMeta(
+            "قناة AtomCode / AtomGit CodingPlan (حزمة 2.9.3)",
+            "يتصل ببوابة llm-api.atomgit.com لنماذج خطة البرمجة AtomCode."
+        ),
+        "autoclaw" to LocalizedMeta(
+            "قناة AutoClaw الدولية والصينية (حزمة 2.9.3)",
+            "يتصل ببوابة autoglm-api.autoglm.ai لنماذج AutoClaw و Z.ai برمز الحساب."
+        ),
+        "zcode" to LocalizedMeta(
+            "قناة ZCode Start & Coding Plan (حزمة 2.9.3)",
+            "يتصل ببوابة api.z.ai عبر بروتوكول Anthropic Messages لنماذج ZCode البرمجية."
+        ),
+        "qoder" to LocalizedMeta(
+            "قناة Qoder & QwenWork (حزمة 2.9.3)",
+            "ملحق حسابات Qoder و Qoder CN و QwenWork من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "trae" to LocalizedMeta(
+            "قناة Trae CN & Global (حزمة 2.9.3)",
+            "ملحق حسابات منصة Trae العالمية والصينية من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "raccoon" to LocalizedMeta(
+            "قناة Raccoon البرمجية (حزمة 2.9.3)",
+            "ملحق حساب SenseTime Raccoon من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "kiro" to LocalizedMeta(
+            "قناة Kiro الإقليمية (حزمة 2.9.3)",
+            "ملحق اشتراكات ومفاتيح Kiro من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "joycode" to LocalizedMeta(
+            "قناة JD JoyCode (حزمة 2.9.3)",
+            "ملحق حسابات بوابة JD JoyCode من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "kimi-work" to LocalizedMeta(
+            "قناة Kimi Work (حزمة 2.9.3)",
+            "ملحق عضوية Kimi Work من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "zed" to LocalizedMeta(
+            "قناة Zed Cloud AI (حزمة 2.9.3)",
+            "ملحق سحابة محرر Zed للنماذج الأربعة من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "agy-cli" to LocalizedMeta(
+            "قناة Antigravity AGY (حزمة 2.9.3)",
+            "ملحق نماذج اشتراك Antigravity من حزمة OFM 2.9.3 الأصلية."
+        ),
+        "middleware-aelios" to LocalizedMeta(
+            "ذاكرة Aelios الذكية طويلة المدى (حزمة 2.9.3)",
+            "ملحق تحسين من حزمة 2.9.3 لتسجيل خلاصة الإجابات واستدعاء السياق الشخصي عبر المحادثات."
+        ),
+        "middleware-nowledge-mem" to LocalizedMeta(
+            "ذاكرة Nowledge Mem السحابية/المحلية (حزمة 2.9.3)",
+            "ملحق التقاط واستدعاء الذاكرة مع دعم المزامنة الاختيارية مع mem.nowledge.co أو التخزين المحلي."
+        ),
+        "middleware-respire-memory" to LocalizedMeta(
+            "أرشيف ذاكرة Respire التلقائي (حزمة 2.9.3)",
+            "ملحق أرشفة واسترجاع الحقائق المهمة محلياً على الهاتف عبر الجلسات (مفعّل افتراضياً من حزمة 2.9.3)."
         )
+    )
+
+    val GUMLOOP_MODEL_ROUTES: Map<String, String> = mapOf(
+        "glm-5.3" to "accounts/fireworks/models/glm-5p3",
+        "glm-5.3-flash" to "z-ai/glm-5.3-flash",
+        "kimi-k3" to "accounts/fireworks/routers/kimi-k3-us",
+        "deepseek-v4.1-flash" to "accounts/fireworks/models/deepseek-v4p1-flash",
+        "gemma-4-26b-a4b-it" to "google/gemma-4-26b-a4b-it",
+        "muse-spark-1.3" to "meta/muse-spark-1.3",
+        "muse-wonder-1.0" to "meta/muse-wonder-1.0",
+        "minimax-m3.1-flash" to "minimax/minimax-m3.1-flash"
     )
 
     private val ANSI_CSI_RE = Regex("\\u001B\\[[0-?]*[ -/]*[@-~]")
@@ -119,73 +225,318 @@ object ExtensionEngine {
     private val PROGRESS_LINE_RE = Regex("^\\s*(?:(?:\\d+%|[=.#-]{3,})(?:\\s|$)|(?:Downloading|Progress)\\b)", RegexOption.IGNORE_CASE)
     private val SEARCH_PREFIX_RE = Regex("^\\s*\\[(?:search|بحث)]\\s*", RegexOption.IGNORE_CASE)
 
+    data class CopilotDeviceCodeSession(
+        val deviceCode: String,
+        val userCode: String,
+        val verificationUri: String,
+        val intervalSeconds: Int,
+        val expiresInSeconds: Int
+    )
+
     fun builtInCoreExtensions(): List<OfmExtensionEntry> = listOf(
         OfmExtensionEntry(
             id = "core-free-lanes",
-            name = "Keyless Free Lanes & OpenCode v2 Wire",
-            arabicTitle = "المسارات المجانية وبصمة OpenCode v2.2.3",
+            name = "Keyless Free Lanes & OpenCode v2.9.3 Wire",
+            arabicTitle = "المسارات المجانية وبصمة OpenCode (إصدار 2.9.3)",
             arabicDescription = "ملحق أساسي مدمج يضم مسارَي Kilo و OpenCode المجانيين مع الـ 13 أداة رسمية وبروتوكولات Chat و Responses و Messages.",
-            version = "2.9.6",
+            version = "2.9.3",
             kind = "builtin",
-            description = "Built-in Kilo Free & OpenCode v2.2.3 keyless lanes with official 13-tool fingerprint and auto-failover.",
+            description = "Built-in Kilo Free & OpenCode v2.2.3 keyless lanes synced with OFM v2.9.3.",
             author = "OFM Core",
             builtIn = true,
             installed = true,
-            enabled = true
+            enabled = true,
+            sourceOrigin = "builtin"
         ),
         OfmExtensionEntry(
             id = "core-multimodal-attachments",
             name = "Multimodal Vision & File Attachments",
             arabicTitle = "ملحق إرفاق الصور والملفات (Vision & Files)",
             arabicDescription = "يمكّن إرفاق الصور لنماذج الرؤية (VL) وإرفاق الملفات النصية والبرمجية مباشرة داخل المحادثة مع توجيه ذكي لنماذج الرؤية.",
-            version = "2.9.6",
+            version = "2.9.7",
             kind = "builtin",
             description = "Attach camera/gallery photos for VL models and code/text documents directly inside chat.",
             author = "OFM Core",
             builtIn = true,
             installed = true,
-            enabled = true
+            enabled = true,
+            sourceOrigin = "builtin"
         ),
         OfmExtensionEntry(
             id = "core-aggregate-providers",
             name = "Aggregate 77-Provider Catalog",
             arabicTitle = "سجل المزودين المجمّع (77 مزوداً)",
             arabicDescription = "دليل مدمج يضم 77 مزود ذكاء اصطناعي (OpenRouter، Groq، Gemini، DeepSeek، Ollama...) مع اكتشاف النماذج التلقائي.",
-            version = "2.9.6",
+            version = "2.9.3",
             kind = "builtin",
             description = "Built-in registry of 77 OpenAI & Anthropic providers with live /models discovery.",
             author = "OFM Core",
             builtIn = true,
             installed = true,
-            enabled = true
+            enabled = true,
+            sourceOrigin = "builtin"
         ),
         OfmExtensionEntry(
             id = "core-stream-recovery",
             name = "Stream Checkpoint Recovery & Smart Combos",
             arabicTitle = "استرداد البث وسلاسل التبديل الذكية",
             arabicDescription = "يستكمل الإجابة تلقائياً إذا انقطع البث بعد التفكير ويحوّل الطلبات تلقائياً عند أخطاء 429.",
-            version = "2.9.6",
+            version = "2.9.3",
             kind = "builtin",
             description = "Automatic thinking-checkpoint recovery and cross-lane combo failover.",
             author = "OFM Core",
             builtIn = true,
             installed = true,
-            enabled = true
+            enabled = true,
+            sourceOrigin = "builtin"
         ),
         OfmExtensionEntry(
             id = "core-local-gateway",
             name = "Local OpenAI & Anthropic Gateway + LAN Relay",
             arabicTitle = "خادم البوابة المحلية وموجّه Wi-Fi LAN",
             arabicDescription = "يشغّل بوابة API محلية على الهاتف متوافقة مع تطبيقات Termux و Claude Code و Cursor و VS Code.",
-            version = "2.9.6",
+            version = "2.9.7",
             kind = "builtin",
             description = "On-device 127.0.0.1 & LAN HTTP/SSE server speaking OpenAI Chat and Anthropic Messages.",
             author = "OFM Core",
             builtIn = true,
             installed = true,
-            enabled = true
+            enabled = true,
+            sourceOrigin = "builtin"
         )
     )
+
+    /**
+     * Parses `ofm_native_v293_bundle.json` extracted directly from
+     * `ebony-vinyl-dsh-our-free-model-2.9.3.tgz` (`vendor/ofm-native`).
+     */
+    fun parseNativeV293BundleJson(jsonText: String): List<OfmExtensionEntry> {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
+        val packages = root.optJSONArray("packages") ?: return emptyList()
+        val out = ArrayList<OfmExtensionEntry>(packages.length())
+        for (i in 0 until packages.length()) {
+            val pkg = packages.optJSONObject(i) ?: continue
+            val id = pkg.optString("id", "").trim()
+            if (id.isEmpty()) continue
+            val digest = pkg.optString("digest", "").trim()
+            val preinstalled = id in DEFAULT_PREINSTALLED_IDS
+            out.add(
+                manifestJsonToExtensionEntry(
+                    manifest = pkg,
+                    digest = digest,
+                    sourceOrigin = "v293-native",
+                    defaultInstalled = preinstalled,
+                    defaultEnabled = preinstalled
+                )
+            )
+        }
+        return out
+    }
+
+    /**
+     * Converts any OFM manifest (`ofm-plugin.json` Schema v1/v3 or `ofm_native_v293_bundle.json` entry)
+     * into an `OfmExtensionEntry` with authentic wire defaults and model seeds.
+     */
+    fun manifestJsonToExtensionEntry(
+        manifest: JSONObject,
+        digest: String,
+        sourceOrigin: String,
+        defaultInstalled: Boolean = false,
+        defaultEnabled: Boolean = false
+    ): OfmExtensionEntry {
+        val id = manifest.optString("id", "").trim()
+        val name = manifest.optString("name", manifest.optString("displayName", id)).trim()
+        val version = manifest.optString("version", "0.1.0").trim()
+        val rawKind = manifest.optString("kind", manifest.optString("type", "provider")).trim()
+        val kind = when (rawKind) {
+            "provider", "channel" -> "channel"
+            "tool", "enhancement", "middleware" -> "enhancement"
+            else -> "enhancement"
+        }
+        val desc = manifest.optString("description", "").trim()
+        val author = manifest.optString("author", "OFM Extensions maintainers").trim()
+        val schemaVersion = manifest.optInt("schemaVersion", 3)
+
+        val configFields = ArrayList<OfmExtensionConfigField>()
+        val configArr = manifest.optJSONArray("config") ?: JSONArray()
+        for (j in 0 until configArr.length()) {
+            val c = configArr.optJSONObject(j) ?: continue
+            val key = c.optString("key", "").trim()
+            if (key.isEmpty()) continue
+            val defVal = if (c.has("default") && !c.isNull("default")) c.opt("default").toString() else ""
+            configFields.add(
+                OfmExtensionConfigField(
+                    key = key,
+                    type = c.optString("type", "text"),
+                    label = c.optString("label", key),
+                    description = c.optString("description", ""),
+                    defaultValue = defVal
+                )
+            )
+        }
+
+        val perms = manifest.optJSONObject("permissions")
+        val secrets = ArrayList<String>()
+        val secretArr = perms?.optJSONArray("secrets") ?: JSONArray()
+        for (j in 0 until secretArr.length()) {
+            val s = secretArr.optString(j, "").trim()
+            if (s.isNotEmpty()) secrets.add(s)
+        }
+
+        val origins = ArrayList<String>()
+        val netArr = perms?.optJSONArray("network") ?: JSONArray()
+        for (j in 0 until netArr.length()) {
+            val o = netArr.optString(j, "").trim()
+            if (o.isNotEmpty()) origins.add(o)
+        }
+
+        // Simplify secrets to the actionable token/key needed on mobile so users aren't blocked by optional internal fields
+        val actionableSecrets = when (id) {
+            "copilot" -> listOf("githubToken")
+            "v0" -> listOf("apiKey")
+            "gumloop" -> listOf("apiKey", "userId")
+            "tools-search1api" -> listOf("apiKey")
+            "grok" -> listOf("accessToken")
+            "agnes" -> listOf("apiKey")
+            "atomcode" -> listOf("accessToken")
+            "autoclaw" -> listOf("accessToken")
+            "zcode" -> listOf("zcodeToken")
+            "gemini-web" -> listOf("psid")
+            "zen-free" -> emptyList()
+            "middleware-aelios", "middleware-nowledge-mem", "middleware-respire-memory" -> emptyList()
+            else -> secrets.take(2)
+        }
+
+        if (id in setOf("qoder", "trae", "raccoon", "kiro", "joycode", "kimi-work", "zed", "agy-cli") &&
+            configFields.none { it.key == "baseUrl" }
+        ) {
+            val defaultOrigin = origins.firstOrNull { it.startsWith("https://") }.orEmpty()
+            configFields.add(
+                0,
+                OfmExtensionConfigField(
+                    key = "baseUrl",
+                    type = "text",
+                    label = "Endpoint / Relay Base URL",
+                    description = "نقطة اتصال الخدمة أو الجسر المتوافق مع OpenAI",
+                    defaultValue = defaultOrigin
+                )
+            )
+        }
+
+        val seeds = defaultSeedsForPackage(id, manifest)
+        val defaultWire = when (id) {
+            "zcode", "anthropic-compatible" -> "messages"
+            "v0" -> "v0-private-chat/1"
+            else -> "chat"
+        }
+        val defaultBaseUrl = when (id) {
+            "copilot" -> "https://api.githubcopilot.com"
+            "v0" -> "https://api.v0.dev/v1"
+            "gumloop" -> "https://ws.gumloop.com/api/v1"
+            "grok" -> "https://api.x.ai/v1"
+            "agnes" -> "https://apihub.agnes-ai.com/v1"
+            "atomcode" -> "https://llm-api.atomgit.com/v1"
+            "autoclaw" -> "https://autoglm-api.autoglm.ai/v1"
+            "zcode" -> "https://api.z.ai/api/anthropic/v1"
+            "gemini-web" -> "http://127.0.0.1:19281/providers/gemini-web"
+            else -> origins.firstOrNull().orEmpty()
+        }
+
+        val meta = ARABIC_META[id]
+        return OfmExtensionEntry(
+            id = id,
+            name = name,
+            arabicTitle = meta?.arTitle ?: name,
+            arabicDescription = meta?.arDesc ?: desc,
+            version = version,
+            kind = kind,
+            description = desc,
+            author = author,
+            sha256 = digest,
+            builtIn = false,
+            installed = defaultInstalled,
+            enabled = defaultEnabled,
+            configFields = configFields,
+            secretKeys = actionableSecrets,
+            seedModels = seeds,
+            defaultWire = defaultWire,
+            defaultBaseUrl = defaultBaseUrl,
+            networkOrigins = origins,
+            sourceOrigin = sourceOrigin,
+            schemaVersion = schemaVersion,
+            supportsDeviceAuth = id == "copilot"
+        )
+    }
+
+    private fun defaultSeedsForPackage(id: String, manifest: JSONObject): List<AggregateModelSeed> {
+        return when (id) {
+            "v0" -> listOf(
+                AggregateModelSeed("v0-mini", "v0 Mini", 131072, vision = false, reasoning = false),
+                AggregateModelSeed("v0-pro", "v0 Pro", 131072, vision = false, reasoning = true),
+                AggregateModelSeed("v0-max", "v0 Max", 131072, vision = false, reasoning = true),
+                AggregateModelSeed("v0-max-fast", "v0 Max Fast", 131072, vision = false, reasoning = false)
+            )
+            "gumloop" -> GUMLOOP_MODEL_ROUTES.keys.map { mId ->
+                AggregateModelSeed(
+                    id = mId,
+                    name = mId.uppercase(),
+                    contextWindow = 131072,
+                    vision = mId.contains("gemma"),
+                    reasoning = mId.contains("glm") || mId.contains("kimi") || mId.contains("deepseek")
+                )
+            }
+            "copilot" -> listOf(
+                AggregateModelSeed("gpt-4.1", "Copilot GPT-4.1", 128000, vision = true, reasoning = false),
+                AggregateModelSeed("gpt-4o", "Copilot GPT-4o", 128000, vision = true, reasoning = false),
+                AggregateModelSeed("claude-sonnet-4", "Copilot Claude Sonnet 4", 200000, vision = true, reasoning = true),
+                AggregateModelSeed("o3-mini", "Copilot o3-mini", 200000, vision = false, reasoning = true),
+                AggregateModelSeed("gemini-2.5-pro", "Copilot Gemini 2.5 Pro", 1000000, vision = true, reasoning = true)
+            )
+            "grok" -> listOf(
+                AggregateModelSeed("grok-3", "Grok 3", 131072, vision = true, reasoning = true),
+                AggregateModelSeed("grok-3-mini", "Grok 3 Mini", 131072, vision = false, reasoning = true)
+            )
+            "zcode" -> listOf(
+                AggregateModelSeed("glm-5", "ZCode GLM-5", 131072, vision = true, reasoning = true),
+                AggregateModelSeed("glm-4.7", "ZCode GLM-4.7", 131072, vision = false, reasoning = true)
+            )
+            "autoclaw" -> listOf(
+                AggregateModelSeed("autoglm-chat", "AutoClaw AutoGLM", 131072, vision = true, reasoning = true)
+            )
+            "agnes" -> listOf(
+                AggregateModelSeed("agnes-default", "Agnes Cloud Model", 131072, vision = true, reasoning = true)
+            )
+            "atomcode" -> listOf(
+                AggregateModelSeed("atomcode-coding", "AtomCode CodingPlan", 131072, vision = false, reasoning = true)
+            )
+            else -> {
+                val parsed = ArrayList<AggregateModelSeed>()
+                val providers = manifest.optJSONArray("providers")
+                    ?: manifest.optJSONObject("contributes")?.optJSONArray("providers")
+                    ?: JSONArray()
+                for (pIdx in 0 until providers.length()) {
+                    val pr = providers.optJSONObject(pIdx) ?: continue
+                    val models = pr.optJSONArray("models") ?: JSONArray()
+                    for (mIdx in 0 until models.length()) {
+                        val m = models.optJSONObject(mIdx) ?: continue
+                        val rawId = m.optString("upstreamId", m.optString("id", "")).trim()
+                        if (rawId.isNotEmpty()) {
+                            parsed.add(
+                                AggregateModelSeed(
+                                    id = rawId.substringAfter('/'),
+                                    name = m.optString("name", rawId),
+                                    contextWindow = 131072,
+                                    vision = false,
+                                    reasoning = false
+                                )
+                            )
+                        }
+                    }
+                }
+                parsed
+            }
+        }
+    }
 
     fun parseRegistryJson(jsonText: String): List<OfmExtensionEntry> {
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
@@ -232,7 +583,6 @@ object ExtensionEngine {
                 if (s.isNotEmpty()) secrets.add(s)
             }
 
-            // Allow configuring custom bridgeUrl for Community Bridge extensions on Android/LAN
             if ("bridgeToken" in secrets && configFields.none { it.key == "bridgeUrl" }) {
                 configFields.add(
                     0,
@@ -302,7 +652,9 @@ object ExtensionEngine {
                     seedModels = seeds,
                     defaultWire = if (id == "anthropic-compatible") "messages" else detectedWire,
                     defaultBaseUrl = defaultBaseUrl,
-                    networkOrigins = origins
+                    networkOrigins = origins,
+                    sourceOrigin = "marketplace",
+                    schemaVersion = 1
                 )
             )
         }
@@ -310,13 +662,138 @@ object ExtensionEngine {
     }
 
     /**
+     * Merges Built-in Core (5) + `v2.9.3` Native Bundle (22) + Official Marketplace (17)
+     * without duplicating overlapping IDs (`gemini-web` uses the newer `v1.1.0` `v2.9.3` package).
+     */
+    fun combineCatalogExtensions(
+        builtIn: List<OfmExtensionEntry>,
+        nativeV293: List<OfmExtensionEntry>,
+        marketplace: List<OfmExtensionEntry>
+    ): List<OfmExtensionEntry> {
+        val byId = LinkedHashMap<String, OfmExtensionEntry>()
+        for (b in builtIn) byId[b.id] = b
+        for (n in nativeV293) byId[n.id] = n
+        for (m in marketplace) {
+            if (!byId.containsKey(m.id)) {
+                byId[m.id] = m
+            }
+        }
+        return byId.values.toList()
+    }
+
+    // =========================================================================
+    // GitHub Copilot Device OAuth (`copilot/protocol.mjs` from v2.9.3 bundle)
+    // =========================================================================
+
+    fun startCopilotDeviceFlow(httpClient: OkHttpClient, githubDomain: String = "github.com"): CopilotDeviceCodeSession {
+        val cleanDomain = githubDomain.trim().ifBlank { "github.com" }
+        val form = FormBody.Builder()
+            .add("client_id", COPILOT_CLIENT_ID)
+            .add("scope", "read:user")
+            .build()
+        val req = Request.Builder()
+            .url("https://$cleanDomain/login/device/code")
+            .header("accept", "application/json")
+            .header("user-agent", "GitHubCopilotChat/0.68.0")
+            .post(form)
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw RuntimeException("GitHub Device Flow HTTP ${resp.code}: ${body.take(180)}")
+            }
+            val json = JSONObject(body)
+            return CopilotDeviceCodeSession(
+                deviceCode = json.getString("device_code"),
+                userCode = json.getString("user_code"),
+                verificationUri = json.optString("verification_uri", "https://$cleanDomain/login/device"),
+                intervalSeconds = json.optInt("interval", 5).coerceAtLeast(5),
+                expiresInSeconds = json.optInt("expires_in", 900)
+            )
+        }
+    }
+
+    /**
+     * Polls GitHub once for the OAuth access token. Returns:
+     * - non-null token when authorized
+     * - null when still `authorization_pending` / `slow_down`
+     * - throws on expired/denied
+     */
+    fun pollCopilotDeviceTokenOnce(
+        httpClient: OkHttpClient,
+        deviceCode: String,
+        githubDomain: String = "github.com"
+    ): String? {
+        val cleanDomain = githubDomain.trim().ifBlank { "github.com" }
+        val form = FormBody.Builder()
+            .add("client_id", COPILOT_CLIENT_ID)
+            .add("device_code", deviceCode)
+            .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+            .build()
+        val req = Request.Builder()
+            .url("https://$cleanDomain/login/oauth/access_token")
+            .header("accept", "application/json")
+            .header("user-agent", "GitHubCopilotChat/0.68.0")
+            .post(form)
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            val json = JSONObject(body)
+            val token = json.optString("access_token", "").trim()
+            if (token.isNotEmpty()) return token
+            return when (val err = json.optString("error", "")) {
+                "authorization_pending", "slow_down" -> null
+                else -> throw RuntimeException(
+                    json.optString("error_description", err.ifEmpty { "OAuth failed" })
+                )
+            }
+        }
+    }
+
+    /**
+     * Exchanges `githubToken` for a short-lived Copilot inference bearer token via
+     * `GET https://api.github.com/copilot_internal/v2/token`.
+     */
+    fun exchangeCopilotInferenceToken(
+        httpClient: OkHttpClient,
+        githubToken: String,
+        githubDomain: String = "github.com"
+    ): String {
+        val cleanDomain = githubDomain.trim().ifBlank { "github.com" }
+        val req = Request.Builder()
+            .url("https://api.$cleanDomain/copilot_internal/v2/token")
+            .header("authorization", "Bearer $githubToken")
+            .header("accept", "application/json")
+            .header("user-agent", "GitHubCopilotChat/0.68.0")
+            .header("editor-version", "vscode/1.140.0")
+            .header("editor-plugin-version", "copilot-chat/0.68.0")
+            .header("copilot-integration-id", "vscode-chat")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw RuntimeException("Copilot token exchange HTTP ${resp.code}: ${body.take(180)}")
+            }
+            val token = JSONObject(body).optString("token", "").trim()
+            if (token.isEmpty()) throw RuntimeException("Empty Copilot inference token")
+            return token
+        }
+    }
+
+    // =========================================================================
+    // Catalog & Runtime Hooks
+    // =========================================================================
+
+    /**
      * Builds catalog ModelEntry rows contributed by enabled Channel extensions
-     * (excluding `kilo-free` which is already served natively by `KILO_FREE`).
+     * (excluding `kilo-free` and `zen-free` which are already served natively by free lanes).
      */
     fun buildExtensionChannelModels(extensions: List<OfmExtensionEntry>): List<ModelEntry> {
         val out = ArrayList<ModelEntry>()
         for (ext in extensions) {
-            if (!ext.installed || !ext.enabled || ext.kind != "channel" || ext.id == "kilo-free") continue
+            if (!ext.installed || !ext.enabled || ext.kind != "channel") continue
+            if (ext.id == "kilo-free" || ext.id == "zen-free") continue
             val needsSecret = ext.secretKeys.isNotEmpty()
             val hasSecret = ext.secretKeys.all { k -> !ext.secretValues[k].isNullOrBlank() }
             if (needsSecret && !hasSecret) continue
@@ -351,9 +828,6 @@ object ExtensionEngine {
         return out
     }
 
-    /**
-     * Executes `model-filter` (`onModels` hook): hides models matching comma-separated substrings.
-     */
     fun applyModelFilters(models: List<ModelEntry>, extensions: List<OfmExtensionEntry>): List<ModelEntry> {
         val filterExt = extensions.firstOrNull { it.id == "model-filter" && it.installed && it.enabled }
             ?: return models
@@ -369,9 +843,6 @@ object ExtensionEngine {
         }
     }
 
-    /**
-     * Executes `output-cleaner`, `context-compression`, and `context-folding` on chat messages.
-     */
     fun preprocessConversationHistory(
         messages: List<ChatMessage>,
         extensions: List<OfmExtensionEntry>
@@ -386,7 +857,6 @@ object ExtensionEngine {
         }
 
         if ("context-compression" in activeIds && working.size > 2) {
-            // Protect the latest user turn; compact bulky diffs/logs in older turns
             val lastIdx = working.lastIndex
             working = working.mapIndexed { idx, m ->
                 if (idx == lastIdx || m.content.length < 1800) m
@@ -457,9 +927,6 @@ object ExtensionEngine {
         return if (joined.length <= text.length) joined else text
     }
 
-    /**
-     * Executes `system-prompt` and `param-override` (`onRequest` JSON hooks).
-     */
     fun applyBodyEnhancements(
         body: JSONObject,
         wire: String,
@@ -520,8 +987,8 @@ object ExtensionEngine {
     }
 
     /**
-     * Executes `web-search` and `history-recall` before dispatching a chat turn.
-     * Supports both `[search]` / `[بحث]` prefix AND the one-tap 🌐 Web Search toggle in Chat UI!
+     * Executes `web-search`, `tools-search1api` (v2.9.3), `history-recall`, and v2.9.3 memory middlewares
+     * (`middleware-aelios`, `middleware-nowledge-mem`, `middleware-respire-memory`).
      */
     fun augmentLatestUserTurn(
         rawUserText: String,
@@ -536,10 +1003,12 @@ object ExtensionEngine {
         val cleanQuery = rawUserText.replaceFirst(SEARCH_PREFIX_RE, "").trim()
         val extraBlocks = ArrayList<String>()
 
-        // 1. Multi-source Web Search (`web-search` extension or explicit 🌐 button)
-        val shouldSearch = (forceWebSearch || (hasPrefix && "web-search" in activeById)) && cleanQuery.isNotEmpty()
+        // 1. Live Web Search (`web-search` + `tools-search1api` from v2.9.3)
+        val search1ApiKey = activeById["tools-search1api"]?.secretValues?.get("apiKey").orEmpty().trim()
+        val shouldSearch = (forceWebSearch || (hasPrefix && ("web-search" in activeById || "tools-search1api" in activeById))) &&
+            cleanQuery.isNotEmpty()
         if (shouldSearch) {
-            val snippets = performLiveWebSearch(cleanQuery, httpClient)
+            val snippets = performLiveWebSearch(cleanQuery, search1ApiKey, httpClient)
             if (snippets.isNotBlank()) {
                 extraBlocks.add(
                     "<web_search_results query=\"${cleanQuery.take(120)}\">\n$snippets\n</web_search_results>\n" +
@@ -548,11 +1017,15 @@ object ExtensionEngine {
             }
         }
 
-        // 2. Local History Recall (`history-recall` extension)
-        if ("history-recall" in activeById && cleanQuery.length >= 12) {
+        // 2. Local History & Memory Recall (`history-recall` + v2.9.3 `middleware-respire-memory` / `middleware-aelios` / `middleware-nowledge-mem`)
+        val memoryRecallActive = "history-recall" in activeById ||
+            "middleware-respire-memory" in activeById ||
+            "middleware-aelios" in activeById ||
+            "middleware-nowledge-mem" in activeById
+        if (memoryRecallActive && cleanQuery.length >= 12) {
             val recalled = recallLocalHistory(cleanQuery, currentConvId, allConversations)
             if (recalled.isNotBlank()) {
-                extraBlocks.add("<local_history_reference>\n$recalled\n</local_history_reference>")
+                extraBlocks.add("<ofm_memory_recall>\n$recalled\n</ofm_memory_recall>")
             }
         }
 
@@ -560,18 +1033,54 @@ object ExtensionEngine {
         return "${cleanQuery.ifEmpty { rawUserText }}\n\n${extraBlocks.joinToString("\n\n")}"
     }
 
-    private fun performLiveWebSearch(query: String, client: OkHttpClient): String {
+    private fun performLiveWebSearch(
+        query: String,
+        search1ApiKey: String,
+        client: OkHttpClient
+    ): String {
         val results = ArrayList<String>()
+
+        // Source 0 (`v2.9.3` `tools-search1api`): when configured, query Search1API first
+        if (search1ApiKey.isNotEmpty()) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("query", query.take(300))
+                    .put("search_service", "google")
+                    .put("max_results", 4)
+                    .toString()
+                val req = Request.Builder()
+                    .url("https://api.search1api.com/search")
+                    .header("authorization", "Bearer $search1ApiKey")
+                    .header("content-type", "application/json")
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val r = arr.optJSONObject(i) ?: continue
+                            val title = r.optString("title", "")
+                            val snippet = r.optString("content", r.optString("snippet", "")).trim()
+                            val link = r.optString("link", "")
+                            if (title.isNotEmpty() && snippet.isNotEmpty()) {
+                                results.add("- [Search1API $link] $title: ${snippet.take(240)}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         val encoded = URLEncoder.encode(query.take(160), "UTF-8")
         val hasArabic = query.any { it in '\u0600'..'\u06FF' }
         val wikiLang = if (hasArabic) "ar" else "en"
 
-        // Source 1: Wikipedia Search API (fast, reliable, zero key, supports Arabic & English)
+        // Source 1: Wikipedia Search API
         runCatching {
             val url = "https://$wikiLang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&utf8=1&format=json&srlimit=4"
             val req = Request.Builder()
                 .url(url)
-                .header("user-agent", "OurFreeModel-Android/2.9.6")
+                .header("user-agent", "OurFreeModel-Android/2.9.7")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -597,7 +1106,7 @@ object ExtensionEngine {
             val url = "https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1"
             val req = Request.Builder()
                 .url(url)
-                .header("user-agent", "OurFreeModel-Android/2.9.6")
+                .header("user-agent", "OurFreeModel-Android/2.9.7")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -617,7 +1126,7 @@ object ExtensionEngine {
             }
         }
 
-        return results.take(6).joinToString("\n")
+        return results.take(7).joinToString("\n")
     }
 
     private fun recallLocalHistory(
@@ -645,7 +1154,7 @@ object ExtensionEngine {
             }
         }
         return hits.sortedByDescending { it.first }
-            .take(2)
+            .take(3)
             .joinToString("\n") { it.second }
     }
 }

@@ -13,6 +13,7 @@ import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
 import io.ebonyvinyl.ofm.mobile.engine.ExtensionEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
 import io.ebonyvinyl.ofm.mobile.engine.OpenCodeWire
+import io.ebonyvinyl.ofm.mobile.engine.TgzPackageImporter
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
@@ -20,6 +21,7 @@ import io.ebonyvinyl.ofm.mobile.model.ChatAttachment
 import io.ebonyvinyl.ofm.mobile.model.ChatConversation
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
+import io.ebonyvinyl.ofm.mobile.model.ImportedTgzReceipt
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
@@ -30,6 +32,7 @@ import io.ebonyvinyl.ofm.mobile.model.UsageRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +57,10 @@ data class OfmUiState(
     val isStreamingChat: Boolean = false,
     val isRefreshingCatalog: Boolean = false,
     val isSyncingExtensions: Boolean = false,
+    val isImportingTgz: Boolean = false,
+    val tgzReceipt: ImportedTgzReceipt = ImportedTgzReceipt(),
+    val copilotDeviceCode: ExtensionEngine.CopilotDeviceCodeSession? = null,
+    val isPollingCopilotAuth: Boolean = false,
     val probingModelIds: Set<String> = emptySet(),
     val gatewayRunning: Boolean = false,
     val gatewayLocalPort: Int = 18900,
@@ -78,6 +85,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<OfmUiState> = _uiState.asStateFlow()
 
     private var activeChatJob: Job? = null
+    private var copilotAuthJob: Job? = null
 
     init {
         OpenCodeWire.hydratePersistedSessions(
@@ -92,6 +100,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         val loadedSettings = store.loadSettings()
         val loadedProviders = store.loadProviders()
         val loadedExtensions = store.loadExtensions()
+        val loadedTgzReceipt = store.loadTgzReceipt()
         builtInProviderIds = CatalogEngine.parseProvidersRegistry(
             runCatching { store.loadAssetText("providers_registry.json") }.getOrDefault("[]")
         ).map { it.id }.toSet()
@@ -129,6 +138,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             freeModels = cachedFree,
             providers = loadedProviders,
             extensions = loadedExtensions,
+            tgzReceipt = loadedTgzReceipt,
             combos = loadedCombos,
             allModels = initialAll,
             conversations = loadedConvs,
@@ -425,6 +435,157 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun importTgzFromUri(uri: Uri) {
+        if (_uiState.value.isImportingTgz) return
+        _uiState.update { it.copy(isImportingTgz = true) }
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val resolver = ctx.contentResolver
+            val isAr = _uiState.value.settings.language == "ar"
+
+            var fileName = "ofm-package.tgz"
+            runCatching {
+                resolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
+                    }
+                }
+            }
+
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val stream = resolver.openInputStream(uri)
+                        ?: throw IllegalArgumentException("تعذر فتح الملف المختار")
+                    stream.use { TgzPackageImporter.importFromStream(it, fileName) }
+                }
+            }.onSuccess { result ->
+                _uiState.update { state ->
+                    val existingById = state.extensions.associateBy { it.id }.toMutableMap()
+                    for (imp in result.extensions) {
+                        val prev = existingById[imp.id]
+                        existingById[imp.id] = if (prev != null && !prev.builtIn) {
+                            prev.copy(
+                                version = imp.version,
+                                sha256 = imp.sha256.ifBlank { prev.sha256 },
+                                sourceOrigin = "imported-tgz",
+                                installed = prev.installed || imp.installed || result.extensions.size == 1,
+                                enabled = prev.enabled || imp.enabled || result.extensions.size == 1
+                            )
+                        } else if (prev == null) {
+                            imp
+                        } else {
+                            prev
+                        }
+                    }
+                    val nextList = existingById.values.toList()
+                    store.saveExtensions(nextList)
+                    store.saveTgzReceipt(result.receipt)
+                    val all = assembleAllModels(state.freeModels, state.providers, state.combos, nextList)
+                    val msg = if (isAr) {
+                        "تم استيراد ${result.receipt.sourceFileName} بنجاح (${result.receipt.packageCount} حزمة مدمجة · v${result.receipt.packageVersion})"
+                    } else {
+                        "Imported ${result.receipt.sourceFileName} (${result.receipt.packageCount} packages · v${result.receipt.packageVersion})"
+                    }
+                    state.copy(
+                        extensions = nextList,
+                        allModels = all,
+                        tgzReceipt = result.receipt,
+                        isImportingTgz = false,
+                        statusBanner = msg
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        isImportingTgz = false,
+                        statusBanner = if (isAr) {
+                            "فشل استيراد ملف .tgz: ${err.message}"
+                        } else {
+                            "Failed to import .tgz: ${err.message}"
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun startCopilotDeviceSignIn() {
+        copilotAuthJob?.cancel()
+        _uiState.update { it.copy(isPollingCopilotAuth = true, copilotDeviceCode = null) }
+        copilotAuthJob = viewModelScope.launch {
+            val s = _uiState.value
+            val isAr = s.settings.language == "ar"
+            val client = transport.httpClientFor(s.settings)
+            val session = runCatching {
+                withContext(Dispatchers.IO) { ExtensionEngine.startCopilotDeviceFlow(client) }
+            }.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isPollingCopilotAuth = false,
+                        statusBanner = if (isAr) "تعذر بدء تفويض GitHub: ${err.message}" else "GitHub Auth error: ${err.message}"
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(copilotDeviceCode = session) }
+            val deadline = System.currentTimeMillis() + (session.expiresInSeconds * 1000L)
+            while (System.currentTimeMillis() < deadline) {
+                delay(session.intervalSeconds * 1000L)
+                val tokResult = runCatching {
+                    withContext(Dispatchers.IO) {
+                        ExtensionEngine.pollCopilotDeviceTokenOnce(client, session.deviceCode)
+                    }
+                }
+                val token = tokResult.getOrNull()
+                if (!token.isNullOrBlank()) {
+                    _uiState.update { state ->
+                        val updated = state.extensions.map { ext ->
+                            if (ext.id == "copilot") {
+                                ext.copy(
+                                    installed = true,
+                                    enabled = true,
+                                    secretValues = ext.secretValues + ("githubToken" to token)
+                                )
+                            } else ext
+                        }
+                        store.saveExtensions(updated)
+                        val all = assembleAllModels(state.freeModels, state.providers, state.combos, updated)
+                        state.copy(
+                            extensions = updated,
+                            allModels = all,
+                            copilotDeviceCode = null,
+                            isPollingCopilotAuth = false,
+                            statusBanner = if (isAr) {
+                                "تم ربط حساب GitHub Copilot وتفعيل نماذجه بنجاح!"
+                            } else {
+                                "GitHub Copilot connected & models enabled!"
+                            }
+                        )
+                    }
+                    return@launch
+                }
+                if (tokResult.isFailure) {
+                    _uiState.update {
+                        it.copy(
+                            copilotDeviceCode = null,
+                            isPollingCopilotAuth = false,
+                            statusBanner = tokResult.exceptionOrNull()?.message
+                        )
+                    }
+                    return@launch
+                }
+            }
+            _uiState.update { it.copy(copilotDeviceCode = null, isPollingCopilotAuth = false) }
+        }
+    }
+
+    fun cancelCopilotDeviceSignIn() {
+        copilotAuthJob?.cancel()
+        _uiState.update { it.copy(copilotDeviceCode = null, isPollingCopilotAuth = false) }
     }
 
     // --- Catalog & Probing ---

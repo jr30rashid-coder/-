@@ -4,6 +4,7 @@ import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
 import io.ebonyvinyl.ofm.mobile.engine.ExtensionEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
 import io.ebonyvinyl.ofm.mobile.engine.OpenCodeWire
+import io.ebonyvinyl.ofm.mobile.engine.TgzPackageImporter
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
@@ -17,7 +18,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Base64
+import java.util.zip.GZIPOutputStream
 
 class OfmWireAndCatalogTest {
 
@@ -178,6 +183,73 @@ class OfmWireAndCatalogTest {
             settings = AppSettings(autoFailoverEnabled = true)
         )
         assertEquals(listOf("deepseek-v4.1-flash-free", "kilo-auto/free"), chain.map { it.id })
+    }
+
+    @Test
+    fun `v2_9_3 native bundle asset loads all 22 packages and tgz importer parses tar_gz archives`() {
+        val v293Json = readAssetFile("ofm_native_v293_bundle.json")
+        val nativePkgs = ExtensionEngine.parseNativeV293BundleJson(v293Json)
+        assertEquals("Expected all 22 packages from ebony-vinyl-dsh-our-free-model-2.9.3.tgz", 22, nativePkgs.size)
+        val ids = nativePkgs.map { it.id }.toSet()
+        assertTrue(ids.containsAll(listOf("copilot", "v0", "gumloop", "grok", "tools-search1api", "zen-free", "middleware-respire-memory")))
+
+        val marketplace = ExtensionEngine.parseRegistryJson(readAssetFile("extensions_registry.json"))
+        val combined = ExtensionEngine.combineCatalogExtensions(
+            ExtensionEngine.builtInCoreExtensions(),
+            nativePkgs,
+            marketplace
+        )
+        // 5 built-in + 22 v2.9.3 native + 16 non-overlapping marketplace (gemini-web upgraded to v1.1.0) = 43
+        assertEquals(43, combined.size)
+
+        // Verify TgzPackageImporter parses a synthetic `.tgz` matching `ebony-vinyl-dsh-our-free-model-2.9.3.tgz`
+        val pluginManifest = """{"id":"v0","version":"0.1.0","name":"Vercel v0","kind":"provider","permissions":{"secrets":["apiKey"]}}"""
+        val archiveObj = JSONObject()
+            .put("format", "ofm-native-archive/1")
+            .put("bundleDigest", "52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4")
+            .put(
+                "files",
+                JSONArray().put(
+                    JSONObject()
+                        .put("path", "bundles/52dc82/packages/v0/0.1.0/files/ofm-plugin.json")
+                        .put("base64", Base64.getEncoder().encodeToString(pluginManifest.toByteArray()))
+                )
+            )
+        val innerGz = ByteArrayOutputStream().also { bos ->
+            GZIPOutputStream(bos).use { it.write(archiveObj.toString().toByteArray()) }
+        }.toByteArray()
+
+        val pkgJsonBytes = """{"name":"@ebony-vinyl/dsh-our-free-model","version":"2.9.3"}""".toByteArray()
+        val tarStream = ByteArrayOutputStream()
+        writeTarEntry(tarStream, "package/package.json", pkgJsonBytes)
+        writeTarEntry(tarStream, "package/vendor/ofm-native/52dc82d9.json.gz", innerGz)
+        tarStream.write(ByteArray(1024)) // EOF blocks
+
+        val tgzBytes = ByteArrayOutputStream().also { bos ->
+            GZIPOutputStream(bos).use { it.write(tarStream.toByteArray()) }
+        }.toByteArray()
+
+        val imported = TgzPackageImporter.importFromStream(
+            ByteArrayInputStream(tgzBytes),
+            "ebony-vinyl-dsh-our-free-model-2.9.3.tgz"
+        )
+        assertEquals("@ebony-vinyl/dsh-our-free-model", imported.receipt.packageName)
+        assertEquals("2.9.3", imported.receipt.packageVersion)
+        assertEquals(1, imported.extensions.size)
+        assertEquals("v0", imported.extensions.first().id)
+    }
+
+    private fun writeTarEntry(out: ByteArrayOutputStream, name: String, data: ByteArray) {
+        val header = ByteArray(512)
+        val nameBytes = name.toByteArray(Charsets.UTF_8)
+        System.arraycopy(nameBytes, 0, header, 0, minOf(nameBytes.size, 100))
+        val sizeOctal = "%011o".format(data.size).toByteArray(Charsets.US_ASCII)
+        System.arraycopy(sizeOctal, 0, header, 124, sizeOctal.size)
+        header[156] = '0'.code.toByte()
+        out.write(header)
+        out.write(data)
+        val pad = (512 - (data.size % 512)) % 512
+        if (pad > 0) out.write(ByteArray(pad))
     }
 
     @Test

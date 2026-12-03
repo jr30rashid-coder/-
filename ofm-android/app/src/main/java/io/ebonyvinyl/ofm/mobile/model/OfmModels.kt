@@ -142,7 +142,10 @@ data class OfmExtensionEntry(
     val seedModels: List<AggregateModelSeed> = emptyList(),
     val defaultWire: String = "chat",
     val defaultBaseUrl: String = "",
-    val networkOrigins: List<String> = emptyList()
+    val networkOrigins: List<String> = emptyList(),
+    val sourceOrigin: String = "marketplace", // "builtin", "v293-native", "marketplace", "imported-tgz"
+    val schemaVersion: Int = 1,
+    val supportsDeviceAuth: Boolean = false
 ) {
     fun effectiveConfig(key: String): String {
         val saved = configValues[key]
@@ -150,6 +153,16 @@ data class OfmExtensionEntry(
         return configFields.firstOrNull { it.key == key }?.defaultValue.orEmpty()
     }
 }
+
+data class ImportedTgzReceipt(
+    val packageName: String = "@ebony-vinyl/dsh-our-free-model",
+    val packageVersion: String = "2.9.3",
+    val bundleDigest: String = "",
+    val packageCount: Int = 0,
+    val sourceFileName: String = "ebony-vinyl-dsh-our-free-model-2.9.3.tgz",
+    val importedAtMs: Long = 0L,
+    val builtInPreloaded: Boolean = true
+)
 
 data class UsageRecord(
     val id: String = UUID.randomUUID().toString(),

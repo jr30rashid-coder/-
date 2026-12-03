@@ -200,6 +200,9 @@ fun OfmMobileRoot(vm: OfmViewModel) {
                         2 -> ExtensionsScreen(
                             state = state,
                             onSyncMarketplace = vm::syncExtensionsMarketplace,
+                            onImportTgzUri = vm::importTgzFromUri,
+                            onStartCopilotAuth = vm::startCopilotDeviceSignIn,
+                            onCancelCopilotAuth = vm::cancelCopilotDeviceSignIn,
                             onToggleEnabled = vm::toggleExtensionEnabled,
                             onInstallOrRemove = vm::installOrRemoveExtension,
                             onSaveExtensionSettings = vm::saveExtensionSettings

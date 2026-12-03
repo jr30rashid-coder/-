@@ -64,23 +64,23 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out dist-apk/OurFreeModel-Android-v2.9.6.apk \
+            --out dist-apk/OurFreeModel-Android-v2.9.7.apk \
             "$APK_SRC"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.6.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.7.apk
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.6.apk)
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.7.apk)
           echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
 
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.6.apk)
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.7.apk)
           LAUNCHABLE_LINE=$(echo "$BADGING" | grep "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'")
           echo "::notice title=LaunchableActivityVerified::$LAUNCHABLE_LINE"
 
-          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.6.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
+          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.7.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
 
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.6.apk > dist-apk/SHA256SUMS.txt
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.7.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
 
       - name: Enable KVM for Hardware-Accelerated Android Emulator
@@ -102,9 +102,9 @@ jobs:
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.6-APK
+          name: OurFreeModel-Android-v2.9.7-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.6.apk
+            dist-apk/OurFreeModel-Android-v2.9.7.apk
             dist-apk/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -112,14 +112,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="ofm-mobile-v2.9.6"
-          TITLE="OFM — نماذجنا المجانية v2.9.6 (إضافة مركز الملحقات الرسمي بالكامل + إرفاق الصور والملفات والبحث المباشر)"
-          NOTES="✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` ومحاكي أندرويد 14 الحقيقي.\n\n### الجديد في \`v2.9.6\`:\n1. **مركز ملحقات وإضافات OFM الكامل (تبويب «الملحقات» الجديد — 22 ملحقاً):**\n   - دمج جميع الـ **17 ملحقاً رسمياً** من مستودع \`Ebony-Vinyl/ofm-extensions\` مع تحقق \`SHA-256\` ومزامنة حية من المتجر، بالإضافة إلى **5 ملحقات أساسية مدمجة**.\n   - تشغيل أصيل على أندرويد لملحقات التحسين: **البحث المباشر في الويب (\`web-search\`)**، **استدعاء ذاكرة المحادثات (\`history-recall\`)**، **ضغط السياق الذكي RTK (\`context-compression\`)**، **منظّف المخرجات (\`output-cleaner\`)**، **طيّ السياق (\`context-folding\`)**، **توجيه النظام الشامل (\`system-prompt\`)**، **فلتر إخفاء النماذج (\`model-filter\`)**، و**تقييد المعاملات (\`param-override\`)**، إضافة إلى ملحقات القنوات الإضافية.\n2. **إرفاق الصور والملفات والبحث المباشر داخل المحادثة:**\n   - زر **«إرفاق صورة (VL)»** مع ضغط ذكي وعرض مصغّرات الصور وإرسالها بصيغة الرؤية المتعددة الوسائط لجميع البروتوكولات (\`Chat\` / \`Responses\` / \`Messages\`) وتوجيه تلقائي لنماذج الرؤية.\n   - زر **«إرفاق ملف/كود»** لقراءة الملفات النصية والبرمجية وإدراجها في المحادثة.\n   - زر **«بحث ويب مباشر»** بنقرة واحدة لجلب نتائج حية من ويكيبيديا العربية/الإنجليزية و DuckDuckGo بدون الحاجة لأي مفتاح.\n3. **يشمل كافة إصلاحات \`v2.9.5\`:** فلترة نماذج Kilo المجانية النشطة فقط (\`isFree == true\`)، التبديل الذكي التلقائي عند خطأ \`429\`، وتحديث مباشر فوق النسخة المثبتة."
+          TAG="ofm-mobile-v2.9.7"
+          TITLE="OFM — نماذجنا المجانية v2.9.7 (دمج حزمة ebony-vinyl-dsh-our-free-model-2.9.3.tgz الكاملة + مستورد .tgz المباشر)"
+          NOTES="✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` ومحاكي أندرويد 14 الحقيقي.\n\n### الجديد في \`v2.9.7\`:\n1. **دمج حزمة \`ebony-vinyl-dsh-our-free-model-2.9.3.tgz\` بالكامل (أرشيف \`vendor/ofm-native\` — 22 حزمة API v3 جديدة، ليصبح الإجمالي 43 ملحقاً متكاملاً):**\n   - **\`copilot\` (GitHub Copilot Device OAuth):** تسجيل دخول مباشر عبر رمز الجهاز من الهاتف وتفعيل نماذج Copilot.\n   - **\`v0\` (Vercel v0):** دعم بروتوكول \`v0-private-chat/1\` لنماذج \`v0-mini\` / \`v0-pro\` / \`v0-max\`.\n   - **\`gumloop\`:** تشغيل نماذج GLM-5.3 و Kimi-K3 و DeepSeek-V4.1 عبر بوابة Gumloop.\n   - **\`tools-search1api\`:** بحث متقدم في الويب والأخبار والأبحاث مدمج مع زر البحث المباشر.\n   - **\`grok\`، \`zcode\`، \`autoclaw\`، \`agnes\`، \`atomcode\`، \`gemini-web v1.1.0\`، \`zen-free\`**، وقنوات \`qoder\` و \`trae\` و \`raccoon\` و \`kiro\` و \`joycode\` و \`kimi-work\` و \`zed\`.\n   - **3 ملحقات ذاكرة طويلة المدى (\`middleware-respire-memory\`، \`middleware-aelios\`، \`middleware-nowledge-mem\`).**\n2. **مستورد ملفات \`.tgz\` المباشر من الهاتف:** زر **«استيراد .tgz»** في تبويب الملحقات لقراءة وتثبيت ملف \`ebony-vinyl-dsh-our-free-model-2.9.3.tgz\` (أو أي إصدار مستقبلي بصيغة \`.tgz\`) مباشرة من ذاكرة الهاتف."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.6.apk dist-apk/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.7.apk dist-apk/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.6.apk dist-apk/SHA256SUMS.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.7.apk dist-apk/SHA256SUMS.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \

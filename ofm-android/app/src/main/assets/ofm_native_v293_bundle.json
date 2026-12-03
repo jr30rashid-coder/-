@@ -1,0 +1,1306 @@
+{
+  "package": "@ebony-vinyl/dsh-our-free-model",
+  "version": "2.9.3",
+  "format": "ofm-native-v293-android/1",
+  "bundleDigest": "52dc82d939b03c26ca1035820ac0b12bcefe7ceffbc56321dd15e2ae812011f4",
+  "packageLockSha256": "7d72dbc9c7f638a93f538b118b2abc7755a680e96640401325b55ac30671792d",
+  "packages": [
+    {
+      "id": "agnes",
+      "version": "0.1.0",
+      "name": "Agnes",
+      "description": "Agnes API and browser sign-in, account catalog, chat and profile-aware quota.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "82a04aab5657b4fd0df45723242e260e9839ac09cfea51b3586005a8068a1830",
+      "runtimeContentSha256": "f3b0e5d12ac37e10ab62e9a70b59bc251dbec857d3997959d143558223ca001f",
+      "permissions": {
+        "network": [
+          "https://apihub.agnes-ai.com",
+          "https://platform-backend.agnes-ai.com",
+          "https://platform.agnes-ai.com"
+        ],
+        "secrets": [
+          "apiKey",
+          "consoleToken",
+          "keyProfile"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "agnes",
+          "name": "Agnes",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "browser-plan",
+              "label": "Agnes browser sign-in (plan key)",
+              "kind": "browser"
+            },
+            {
+              "id": "browser-default",
+              "label": "Agnes browser sign-in (default key)",
+              "kind": "browser"
+            },
+            {
+              "id": "browser-enterprise",
+              "label": "Agnes browser sign-in (enterprise key)",
+              "kind": "browser"
+            },
+            {
+              "id": "api-key",
+              "label": "Agnes API key with optional console token",
+              "kind": "api-key"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "agy-cli",
+      "version": "0.1.0",
+      "name": "AGY CLI",
+      "description": "Run Antigravity subscription models through a locked, account-isolated AGY ACP helper with live models, quota and client tools.",
+      "author": "OFM contributors",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "18ba7cda19d27b1fa5e3ffa1f4208bec1db614749fc81969a5b0cd49f68fb287",
+      "runtimeContentSha256": "97c77afab79dbd69eddb190146784bbe7600ad14900d979d4878b14b92e71b59",
+      "permissions": {
+        "network": [
+          "https://accounts.google.com",
+          "https://oauth2.googleapis.com",
+          "https://cloudcode-pa.googleapis.com",
+          "https://daily-cloudcode-pa.googleapis.com",
+          "https://daily-cloudcode-pa.sandbox.googleapis.com"
+        ],
+        "secrets": [
+          "tokenFile",
+          "accountData"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "agy-cli",
+          "name": "AGY CLI / Antigravity",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "cli-login",
+              "label": "Google sign-in through the locked AGY CLI",
+              "kind": "browser"
+            },
+            {
+              "id": "selected-import",
+              "label": "Import an explicitly selected AGY sign-in",
+              "kind": "manual"
+            },
+            {
+              "id": "session-json",
+              "label": "Import a supplied AGY sign-in JSON",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "atomcode",
+      "version": "0.1.0",
+      "name": "AtomCode",
+      "description": "AtomGit CodingPlan provider with browser OAuth or selected CLI import, dynamic models, usage observations and idempotent plan claims.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "c9cbe419a25467f8a090365674f82dda4f1457f84b3f7b8f903bf7f6f526e1d8",
+      "runtimeContentSha256": "bd440647fc81134c4962622fcfa621c672d41919c149eb9b91c8395f5564c356",
+      "permissions": {
+        "network": [
+          "https://llm-api.atomgit.com",
+          "https://acs.atomgit.com",
+          "https://api.gitcode.com"
+        ],
+        "secrets": [
+          "accessToken",
+          "refreshToken",
+          "userId",
+          "userName"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "atomcode",
+          "name": "AtomCode",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "atomgit-browser-oauth",
+              "label": "Sign in with AtomGit",
+              "kind": "browser"
+            },
+            {
+              "id": "atomcode-cli-import",
+              "label": "Import a selected AtomCode CLI login",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "autoclaw",
+      "version": "1.0.0",
+      "name": "AutoClaw",
+      "description": "AutoClaw International Google/z.ai accounts and separate China SMS accounts with per-account model discovery, chat, credit balance and daily actions.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "7d47294befce088b73efb36bcfd26241aaef779a4c17f85853e033d0e7aea5e1",
+      "runtimeContentSha256": "07fe0cefaa4dfcf253fa0fb3ad7b837946e56888bde067974826380375172290",
+      "permissions": {
+        "network": [
+          "https://autoglm-api.autoglm.ai",
+          "https://autoglm-api.zhipuai.cn",
+          "https://autoglm-acceleration-api.zhipuai.cn"
+        ],
+        "secrets": [
+          "accessToken",
+          "refreshToken",
+          "deviceId",
+          "subject"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "autoclaw",
+          "name": "AutoClaw International",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "google-oauth",
+              "label": "Google browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "zai-oauth",
+              "label": "z.ai browser sign-in",
+              "kind": "browser"
+            }
+          ],
+          "models": []
+        },
+        {
+          "id": "autoclaw-cn",
+          "name": "AutoClaw China",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "sms",
+              "label": "Mainland China SMS code",
+              "kind": "form"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "copilot",
+      "version": "0.1.0",
+      "name": "GitHub Copilot extension",
+      "description": "GitHub device OAuth, short-lived Copilot tokens, account models, chat/Responses and exact quota windows.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "22816894bb83b46ef84c0b3b09739b7d0110cf6ff56753e73a1aadf48c005b17",
+      "runtimeContentSha256": "828854f7b0087b4bd6cf3d9d9821714f966dd2368ade312a7080e3a08516f574",
+      "permissions": {
+        "network": [
+          "https://github.com",
+          "https://api.github.com",
+          "https://api.githubcopilot.com"
+        ],
+        "secrets": [
+          "githubToken",
+          "copilotToken",
+          "githubDomain"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "github-copilot",
+          "name": "GitHub Copilot extension",
+          "operationKinds": [
+            "chat",
+            "responses"
+          ],
+          "authMethods": [
+            {
+              "id": "device-code",
+              "label": "GitHub Copilot device sign-in",
+              "kind": "device-code"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "gemini-web",
+      "version": "1.1.0",
+      "name": "Gemini Web",
+      "description": "Independent Gemini web temporary-chat protocol, explicit cookies or visitor account, live account picker and prompt tools.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "52faa0379287b8f781c65277dffd95b72d80148c5bc6420266f90f17937d5b83",
+      "runtimeContentSha256": "0c9302d7b827137260ae6db97795dd5b543b0a80dcd4ae94c03a6fbfbdc1ca26",
+      "permissions": {
+        "network": [
+          "https://gemini.google.com",
+          "https://accounts.google.com",
+          "http://127.0.0.1:19281"
+        ],
+        "secrets": [
+          "mode",
+          "psid",
+          "psidts",
+          "bridgeToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "gemini-web",
+          "name": "Gemini Web",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "manual-cookies",
+              "label": "Import your own Gemini session cookies",
+              "kind": "manual"
+            },
+            {
+              "id": "visitor",
+              "label": "Use Gemini as a visitor",
+              "kind": "form"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "grok",
+      "version": "0.1.0",
+      "name": "Grok",
+      "description": "Native Grok Build subscription authentication, live Responses models, hosted tools, allowance and explicit speech transcription.",
+      "author": "OFM contributors",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "dbb8d84e2c96bb7cbd9fcf298111e593d87548288de4024517e500262c0eb274",
+      "runtimeContentSha256": "c197716e2727318058ae8d26872dab1e26fc8243fc9e4946bc96f21ede100430",
+      "permissions": {
+        "network": [
+          "https://cli-chat-proxy.grok.com",
+          "https://api.x.ai",
+          "https://auth.x.ai",
+          "https://accounts.x.ai",
+          "https://grok.com",
+          "https://x.ai"
+        ],
+        "secrets": [
+          "accessToken",
+          "authFile",
+          "accountData"
+        ],
+        "storage": true
+      },
+      "config": [
+        {
+          "key": "xSearch",
+          "type": "toggle",
+          "label": "Offer native X search when tools are automatic",
+          "default": false
+        },
+        {
+          "key": "clientVersion",
+          "type": "text",
+          "label": "Reviewed Grok Build client version",
+          "default": "1.0.41"
+        }
+      ],
+      "providers": [
+        {
+          "id": "grok",
+          "name": "Grok",
+          "operationKinds": [
+            "chat",
+            "responses"
+          ],
+          "authMethods": [
+            {
+              "id": "cli-device",
+              "label": "Grok Build device sign-in",
+              "kind": "device-code"
+            },
+            {
+              "id": "selected-import",
+              "label": "Import an explicitly selected Grok sign-in",
+              "kind": "manual"
+            },
+            {
+              "id": "session-json",
+              "label": "Import supplied Grok Build or CPA xAI OAuth JSON",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "gumloop",
+      "version": "0.1.0",
+      "name": "Gumloop",
+      "description": "Gumloop API-key provider with per-account model discovery and OpenAI-compatible chat.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "2dbedd12a9ba1f974b78615a35be0e80b42e4ce81607aade009575361bdb0a2c",
+      "runtimeContentSha256": "648ae6efd49df508f3210a210673888a78731e3779e2a6bcda90d5d55bd5729e",
+      "permissions": {
+        "network": [
+          "https://api.gumloop.com",
+          "https://ws.gumloop.com"
+        ],
+        "secrets": [
+          "apiKey",
+          "userId",
+          "accountEmail"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "gumloop",
+          "name": "Gumloop",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "api-key",
+              "label": "Gumloop API key and user ID",
+              "kind": "api-key"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "joycode",
+      "version": "0.1.0",
+      "name": "JoyCode",
+      "description": "JoyCode account tickets, live account models and credits through the independent JD gateway adapter.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "22b0c2ea289c9d32e47cf7c74ca9231332120634748849a7004c6a48ac16ddb3",
+      "runtimeContentSha256": "c1f16f81e2a5b9a94f94e2779d8429d1e1183e343b3fd5865247f9a800974f8a",
+      "permissions": {
+        "network": [
+          "https://api-ai.jd.com",
+          "https://joycode.jd.com"
+        ],
+        "secrets": [
+          "ptKey",
+          "loginType",
+          "tenant",
+          "userId",
+          "orgFullName"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "joycode",
+          "name": "JoyCode",
+          "operationKinds": [
+            "chat",
+            "responses",
+            "messages"
+          ],
+          "authMethods": [
+            {
+              "id": "manual-ticket",
+              "label": "Import your JoyCode ptKey",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "kimi-work",
+      "version": "0.1.0",
+      "name": "Kimi Work",
+      "description": "Independent desktop Work subscription adapter with explicit selected-source import, live models, per-account Fast speed and shared membership usage.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "a09e40785274807bfaced16ea8abea6a095e1dc1576246b1db2320195090f076",
+      "runtimeContentSha256": "f3777ff17afb21e00c3a90f0a5bbd418339d1a4a51b44abb6cc915c72c4476a4",
+      "permissions": {
+        "network": [
+          "https://agent-gw.kimi.com",
+          "https://www.kimi.com",
+          "https://auth.kimi.com"
+        ],
+        "secrets": [
+          "selection",
+          "userId",
+          "workKey",
+          "membershipMode",
+          "deviceId",
+          "webAccess",
+          "webRefresh",
+          "membershipRetryAt",
+          "membershipProblem"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "kimi-work",
+          "name": "Kimi Work",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "desktop-import",
+              "label": "Import your selected Kimi desktop Work sign-in",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "kiro",
+      "version": "0.1.0",
+      "name": "Kiro",
+      "description": "Native Kiro subscription/API-key authentication, regional live models, credit usage and AWS event streaming.",
+      "author": "OFM contributors",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "54139bded6fd9fbfee578aa0431cda284919a05fe234b01a4683059cbb9270d3",
+      "runtimeContentSha256": "e4bdb26cdb18313ffbcf3e350c6b6ba94139d7ef2a37437c095c557c6ef85858",
+      "permissions": {
+        "network": [
+          "https://app.kiro.dev",
+          "https://runtime.us-east-1.kiro.dev",
+          "https://management.us-east-1.kiro.dev",
+          "https://prod.us-east-1.auth.desktop.kiro.dev",
+          "https://runtime.eu-central-1.kiro.dev",
+          "https://management.eu-central-1.kiro.dev",
+          "https://prod.eu-central-1.auth.desktop.kiro.dev",
+          "https://oidc.us-east-1.amazonaws.com",
+          "https://oidc.us-east-2.amazonaws.com",
+          "https://oidc.us-west-1.amazonaws.com",
+          "https://oidc.us-west-2.amazonaws.com",
+          "https://oidc.eu-central-1.amazonaws.com",
+          "https://oidc.eu-central-2.amazonaws.com",
+          "https://oidc.eu-west-1.amazonaws.com",
+          "https://oidc.eu-west-2.amazonaws.com",
+          "https://oidc.eu-west-3.amazonaws.com",
+          "https://oidc.eu-north-1.amazonaws.com",
+          "https://oidc.eu-south-1.amazonaws.com",
+          "https://oidc.eu-south-2.amazonaws.com",
+          "https://oidc.ap-east-1.amazonaws.com",
+          "https://oidc.ap-south-1.amazonaws.com",
+          "https://oidc.ap-south-2.amazonaws.com",
+          "https://oidc.ap-southeast-1.amazonaws.com",
+          "https://oidc.ap-southeast-2.amazonaws.com",
+          "https://oidc.ap-southeast-3.amazonaws.com",
+          "https://oidc.ap-southeast-4.amazonaws.com",
+          "https://oidc.ap-northeast-1.amazonaws.com",
+          "https://oidc.ap-northeast-2.amazonaws.com",
+          "https://oidc.ap-northeast-3.amazonaws.com",
+          "https://oidc.ca-central-1.amazonaws.com",
+          "https://oidc.ca-west-1.amazonaws.com",
+          "https://oidc.sa-east-1.amazonaws.com",
+          "https://oidc.af-south-1.amazonaws.com",
+          "https://oidc.me-south-1.amazonaws.com",
+          "https://oidc.me-central-1.amazonaws.com",
+          "https://oidc.il-central-1.amazonaws.com"
+        ],
+        "secrets": [
+          "accessToken",
+          "refreshToken",
+          "clientId",
+          "clientSecret",
+          "accountData"
+        ],
+        "storage": true
+      },
+      "config": [
+        {
+          "key": "region",
+          "type": "select",
+          "label": "Pin Kiro API region",
+          "default": null,
+          "options": [
+            "us-east-1",
+            "eu-central-1"
+          ]
+        }
+      ],
+      "providers": [
+        {
+          "id": "kiro",
+          "name": "Kiro",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "portal",
+              "label": "Kiro Google / GitHub browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "builder-id",
+              "label": "AWS Builder ID browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "identity-center",
+              "label": "IAM Identity Center browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "selected-import",
+              "label": "Import an explicitly selected Kiro sign-in",
+              "kind": "manual"
+            },
+            {
+              "id": "session-json",
+              "label": "Import a supplied Kiro sign-in JSON",
+              "kind": "manual"
+            },
+            {
+              "id": "api-key",
+              "label": "Kiro API key",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "middleware-aelios",
+      "version": "0.1.0",
+      "name": "Aelios",
+      "description": "Explicitly enabled Aelios memory recall and completed-turn recording, with authorized identity and model admission.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "enhancement",
+      "schemaVersion": 3,
+      "digest": "189074895b9c0e9fc66f46dcf4656d4975ad9f5ebef503525169d69f04e63b6c",
+      "runtimeContentSha256": "05ad9da777b1382e4a350eea5837ac788846d468d40dfad73666216874690174",
+      "permissions": {
+        "network": [],
+        "secrets": [
+          "apiKey"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [],
+      "hooks": [
+        "recall",
+        "record"
+      ]
+    },
+    {
+      "id": "middleware-nowledge-mem",
+      "version": "0.1.0",
+      "name": "Nowledge Mem",
+      "description": "Optional memory recall and completed-conversation capture with independent opt-ins and a secure settings page.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "enhancement",
+      "schemaVersion": 3,
+      "digest": "8110f3e6e720285ca623dcd7a314544466ab952764539c63562fdb9b30f1a4b9",
+      "runtimeContentSha256": "b4b4bb0bf774f9c78a4a849c0b82631de72b14f7671cb8d50e772cd12290c056",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:14242",
+          "http://localhost:14242",
+          "http://[::1]:14242",
+          "https://mem.nowledge.co"
+        ],
+        "secrets": [
+          "apiKey"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [],
+      "hooks": [
+        "recall",
+        "capture"
+      ]
+    },
+    {
+      "id": "middleware-respire-memory",
+      "version": "0.1.0",
+      "name": "Respire Memory",
+      "description": "Opt-in loopback Respire recall, complete policy and record reads, and verified completed-turn capture or model-based archival.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "enhancement",
+      "schemaVersion": 3,
+      "digest": "f173714c41e6b9a4ed70c78b334cfd0a2300d01e8ea6b76f7d0fc0d3662aed85",
+      "runtimeContentSha256": "c6cc365860cab0c15ff068115a4421125df613d024a722d3a04cfac32d0333c4",
+      "permissions": {
+        "network": [
+          "http://127.0.0.1:15169",
+          "http://[::1]:15169"
+        ],
+        "secrets": [
+          "generationKey",
+          "journal",
+          "contextCache",
+          "updateBackups"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [],
+      "hooks": [
+        "recall",
+        "archive"
+      ]
+    },
+    {
+      "id": "qoder",
+      "version": "0.1.0",
+      "name": "Qoder and QwenWork",
+      "description": "Independent Qoder, Qoder CN, Teams and QwenWork subscriptions, device/PAT authentication, live models and COSY streaming.",
+      "author": "OFM contributors",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "551661bfcdf6111bbdb4277c9891301dab17558933c32aa31d3145d4b9c4cabb",
+      "runtimeContentSha256": "bddb0dc12ff031628bd9594c92d05acfbb6f6b899a08dd28949ec685e628eb97",
+      "permissions": {
+        "network": [
+          "https://qoder.com",
+          "https://openapi.qoder.sh",
+          "https://api3.qoder.sh",
+          "https://qoder.cn",
+          "https://openapi.qoder.com.cn",
+          "https://gateway.qoder.com.cn",
+          "https://qoder.com.cn",
+          "https://gateway.qwenwork.cn"
+        ],
+        "secrets": [
+          "accessToken",
+          "refreshToken",
+          "deviceToken",
+          "deviceRefresh",
+          "usageToken",
+          "machineId",
+          "machineToken",
+          "userId",
+          "pat",
+          "accountData"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "qoder",
+          "name": "Qoder",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "qoder-device",
+              "label": "Sign in to Qoder",
+              "kind": "device-code"
+            },
+            {
+              "id": "qoder-pat",
+              "label": "Sign in with a Personal Access Token",
+              "kind": "api-key"
+            },
+            {
+              "id": "qoder-import",
+              "label": "Import explicitly supplied session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        },
+        {
+          "id": "qoder-cn",
+          "name": "Qoder CN",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "qoder-cn-device",
+              "label": "Sign in to Qoder CN",
+              "kind": "device-code"
+            },
+            {
+              "id": "qoder-cn-pat",
+              "label": "Sign in with a Personal Access Token",
+              "kind": "api-key"
+            },
+            {
+              "id": "qoder-cn-import",
+              "label": "Import explicitly supplied session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        },
+        {
+          "id": "qoder-team",
+          "name": "Qoder Teams",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "qoder-team-device",
+              "label": "Sign in to Qoder Teams",
+              "kind": "device-code"
+            },
+            {
+              "id": "qoder-team-pat",
+              "label": "Sign in with a Personal Access Token",
+              "kind": "api-key"
+            },
+            {
+              "id": "qoder-team-import",
+              "label": "Import explicitly supplied session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        },
+        {
+          "id": "qwenwork",
+          "name": "QwenWork",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "qwenwork-device",
+              "label": "Sign in to QwenWork",
+              "kind": "device-code"
+            },
+            {
+              "id": "qwenwork-import",
+              "label": "Import explicitly supplied session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        },
+        {
+          "id": "qwenwork-enterprise",
+          "name": "QwenWork Enterprise",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "qwenwork-enterprise-device",
+              "label": "Sign in to QwenWork Enterprise",
+              "kind": "device-code"
+            },
+            {
+              "id": "qwenwork-enterprise-import",
+              "label": "Import explicitly supplied session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "raccoon",
+      "version": "0.1.0",
+      "name": "Raccoon",
+      "description": "Connect a Raccoon account with browser authorization, strict manual token import, or explicit read-only desktop import. Models and credit observations come from the account's live catalogue and usage endpoints.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "176d3c88a983355971d74c6e8cf030af4a5e47a57789e815c994e4fb011b8dae",
+      "runtimeContentSha256": "3b05ed8bc995498ae03e1d6656b2b5002c93022f46d0ec29522fe004c5b08be3",
+      "permissions": {
+        "network": [
+          "https://xiaohuanxiong.com"
+        ],
+        "secrets": [
+          "accessToken",
+          "refreshToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "raccoon",
+          "name": "Raccoon",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "browser-loopback",
+              "label": "Browser authorization",
+              "kind": "browser"
+            },
+            {
+              "id": "manual-callback-or-token",
+              "label": "Import callback or tokens",
+              "kind": "manual"
+            },
+            {
+              "id": "desktop-readonly",
+              "label": "Import from Raccoon desktop",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "tools-search1api",
+      "version": "0.1.0",
+      "name": "Search1API",
+      "description": "Search1API web/news/agentic search, crawl, sitemap, trends and optional feedback, with real API-key or browser OAuth accounts.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "tool",
+      "schemaVersion": 3,
+      "digest": "987e0e041c8237b9a9c2c9846f1ded53cdebc84d303dcb48884523fd0567588d",
+      "runtimeContentSha256": "deab1b39bd357d22056343182dbdaed4f444aa087dd8fc49363edeae424c5662",
+      "permissions": {
+        "network": [
+          "https://api.search1api.com",
+          "https://clerk.s1.dev"
+        ],
+        "secrets": [
+          "mode",
+          "apiKey",
+          "accessToken",
+          "refreshToken",
+          "clientId",
+          "issuer",
+          "tokenEndpoint",
+          "accessExpiresAt"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "search1api",
+          "name": "Search1API authentication",
+          "operationKinds": [
+            "tool"
+          ],
+          "authMethods": [
+            {
+              "id": "api-key",
+              "label": "Search1API API key",
+              "kind": "api-key"
+            },
+            {
+              "id": "oauth-browser",
+              "label": "Sign in to Search1API in the browser",
+              "kind": "browser"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "trae",
+      "version": "0.1.0",
+      "name": "Trae",
+      "description": "Trae CN and Global account authentication, live models, SOLO streaming and account maintenance.",
+      "author": "OFM contributors",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "e5627ad150e0bb00e42c69420978893fa7f2fb8eaec883a6b7ef88ec6c9adaf4",
+      "runtimeContentSha256": "4ff9351134056b44011eb43e781d596d201fa490907ddcf88cb0cb924391521e",
+      "permissions": {
+        "network": [
+          "https://www.trae.cn",
+          "https://api.trae.cn",
+          "https://trae-api-cn.mchost.guru",
+          "https://console.enterprise.trae.cn",
+          "https://www.trae.ai",
+          "https://growsg-normal.trae.ai",
+          "https://coresg-normal.trae.ai",
+          "https://coreva-normal.trae.ai",
+          "https://api-sg-central.trae.ai",
+          "https://api-us-east.trae.ai",
+          "https://console.enterprise.trae.ai"
+        ],
+        "secrets": [
+          "accessToken",
+          "refreshToken",
+          "devicePrivateKey",
+          "devicePublicKey",
+          "deviceId",
+          "machineId",
+          "userId",
+          "accountData"
+        ],
+        "storage": true
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "trae-cn",
+          "name": "Trae CN",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "trae-cn-browser",
+              "label": "Trae CN personal browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "trae-cn-enterprise-browser",
+              "label": "Trae CN enterprise browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "trae-cn-import",
+              "label": "Import explicitly supplied Trae session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        },
+        {
+          "id": "trae-global",
+          "name": "Trae Global",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "trae-global-browser",
+              "label": "Trae Global personal browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "trae-global-enterprise-browser",
+              "label": "Trae Global enterprise browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "trae-global-import",
+              "label": "Import explicitly supplied Trae session",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "v0",
+      "version": "0.1.0",
+      "name": "Vercel v0",
+      "description": "Use a v0 Platform API key for the v0 text generation models.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "eadf47ef8490d5f75f9a7d43c9c8ccaa1d89276d41f233a39acc944bfb6fa580",
+      "runtimeContentSha256": "89abb343188fcd71b12b6fff0a65c01d3e5b8186c8d55f7a6dcb951ad4880e9b",
+      "permissions": {
+        "network": [
+          "https://api.v0.dev"
+        ],
+        "secrets": [
+          "apiKey"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "v0",
+          "name": "Vercel v0",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "api-key",
+              "label": "v0 Platform API key",
+              "kind": "api-key"
+            }
+          ],
+          "models": [
+            {
+              "id": "v0/v0-mini",
+              "name": "v0 Mini",
+              "upstreamId": "v0-mini",
+              "wire": "v0-private-chat/1"
+            },
+            {
+              "id": "v0/v0-pro",
+              "name": "v0 Pro",
+              "upstreamId": "v0-pro",
+              "wire": "v0-private-chat/1"
+            },
+            {
+              "id": "v0/v0-max",
+              "name": "v0 Max",
+              "upstreamId": "v0-max",
+              "wire": "v0-private-chat/1"
+            },
+            {
+              "id": "v0/v0-max-fast",
+              "name": "v0 Max Fast",
+              "upstreamId": "v0-max-fast",
+              "wire": "v0-private-chat/1"
+            }
+          ]
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "zcode",
+      "version": "0.1.0",
+      "name": "ZCode",
+      "description": "ZCode Start Plan and Coding Plan provider with browser or explicit session-token authentication, dynamic model and token allowance observations, chat, and daily grant actions.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "03bc67b786f192b6726324e27c472a99c6900ff37ebb3fccb25d6c099b78aeb3",
+      "runtimeContentSha256": "964ab36ad575c51556bc4cade67f138ea6d9def7f97e78bef47323465db4c820",
+      "permissions": {
+        "network": [
+          "https://zcode.z.ai",
+          "https://api.z.ai"
+        ],
+        "secrets": [
+          "zcodeToken",
+          "deviceMid",
+          "subject"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "zcode",
+          "name": "ZCode",
+          "operationKinds": [
+            "chat"
+          ],
+          "authMethods": [
+            {
+              "id": "browser-oauth",
+              "label": "ZCode browser sign-in",
+              "kind": "browser"
+            },
+            {
+              "id": "token-import",
+              "label": "Import ZCode session token",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "zed",
+      "version": "0.1.0",
+      "name": "Zed",
+      "description": "Zed browser sign-in, organization-aware account models and native four-family cloud inference.",
+      "author": "OFM Extensions maintainers",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "b05302538290c2b178175b52c546b2c09e89f3d0631e4de77fb0ddf6e046faec",
+      "runtimeContentSha256": "96d4e8ed74698ae304a947f482f0181c6ded3500b1a16bbe032f012e2b997911",
+      "permissions": {
+        "network": [
+          "https://zed.dev",
+          "https://cloud.zed.dev"
+        ],
+        "secrets": [
+          "accessToken",
+          "userId",
+          "systemId",
+          "organizationId",
+          "plan",
+          "modelToken"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "zed",
+          "name": "Zed",
+          "operationKinds": [
+            "chat",
+            "messages",
+            "responses"
+          ],
+          "authMethods": [
+            {
+              "id": "browser",
+              "label": "Sign in with Zed",
+              "kind": "browser"
+            },
+            {
+              "id": "manual-import",
+              "label": "Import explicitly supplied Zed sign-in",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    },
+    {
+      "id": "zen-free",
+      "version": "0.1.0",
+      "name": "OpenCode Zen Free",
+      "description": "Anonymous OpenCode Zen free inference using dynamic model discovery and native protocols.",
+      "author": "OFM contributors",
+      "license": "MIT",
+      "kind": "provider",
+      "schemaVersion": 3,
+      "digest": "93297af0ec5e50502d10fd4e9fbe18d2ff7cf3f5cba875f4785a916c9d9b441b",
+      "runtimeContentSha256": "e26df2132635556a0592d5ebcb9a3a7e04d0060807b11e333f3ec0e0b20efcf3",
+      "permissions": {
+        "network": [
+          "https://opencode.ai",
+          "https://models.opencode.ai"
+        ],
+        "secrets": [
+          "publicKey"
+        ],
+        "storage": false
+      },
+      "config": [],
+      "providers": [
+        {
+          "id": "opencode-zen-free",
+          "name": "OpenCode Zen Free",
+          "operationKinds": [
+            "chat",
+            "responses",
+            "messages"
+          ],
+          "authMethods": [
+            {
+              "id": "public",
+              "label": "Enable anonymous free access",
+              "kind": "manual"
+            }
+          ],
+          "models": []
+        }
+      ],
+      "hooks": []
+    }
+  ]
+}

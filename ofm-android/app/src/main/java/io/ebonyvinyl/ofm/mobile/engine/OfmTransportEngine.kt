@@ -113,6 +113,8 @@ class OfmTransportEngine(
         }
     }
 
+    fun httpClientFor(settings: AppSettings): OkHttpClient = clientFor(settings.proxyUrl)
+
     @Synchronized
     private fun clientFor(proxyUrl: String): OkHttpClient {
         val spec = proxyUrl.trim()
@@ -844,6 +846,56 @@ class OfmTransportEngine(
                     }
                 }.trim().trimEnd('/')
 
+                // 1. Vercel v0 (`v0-private-chat/1` wire from v2.9.3 `vendor/ofm-native`)
+                if (ext.id == "v0" || ext.defaultWire == "v0-private-chat/1") {
+                    val v0Key = ext.secretValues["apiKey"]?.trim().orEmpty()
+                    if (v0Key.isEmpty()) throw UpstreamException("Missing v0 Platform API Key", "auth", 401)
+                    val transcriptArr = JSONArray()
+                    if (effectiveSystem.isNotBlank()) {
+                        transcriptArr.put(JSONObject().put("role", "system").put("content", effectiveSystem))
+                    }
+                    for (m in cleanMessages) {
+                        transcriptArr.put(JSONObject().put("role", m.role).put("content", m.content))
+                    }
+                    val messageField = if (transcriptArr.length() == 1) {
+                        transcriptArr.getJSONObject(0).getString("content")
+                    } else {
+                        transcriptArr.toString()
+                    }
+                    val v0Body = JSONObject()
+                        .put("privacy", "private")
+                        .put("modelConfiguration", JSONObject().put("modelId", rawModelId))
+                        .put("message", messageField)
+                    val req = Request.Builder()
+                        .url("$configuredBase/chats")
+                        .header("accept", "application/json")
+                        .header("content-type", "application/json")
+                        .header("authorization", "Bearer $v0Key")
+                        .post(v0Body.toString().toRequestBody(jsonMediaType))
+                        .build()
+                    clientFor(settings.proxyUrl).newCall(req).execute().use { resp ->
+                        val text = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw classifyHttpError(resp.code, text, resp.headers)
+                        }
+                        val root = JSONObject(text)
+                        val msgs = root.optJSONArray("messages") ?: JSONArray()
+                        var answer = ""
+                        for (i in msgs.length() - 1 downTo 0) {
+                            val item = msgs.optJSONObject(i) ?: continue
+                            if (item.optString("role") == "assistant") {
+                                answer = item.optString("content", "")
+                                break
+                            }
+                        }
+                        if (answer.isBlank()) throw UpstreamException("Empty v0 response", "server", 502)
+                        onEvent(StreamEvent.ContentDelta(answer))
+                        onEvent(StreamEvent.Completed("stop", false))
+                    }
+                    return
+                }
+
+                // 2. Anthropic Messages SSE wire (`anthropic-compatible` & `zcode` from v2.9.3)
                 if (ext.defaultWire == "messages") {
                     val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, cleanMessages, maxOut)
                     ExtensionEngine.applyBodyEnhancements(body, "messages", extensions)
@@ -853,16 +905,54 @@ class OfmTransportEngine(
                         .header("content-type", "application/json")
                         .header("accept", "text/event-stream")
                         .header("anthropic-version", "2023-06-01")
-                    ext.secretValues["apiKey"]?.takeIf { it.isNotBlank() }?.let { rb.header("x-api-key", it.trim()) }
+                    if (ext.id == "zcode") {
+                        val zTok = ext.secretValues["zcodeToken"]?.trim().orEmpty()
+                        if (zTok.isNotEmpty()) rb.header("authorization", "Bearer $zTok")
+                        rb.header("user-agent", "ZCode/1.0.0")
+                        rb.header("http-referer", "https://zcode.z.ai")
+                    } else {
+                        ext.secretValues["apiKey"]?.takeIf { it.isNotBlank() }?.let { rb.header("x-api-key", it.trim()) }
+                    }
                     executeStreamingCall(rb.post(body.toString().toRequestBody(jsonMediaType)).build(), settings, wire = "messages", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
                 } else {
-                    val body = buildOpenAiChatBody(rawModelId, effectiveSystem, cleanMessages, maxOut, settings)
+                    // 3. OpenAI Chat SSE wire (`copilot`, `gumloop`, `grok`, `agnes`, `atomcode`, `autoclaw`, etc.)
+                    val wireModelId = if (ext.id == "gumloop") {
+                        ExtensionEngine.GUMLOOP_MODEL_ROUTES[rawModelId] ?: rawModelId
+                    } else {
+                        rawModelId
+                    }
+                    val body = buildOpenAiChatBody(wireModelId, effectiveSystem, cleanMessages, maxOut, settings)
                     ExtensionEngine.applyBodyEnhancements(body, "chat", extensions)
                     val rb = Request.Builder()
                         .url("$configuredBase/chat/completions")
                         .header("content-type", "application/json")
                         .header("accept", "text/event-stream")
                     when (ext.id) {
+                        "copilot" -> {
+                            val ghTok = ext.secretValues["githubToken"]?.trim().orEmpty()
+                            if (ghTok.isEmpty()) throw UpstreamException("Sign in to GitHub Copilot first", "auth", 401)
+                            val copilotBearer = ExtensionEngine.exchangeCopilotInferenceToken(
+                                httpClient = clientFor(settings.proxyUrl),
+                                githubToken = ghTok
+                            )
+                            rb.header("authorization", "Bearer $copilotBearer")
+                            rb.header("user-agent", "GitHubCopilotChat/0.68.0")
+                            rb.header("editor-version", "vscode/1.140.0")
+                            rb.header("editor-plugin-version", "copilot-chat/0.68.0")
+                            rb.header("copilot-integration-id", "vscode-chat")
+                            rb.header("openai-intent", "conversation-panel")
+                        }
+                        "gumloop" -> {
+                            ext.secretValues["apiKey"]?.takeIf { it.isNotBlank() }?.let { rb.header("authorization", "Bearer ${it.trim()}") }
+                            ext.secretValues["userId"]?.takeIf { it.isNotBlank() }?.let { rb.header("x-auth-key", it.trim()) }
+                        }
+                        "autoclaw" -> {
+                            ext.secretValues["accessToken"]?.takeIf { it.isNotBlank() }?.let { rb.header("X-Authorization", "Bearer ${it.trim()}") }
+                        }
+                        "atomcode" -> {
+                            ext.secretValues["accessToken"]?.takeIf { it.isNotBlank() }?.let { rb.header("authorization", "Bearer ${it.trim()}") }
+                            rb.header("user-agent", "atomcode/0.1.0")
+                        }
                         "deepai-code" -> {
                             ext.secretValues["apiKey"]?.let { rb.header("Api-Key", it.trim()) }
                             ext.secretValues["machineFingerprint"]?.let { rb.header("X-DeepAI-Code-Machine", it.trim()) }
@@ -870,7 +960,9 @@ class OfmTransportEngine(
                         }
                         else -> {
                             val token = ext.secretValues["apiKey"]?.takeIf { it.isNotBlank() }
+                                ?: ext.secretValues["accessToken"]?.takeIf { it.isNotBlank() }
                                 ?: ext.secretValues["bridgeToken"]?.takeIf { it.isNotBlank() }
+                                ?: ext.secretValues.values.firstOrNull { it.isNotBlank() }
                             if (token != null) rb.header("authorization", "Bearer ${token.trim()}")
                         }
                     }

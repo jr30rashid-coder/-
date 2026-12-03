@@ -10,6 +10,7 @@ import io.ebonyvinyl.ofm.mobile.model.ChatAttachment
 import io.ebonyvinyl.ofm.mobile.model.ChatConversation
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
+import io.ebonyvinyl.ofm.mobile.model.ImportedTgzReceipt
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
@@ -36,6 +37,7 @@ class OfmLocalStore(private val context: Context) {
     private val usageFile = File(rootDir, "usage_log.json")
     private val sessionMapFile = File(rootDir, "session_map.json")
     private val extensionsStateFile = File(rootDir, "extensions_state.json")
+    private val tgzReceiptFile = File(rootDir, "tgz_receipt.json")
     private val rng = SecureRandom()
 
     fun mintKey(prefix: String = "ofm"): String {
@@ -379,15 +381,57 @@ class OfmLocalStore(private val context: Context) {
         atomicWrite(catalogCacheFile, root.toString())
     }
 
+    fun loadTgzReceipt(): ImportedTgzReceipt {
+        val saved = readJsonObject(tgzReceiptFile)
+        if (saved != null) {
+            return ImportedTgzReceipt(
+                packageName = saved.optString("packageName", "@ebony-vinyl/dsh-our-free-model"),
+                packageVersion = saved.optString("packageVersion", "2.9.3"),
+                bundleDigest = saved.optString("bundleDigest", ""),
+                packageCount = saved.optInt("packageCount", 22),
+                sourceFileName = saved.optString("sourceFileName", "ebony-vinyl-dsh-our-free-model-2.9.3.tgz"),
+                importedAtMs = saved.optLong("importedAtMs", 0L),
+                builtInPreloaded = saved.optBoolean("builtInPreloaded", false)
+            )
+        }
+        val nativeBundle = runCatching { JSONObject(loadAssetText("ofm_native_v293_bundle.json")) }.getOrNull()
+        return ImportedTgzReceipt(
+            packageName = nativeBundle?.optString("package", "@ebony-vinyl/dsh-our-free-model").orEmpty(),
+            packageVersion = nativeBundle?.optString("version", "2.9.3").orEmpty(),
+            bundleDigest = nativeBundle?.optString("bundleDigest", "").orEmpty(),
+            packageCount = nativeBundle?.optJSONArray("packages")?.length() ?: 22,
+            sourceFileName = "ebony-vinyl-dsh-our-free-model-2.9.3.tgz",
+            importedAtMs = 0L,
+            builtInPreloaded = true
+        )
+    }
+
+    fun saveTgzReceipt(receipt: ImportedTgzReceipt) {
+        val obj = JSONObject()
+            .put("packageName", receipt.packageName)
+            .put("packageVersion", receipt.packageVersion)
+            .put("bundleDigest", receipt.bundleDigest)
+            .put("packageCount", receipt.packageCount)
+            .put("sourceFileName", receipt.sourceFileName)
+            .put("importedAtMs", receipt.importedAtMs)
+            .put("builtInPreloaded", receipt.builtInPreloaded)
+        atomicWrite(tgzReceiptFile, obj.toString(2))
+    }
+
     fun loadExtensions(remoteRegistryJson: String? = null): List<OfmExtensionEntry> {
         val bundledJson = remoteRegistryJson
             ?: runCatching { loadAssetText("extensions_registry.json") }.getOrDefault("{}")
+        val nativeV293Json = runCatching { loadAssetText("ofm_native_v293_bundle.json") }.getOrDefault("{}")
         val marketplace = ExtensionEngine.parseRegistryJson(bundledJson)
+        val nativeV293 = ExtensionEngine.parseNativeV293BundleJson(nativeV293Json)
         val builtIns = ExtensionEngine.builtInCoreExtensions()
+        val combinedDefaults = ExtensionEngine.combineCatalogExtensions(builtIns, nativeV293, marketplace)
+
         val savedRoot = readJsonObject(extensionsStateFile)
         val savedMap = savedRoot?.optJSONObject("extensions")
 
-        val mergedMarketplace = marketplace.map { base ->
+        val mergedList = combinedDefaults.map { base ->
+            if (base.builtIn) return@map base
             val ov = savedMap?.optJSONObject(base.id) ?: return@map base
             val cfgObj = ov.optJSONObject("config")
             val cfgMap = LinkedHashMap<String, String>()
@@ -408,33 +452,133 @@ class OfmLocalStore(private val context: Context) {
                 }
             }
             base.copy(
+                version = ov.optString("version", base.version).ifBlank { base.version },
+                sha256 = ov.optString("sha256", base.sha256).ifBlank { base.sha256 },
+                sourceOrigin = ov.optString("sourceOrigin", base.sourceOrigin).ifBlank { base.sourceOrigin },
                 installed = ov.optBoolean("installed", base.installed),
                 enabled = ov.optBoolean("enabled", base.enabled),
                 configValues = cfgMap,
                 secretValues = secMap
             )
+        }.toMutableList()
+
+        // Restore any extra custom `.tgz` plugins not in bundled catalogs
+        val customArr = savedRoot?.optJSONArray("customExtensions")
+        if (customArr != null) {
+            for (i in 0 until customArr.length()) {
+                val c = customArr.optJSONObject(i) ?: continue
+                val id = c.optString("id", "").trim()
+                if (id.isEmpty() || mergedList.any { it.id == id }) continue
+                val cfgObj = c.optJSONObject("config")
+                val cfgMap = LinkedHashMap<String, String>()
+                if (cfgObj != null) {
+                    val keys = cfgObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        cfgMap[k] = cfgObj.optString(k, "")
+                    }
+                }
+                val secObj = c.optJSONObject("secrets")
+                val secMap = LinkedHashMap<String, String>()
+                if (secObj != null) {
+                    val keys = secObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        secMap[k] = secObj.optString(k, "")
+                    }
+                }
+                val secKeysArr = c.optJSONArray("secretKeys") ?: JSONArray()
+                val secKeys = ArrayList<String>()
+                for (j in 0 until secKeysArr.length()) {
+                    val s = secKeysArr.optString(j, "").trim()
+                    if (s.isNotEmpty()) secKeys.add(s)
+                }
+                mergedList.add(
+                    OfmExtensionEntry(
+                        id = id,
+                        name = c.optString("name", id),
+                        arabicTitle = c.optString("arabicTitle", id),
+                        arabicDescription = c.optString("arabicDescription", ""),
+                        version = c.optString("version", "0.1.0"),
+                        kind = c.optString("kind", "enhancement"),
+                        description = c.optString("description", ""),
+                        author = c.optString("author", "Imported .tgz"),
+                        sha256 = c.optString("sha256", ""),
+                        installed = c.optBoolean("installed", true),
+                        enabled = c.optBoolean("enabled", true),
+                        secretKeys = secKeys,
+                        configValues = cfgMap,
+                        secretValues = secMap,
+                        defaultWire = c.optString("defaultWire", "chat"),
+                        defaultBaseUrl = c.optString("defaultBaseUrl", ""),
+                        sourceOrigin = "imported-tgz",
+                        schemaVersion = c.optInt("schemaVersion", 3)
+                    )
+                )
+            }
         }
-        return builtIns + mergedMarketplace
+        return mergedList
     }
 
     fun saveExtensions(extensions: List<OfmExtensionEntry>) {
+        val defaultIds = runCatching {
+            val bundledJson = loadAssetText("extensions_registry.json")
+            val nativeV293Json = loadAssetText("ofm_native_v293_bundle.json")
+            ExtensionEngine.combineCatalogExtensions(
+                ExtensionEngine.builtInCoreExtensions(),
+                ExtensionEngine.parseNativeV293BundleJson(nativeV293Json),
+                ExtensionEngine.parseRegistryJson(bundledJson)
+            ).map { it.id }.toSet()
+        }.getOrDefault(emptySet())
+
         val mapObj = JSONObject()
+        val customArr = JSONArray()
         for (ext in extensions) {
             if (ext.builtIn) continue
             val cfgObj = JSONObject()
             ext.configValues.forEach { (k, v) -> cfgObj.put(k, v) }
             val secObj = JSONObject()
             ext.secretValues.forEach { (k, v) -> secObj.put(k, v) }
-            mapObj.put(
-                ext.id,
-                JSONObject()
-                    .put("installed", ext.installed)
-                    .put("enabled", ext.enabled)
-                    .put("config", cfgObj)
-                    .put("secrets", secObj)
-            )
+            if (ext.id in defaultIds) {
+                mapObj.put(
+                    ext.id,
+                    JSONObject()
+                        .put("version", ext.version)
+                        .put("sha256", ext.sha256)
+                        .put("sourceOrigin", ext.sourceOrigin)
+                        .put("installed", ext.installed)
+                        .put("enabled", ext.enabled)
+                        .put("config", cfgObj)
+                        .put("secrets", secObj)
+                )
+            } else {
+                val secKeysArr = JSONArray().apply { ext.secretKeys.forEach { put(it) } }
+                customArr.put(
+                    JSONObject()
+                        .put("id", ext.id)
+                        .put("name", ext.name)
+                        .put("arabicTitle", ext.arabicTitle)
+                        .put("arabicDescription", ext.arabicDescription)
+                        .put("version", ext.version)
+                        .put("kind", ext.kind)
+                        .put("description", ext.description)
+                        .put("author", ext.author)
+                        .put("sha256", ext.sha256)
+                        .put("installed", ext.installed)
+                        .put("enabled", ext.enabled)
+                        .put("secretKeys", secKeysArr)
+                        .put("config", cfgObj)
+                        .put("secrets", secObj)
+                        .put("defaultWire", ext.defaultWire)
+                        .put("defaultBaseUrl", ext.defaultBaseUrl)
+                        .put("schemaVersion", ext.schemaVersion)
+                )
+            }
         }
-        atomicWrite(extensionsStateFile, JSONObject().put("extensions", mapObj).toString(2))
+        val root = JSONObject()
+            .put("extensions", mapObj)
+            .put("customExtensions", customArr)
+        atomicWrite(extensionsStateFile, root.toString(2))
     }
 
     fun loadConversations(): List<ChatConversation> {
