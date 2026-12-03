@@ -42,7 +42,15 @@ jobs:
 
       - name: Run Unit Tests & Assemble Release APK
         run: |
-          gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          set +e
+          gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon > /tmp/gradle-build.log 2>&1
+          RC=$?
+          cat /tmp/gradle-build.log
+          if [ $RC -ne 0 ]; then
+            ERR_SUMMARY=$(grep -E "(^e: |FAILED|AssertionError|Exception:|Error:)" /tmp/gradle-build.log | head -n 12 | tr '\n' ' | ')
+            echo "::error title=GradleBuildError::$ERR_SUMMARY"
+            exit $RC
+          fi
 
       - name: Sign (V1+V2+V3) & Verify Launchable Activity Badging
         run: |

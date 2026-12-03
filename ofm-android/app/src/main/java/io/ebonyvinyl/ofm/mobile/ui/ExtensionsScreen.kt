@@ -748,11 +748,15 @@ private fun ExtensionConfigDialog(
                                 value = cfgDraft[field.key].orEmpty(),
                                 onValueChange = { cfgDraft[field.key] = it },
                                 label = { Text(field.label) },
-                                supportingText = if (field.description.isNotBlank()) {
-                                    { Text(field.description) }
-                                } else null,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (field.description.isNotBlank()) {
+                                Text(
+                                    text = field.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
