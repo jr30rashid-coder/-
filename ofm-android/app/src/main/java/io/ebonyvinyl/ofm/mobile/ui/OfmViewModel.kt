@@ -29,6 +29,7 @@ import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
 import io.ebonyvinyl.ofm.mobile.model.UpstreamException
 import io.ebonyvinyl.ofm.mobile.model.UsageRecord
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,6 +87,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
     private var activeChatJob: Job? = null
     private var copilotAuthJob: Job? = null
+    private val probeOverlays = java.util.concurrent.ConcurrentHashMap<String, ModelEntry>()
 
     init {
         OpenCodeWire.hydratePersistedSessions(
@@ -156,7 +158,8 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                     settings = s.settings,
                     models = s.allModels,
                     combos = s.combos,
-                    providersById = s.providers.associateBy { it.id }
+                    providersById = s.providers.associateBy { it.id },
+                    extensions = s.extensions
                 )
             },
             onUsageRecorded = { record -> appendUsageRecord(record) }
@@ -173,6 +176,8 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        activeChatJob?.cancel()
+        copilotAuthJob?.cancel()
         gatewayServer.stop()
         super.onCleared()
     }
@@ -190,7 +195,19 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         val nonCombo = ExtensionEngine.applyModelFilters(liveFree + aggregate + extChannels, extensions)
         val byId = nonCombo.associateBy { it.id }
         val comboEntries = CatalogEngine.buildComboModels(combos, byId)
-        return comboEntries + nonCombo
+        val merged = comboEntries + nonCombo
+        if (probeOverlays.isEmpty()) return merged
+        // Re-apply the latest probe results (aggregate, extension, and free lanes) so a rebuilt
+        // catalog never drops the status just measured on this device.
+        return merged.map { m ->
+            val overlay = probeOverlays[m.id] ?: return@map m
+            m.copy(
+                probeStatus = overlay.probeStatus,
+                latencyMs = overlay.latencyMs,
+                ttftMs = overlay.ttftMs,
+                probeDetail = overlay.probeDetail
+            )
+        }
     }
 
     private fun syncCooldownState() {
@@ -283,12 +300,26 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
         if (looksLikeImage) {
             val rawBytes = runCatching {
-                resolver.openInputStream(uri)?.use { it.readBytes() }
+                resolver.openInputStream(uri)?.use { stream ->
+                    SecurityGuards.readBoundedBytes(stream, 20 * 1024 * 1024, "Image attachment")
+                }
             }.getOrNull() ?: return null
             if (rawBytes.isEmpty()) return null
 
-            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return null
+
             val maxDim = 1280
+            var sampleSize = 1
+            while ((srcW / sampleSize) > maxDim * 2 || (srcH / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts) ?: return null
             val w = decoded.width.coerceAtLeast(1)
             val h = decoded.height.coerceAtLeast(1)
             val scaled = if (w > maxDim || h > maxDim) {
@@ -304,6 +335,8 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             }
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            if (scaled !== decoded) decoded.recycle()
+            scaled.recycle()
             val jpegBytes = out.toByteArray()
             val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
             return ChatAttachment(
@@ -316,9 +349,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             val rawBytes = runCatching {
                 resolver.openInputStream(uri)?.use { stream ->
-                    val buf = ByteArray(96 * 1024)
-                    val read = stream.read(buf)
-                    if (read > 0) buf.copyOf(read) else ByteArray(0)
+                    SecurityGuards.readUpToBytes(stream, 96 * 1024)
                 }
             }.getOrNull() ?: return null
             if (rawBytes.isEmpty()) return null
@@ -377,6 +408,27 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         secretValues: Map<String, String>,
         enabled: Boolean
     ) {
+        val urlKeys = listOf("baseUrl", "bridgeUrl", "endpoint", "endpointUrl", "apiBase")
+        for (k in urlKeys) {
+            val candidate = configValues[k]?.trim().orEmpty()
+            if (candidate.isNotEmpty()) {
+                val err = runCatching { SecurityGuards.validateSafeHttpEndpoint(candidate, allowLocalCleartext = true) }
+                    .exceptionOrNull()
+                if (err != null) {
+                    val isAr = _uiState.value.settings.language == "ar"
+                    _uiState.update {
+                        it.copy(
+                            statusBanner = if (isAr) {
+                                "عنوان الاتصال غير آمن أو غير صالح ($k): استخدم https:// أو عنوان شبكة محلية"
+                            } else {
+                                "Unsafe or invalid $k: ${err.message}"
+                            }
+                        )
+                    }
+                    return
+                }
+            }
+        }
         _uiState.update { state ->
             val updated = state.extensions.map { ext ->
                 if (ext.id == extId && !ext.builtIn) {
@@ -662,8 +714,14 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val s = _uiState.value
             val providersById = s.providers.associateBy { it.id }
-            val res = transport.probeModel(model, providersById, s.settings)
+            val res = transport.probeModel(model, providersById, s.settings, s.extensions)
             syncCooldownState()
+            probeOverlays[modelId] = model.copy(
+                probeStatus = res.status,
+                latencyMs = res.latencyMs,
+                ttftMs = res.ttftMs,
+                probeDetail = res.detail
+            )
 
             _uiState.update { state ->
                 val updatedFree = state.freeModels.map { m ->
@@ -701,7 +759,8 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         val kiloBatch = nonCombo.filter { it.lane == ChannelLane.KILO_FREE }.take(5)
         val ocCanary = nonCombo.filter { it.lane == ChannelLane.OPENCODE_FREE }.take(1)
         val aggBatch = nonCombo.filter { it.lane == ChannelLane.AGGREGATE }.take(2)
-        for (m in (kiloBatch + ocCanary + aggBatch)) {
+        val extBatch = nonCombo.filter { it.lane == ChannelLane.EXTENSION }.take(2)
+        for (m in (kiloBatch + ocCanary + aggBatch + extBatch)) {
             probeSingleModel(m.id)
         }
     }
@@ -1068,10 +1127,28 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         customBaseUrl: String,
         enabled: Boolean
     ) {
+        val cleanCustomUrl = customBaseUrl.trim()
+        if (cleanCustomUrl.isNotEmpty()) {
+            val err = runCatching { SecurityGuards.validateSafeHttpEndpoint(cleanCustomUrl, allowLocalCleartext = true) }
+                .exceptionOrNull()
+            if (err != null) {
+                val isAr = _uiState.value.settings.language == "ar"
+                _uiState.update {
+                    it.copy(
+                        statusBanner = if (isAr) {
+                            "عنوان المزود المخصص غير آمن أو غير صالح: استخدم https:// أو عنوان شبكة محلية"
+                        } else {
+                            "Unsafe or invalid provider URL: ${err.message}"
+                        }
+                    )
+                }
+                return
+            }
+        }
         _uiState.update { state ->
             val updated = state.providers.map { p ->
                 if (p.id == providerId) {
-                    p.copy(apiKey = apiKey.trim(), customBaseUrl = customBaseUrl.trim(), enabled = enabled)
+                    p.copy(apiKey = apiKey.trim(), customBaseUrl = cleanCustomUrl, enabled = enabled)
                 } else p
             }
             store.saveProviders(updated, builtInProviderIds)
@@ -1081,13 +1158,29 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addCustomProvider(name: String, baseUrl: String, apiKey: String, format: String) {
+        val cleanUrl = baseUrl.trim()
+        val urlErr = runCatching { SecurityGuards.validateSafeHttpEndpoint(cleanUrl, allowLocalCleartext = true) }
+            .exceptionOrNull()
+        if (urlErr != null) {
+            val isAr = _uiState.value.settings.language == "ar"
+            _uiState.update {
+                it.copy(
+                    statusBanner = if (isAr) {
+                        "عنوان المزود غير صالح أو غير آمن: استخدم https:// أو عنوان شبكة محلية"
+                    } else {
+                        "Unsafe or invalid Base URL: ${urlErr.message}"
+                    }
+                )
+            }
+            return
+        }
         val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "custom" }
         val uniqueId = "custom-$slug-${System.currentTimeMillis() % 10000}"
         _uiState.update { state ->
             val newProvider = ProviderConfig(
                 id = uniqueId,
                 name = name.trim(),
-                baseUrl = baseUrl.trim(),
+                baseUrl = cleanUrl,
                 apiKey = apiKey.trim(),
                 enabled = true,
                 format = format
@@ -1155,9 +1248,58 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val prev = _uiState.value.settings
-        val next = transform(prev)
+        var next = transform(prev)
+        val isAr = prev.language == "ar"
+        var securityBanner: String? = null
+
+        if (next.kiloBaseUrl.trim() != prev.kiloBaseUrl.trim()) {
+            val err = runCatching {
+                SecurityGuards.validateSafeHttpEndpoint(next.kiloBaseUrl, allowLocalCleartext = true)
+            }.exceptionOrNull()
+            if (err != null) {
+                next = next.copy(kiloBaseUrl = prev.kiloBaseUrl)
+                securityBanner = if (isAr) {
+                    "عنوان Kilo Base URL غير آمن أو غير صالح: استخدم https:// أو عنوان شبكة محلية"
+                } else {
+                    "Unsafe or invalid Kilo Base URL: ${err.message}"
+                }
+            }
+        }
+        if (next.opencodeBaseUrl.trim() != prev.opencodeBaseUrl.trim()) {
+            val err = runCatching {
+                SecurityGuards.validateSafeHttpEndpoint(next.opencodeBaseUrl, allowLocalCleartext = true)
+            }.exceptionOrNull()
+            if (err != null) {
+                next = next.copy(opencodeBaseUrl = prev.opencodeBaseUrl)
+                securityBanner = if (isAr) {
+                    "عنوان OpenCode Base URL غير آمن أو غير صالح: استخدم https:// أو عنوان شبكة محلية"
+                } else {
+                    "Unsafe or invalid OpenCode Base URL: ${err.message}"
+                }
+            }
+        }
+        if (next.proxyUrl.trim() != prev.proxyUrl.trim()) {
+            val err = runCatching {
+                OfmTransportEngine.parseProxySpec(next.proxyUrl)
+            }.exceptionOrNull()
+            if (err != null) {
+                next = next.copy(proxyUrl = prev.proxyUrl)
+                securityBanner = if (isAr) {
+                    "عنوان الوسيط (Proxy) غير صالح: ${err.message}"
+                } else {
+                    "Invalid proxy URL: ${err.message}"
+                }
+            }
+        }
+
         store.saveSettings(next)
-        _uiState.update { it.copy(settings = next, deviceLanIp = detectDeviceLanIp()) }
+        _uiState.update {
+            it.copy(
+                settings = next,
+                deviceLanIp = detectDeviceLanIp(),
+                statusBanner = securityBanner ?: it.statusBanner
+            )
+        }
 
         val gatewayConfigChanged = prev.gatewayPort != next.gatewayPort ||
             prev.lanRelayEnabled != next.lanRelayEnabled ||

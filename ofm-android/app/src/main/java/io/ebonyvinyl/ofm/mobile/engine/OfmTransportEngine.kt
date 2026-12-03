@@ -11,6 +11,7 @@ import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
 import io.ebonyvinyl.ofm.mobile.model.UpstreamException
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -115,6 +116,10 @@ class OfmTransportEngine(
 
     fun httpClientFor(settings: AppSettings): OkHttpClient = clientFor(settings.proxyUrl)
 
+    /** Human readable reason the configured proxy was rejected; `null` when the proxy is valid or unset. */
+    var lastProxyError: String? = null
+        private set
+
     @Synchronized
     private fun clientFor(proxyUrl: String): OkHttpClient {
         val spec = proxyUrl.trim()
@@ -133,25 +138,33 @@ class OfmTransportEngine(
             .followRedirects(true)
 
         if (proxySpec.isNotEmpty()) {
-            runCatching {
-                val uri = URI(if (proxySpec.contains("://")) proxySpec else "http://$proxySpec")
-                val host = uri.host
-                val port = if (uri.port > 0) uri.port else 8080
-                if (!host.isNullOrBlank()) {
-                    val type = if (uri.scheme?.startsWith("socks", ignoreCase = true) == true) {
-                        Proxy.Type.SOCKS
-                    } else {
-                        Proxy.Type.HTTP
-                    }
-                    builder.proxy(Proxy(type, InetSocketAddress(host, port)))
-                }
+            val parsed = runCatching { parseProxySpec(proxySpec) }
+            val proxy = parsed.getOrNull()
+            if (proxy == null) {
+                // Fail closed: never silently ignore a configured proxy and send traffic direct.
+                lastProxyError = parsed.exceptionOrNull()?.message ?: "Invalid proxy configuration"
+                builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 1)))
+            } else {
+                lastProxyError = null
+                builder.proxy(proxy)
             }
+        } else {
+            lastProxyError = null
         }
         return builder.build()
     }
 
+    private fun requireSafeBaseUrl(rawUrl: String): String {
+        return try {
+            SecurityGuards.validateSafeHttpEndpoint(rawUrl, allowLocalCleartext = true)
+        } catch (e: IllegalArgumentException) {
+            throw UpstreamException(e.message ?: "Invalid endpoint URL", "client", 400)
+        }
+    }
+
     private fun kiloCandidateBases(settings: AppSettings): List<String> {
-        val primary = settings.kiloBaseUrl.trim().trimEnd('/').ifEmpty { DEFAULT_KILO_BASE }
+        val rawPrimary = settings.kiloBaseUrl.trim().trimEnd('/').ifEmpty { DEFAULT_KILO_BASE }
+        val primary = requireSafeBaseUrl(rawPrimary)
         return if (primary == DEFAULT_KILO_BASE) {
             listOf(DEFAULT_KILO_BASE, FALLBACK_KILO_BASE)
         } else {
@@ -198,7 +211,7 @@ class OfmTransportEngine(
     }
 
     suspend fun fetchOpenCodeModels(settings: AppSettings): List<ModelEntry> = withContext(Dispatchers.IO) {
-        val base = settings.opencodeBaseUrl.trim().trimEnd('/')
+        val base = requireSafeBaseUrl(settings.opencodeBaseUrl)
         val session = OpenCodeWire.sessionForConversation("catalog:listing")
         val reqBuilder = Request.Builder().url("$base/inference/v1/models")
         for ((k, v) in OpenCodeWire.gatewayHeaders(session = session, accept = "application/json")) {
@@ -242,17 +255,25 @@ class OfmTransportEngine(
 
     suspend fun discoverAggregateModels(provider: ProviderConfig, settings: AppSettings): List<String> =
         withContext(Dispatchers.IO) {
-            val base = provider.effectiveBaseUrl
-            if (base.isBlank() || provider.apiKey.isBlank()) {
-                throw UpstreamException("Base URL or API Key is missing", "client", 400)
+            val rawBase = provider.effectiveBaseUrl
+            if (rawBase.isBlank()) {
+                throw UpstreamException("Base URL is missing", "client", 400)
+            }
+            val base = requireSafeBaseUrl(rawBase)
+            val isLocal = runCatching {
+                val host = URI(base).host.orEmpty()
+                SecurityGuards.isLoopbackOrPrivateLanHost(host)
+            }.getOrDefault(false)
+            if (!isLocal && provider.apiKey.isBlank()) {
+                throw UpstreamException("API Key is missing", "client", 400)
             }
             val reqBuilder = Request.Builder()
                 .url("$base/models")
                 .header("accept", "application/json")
             if (provider.format == "anthropic-messages") {
-                reqBuilder.header("x-api-key", provider.apiKey.trim())
+                if (provider.apiKey.isNotBlank()) reqBuilder.header("x-api-key", provider.apiKey.trim())
                 reqBuilder.header("anthropic-version", "2023-06-01")
-            } else {
+            } else if (provider.apiKey.isNotBlank()) {
                 reqBuilder.header("authorization", "Bearer ${provider.apiKey.trim()}")
             }
             val call = clientFor(settings.proxyUrl).newCall(reqBuilder.build())
@@ -276,7 +297,8 @@ class OfmTransportEngine(
     suspend fun probeModel(
         model: ModelEntry,
         providersById: Map<String, ProviderConfig>,
-        settings: AppSettings
+        settings: AppSettings,
+        extensions: List<OfmExtensionEntry> = emptyList()
     ): ProbeResult = withContext(Dispatchers.IO) {
         val isAr = settings.language == "ar"
         if (model.lane == ChannelLane.OPENCODE_FREE && isOpenCodeCoolingDown()) {
@@ -303,6 +325,7 @@ class OfmTransportEngine(
                 effort = if (model.canDisableThinking && "disabled" in model.efforts) "disabled" else "low",
                 maxTokensOverride = 16,
                 providersById = providersById,
+                extensions = extensions,
                 settings = settings.copy(streamRecoveryEnabled = false, tokenSaverConcisePrompt = false)
             ) { event ->
                 when (event) {
@@ -717,7 +740,7 @@ class OfmTransportEngine(
             }
 
             ChannelLane.OPENCODE_FREE -> {
-                val base = settings.opencodeBaseUrl.trim().trimEnd('/')
+                val base = requireSafeBaseUrl(settings.opencodeBaseUrl)
                 val session = OpenCodeWire.sessionForConversation(conversationId)
 
                 when (model.wire) {
@@ -799,18 +822,17 @@ class OfmTransportEngine(
                 val provider = providersById[model.providerId]
                     ?: throw UpstreamException("Provider '${model.providerId}' not configured", "client", 400)
                 val rawModelId = model.id.removePrefix("${provider.id}/")
-                val base = provider.effectiveBaseUrl
+                val base = requireSafeBaseUrl(provider.effectiveBaseUrl)
                 if (provider.format == "anthropic-messages") {
                     val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, cleanMessages, maxOut)
                     ExtensionEngine.applyBodyEnhancements(body, "messages", extensions)
-                    val req = Request.Builder()
+                    val rb = Request.Builder()
                         .url("$base/messages")
                         .header("content-type", "application/json")
                         .header("accept", "text/event-stream")
-                        .header("x-api-key", provider.apiKey.trim())
                         .header("anthropic-version", "2023-06-01")
-                        .post(body.toString().toRequestBody(jsonMediaType))
-                        .build()
+                    if (provider.apiKey.isNotBlank()) rb.header("x-api-key", provider.apiKey.trim())
+                    val req = rb.post(body.toString().toRequestBody(jsonMediaType)).build()
                     executeStreamingCall(req, settings, wire = "messages", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
                 } else {
                     val body = buildOpenAiChatBody(
@@ -822,13 +844,12 @@ class OfmTransportEngine(
                     )
                     applyOpenAiEffort(body, model, effort)
                     ExtensionEngine.applyBodyEnhancements(body, "chat", extensions)
-                    val req = Request.Builder()
+                    val rb = Request.Builder()
                         .url("$base/chat/completions")
                         .header("content-type", "application/json")
                         .header("accept", "text/event-stream")
-                        .header("authorization", "Bearer ${provider.apiKey.trim()}")
-                        .post(body.toString().toRequestBody(jsonMediaType))
-                        .build()
+                    if (provider.apiKey.isNotBlank()) rb.header("authorization", "Bearer ${provider.apiKey.trim()}")
+                    val req = rb.post(body.toString().toRequestBody(jsonMediaType)).build()
                     executeStreamingCall(req, settings, wire = "chat", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
                 }
             }
@@ -837,7 +858,7 @@ class OfmTransportEngine(
                 val ext = extensions.firstOrNull { it.id == model.providerId }
                     ?: throw UpstreamException("Extension '${model.providerId}' not installed", "client", 400)
                 val rawModelId = model.id.removePrefix("ext:${ext.id}/")
-                val configuredBase = ext.effectiveConfig("baseUrl").ifBlank {
+                val rawBase = ext.effectiveConfig("baseUrl").ifBlank {
                     val bridgeRoot = ext.effectiveConfig("bridgeUrl").trimEnd('/')
                     if (bridgeRoot.isNotEmpty() && ext.id in setOf("ai-studio", "deepseek-web", "gemini-web", "muse-web")) {
                         "$bridgeRoot/providers/${ext.id}"
@@ -845,6 +866,7 @@ class OfmTransportEngine(
                         ext.defaultBaseUrl
                     }
                 }.trim().trimEnd('/')
+                val configuredBase = requireSafeBaseUrl(rawBase)
 
                 // 1. Vercel v0 (`v0-private-chat/1` wire from v2.9.3 `vendor/ofm-native`)
                 if (ext.id == "v0" || ext.defaultWire == "v0-private-chat/1") {
@@ -873,7 +895,8 @@ class OfmTransportEngine(
                         .header("authorization", "Bearer $v0Key")
                         .post(v0Body.toString().toRequestBody(jsonMediaType))
                         .build()
-                    clientFor(settings.proxyUrl).newCall(req).execute().use { resp ->
+                    val v0Call = clientFor(settings.proxyUrl).newCall(req)
+                    executeCancellable(v0Call).use { resp ->
                         val text = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful) {
                             throw classifyHttpError(resp.code, text, resp.header("retry-after"))
@@ -982,6 +1005,7 @@ class OfmTransportEngine(
         combos: List<FallbackCombo>,
         providersById: Map<String, ProviderConfig>,
         settings: AppSettings,
+        extensions: List<OfmExtensionEntry> = emptyList(),
         onEvent: suspend (StreamEvent) -> Unit
     ) = withContext(Dispatchers.IO) {
         val candidates = buildSmartCandidateChain(targetModel, allModelsById, combos, settings)
@@ -989,7 +1013,7 @@ class OfmTransportEngine(
         for ((idx, model) in candidates.withIndex()) {
             var committed = false
             try {
-                streamRawGatewaySingle(model, rawRequestBody, providersById, settings) { ev ->
+                streamRawGatewaySingle(model, rawRequestBody, providersById, extensions, settings) { ev ->
                     if (ev is StreamEvent.ContentDelta || ev is StreamEvent.ReasoningDelta || ev is StreamEvent.ToolCallDelta) {
                         committed = true
                     }
@@ -1012,9 +1036,34 @@ class OfmTransportEngine(
         model: ModelEntry,
         rawRequestBody: JSONObject,
         providersById: Map<String, ProviderConfig>,
+        extensions: List<OfmExtensionEntry>,
         settings: AppSettings,
         onEvent: suspend (StreamEvent) -> Unit
     ) {
+        val needsProtocolTranslation = model.lane == ChannelLane.EXTENSION ||
+            (model.lane == ChannelLane.OPENCODE_FREE && model.wire != "chat") ||
+            (model.lane == ChannelLane.AGGREGATE && providersById[model.providerId]?.format == "anthropic-messages")
+
+        if (needsProtocolTranslation) {
+            val (sysPrompt, chatMsgs) = extractMessagesFromOpenAiBody(rawRequestBody)
+            val maxTok = rawRequestBody.optInt("max_tokens", 0)
+                .takeIf { it > 0 }
+                ?: rawRequestBody.optInt("max_completion_tokens", 0).takeIf { it > 0 }
+            streamModelSingle(
+                model = model,
+                conversationId = rawRequestBody.optString("user", "gateway"),
+                systemPrompt = sysPrompt,
+                messages = chatMsgs,
+                effort = "auto",
+                maxTokensOverride = maxTok,
+                providersById = providersById,
+                extensions = extensions,
+                settings = settings,
+                onEvent = onEvent
+            )
+            return
+        }
+
         val cloned = JSONObject(rawRequestBody.toString())
         cloned.put("stream", true)
         val callerTools = HashSet<String>()
@@ -1029,7 +1078,7 @@ class OfmTransportEngine(
         when (model.lane) {
             ChannelLane.KILO_FREE -> {
                 cloned.put("model", model.id)
-                val base = settings.kiloBaseUrl.trim().trimEnd('/')
+                val base = requireSafeBaseUrl(settings.kiloBaseUrl)
                 val req = Request.Builder()
                     .url("$base/chat/completions")
                     .header("content-type", "application/json")
@@ -1048,7 +1097,7 @@ class OfmTransportEngine(
                 val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
                 val renames = OpenCodeWire.applyChatFingerprint(cloned, officialPromptRaw, officialToolsRaw)
                 val serialized = OpenCodeWire.serializeV2ChatBody(cloned)
-                val base = settings.opencodeBaseUrl.trim().trimEnd('/')
+                val base = requireSafeBaseUrl(settings.opencodeBaseUrl)
                 val reqBuilder = Request.Builder()
                     .url("$base${OpenCodeWire.endpointFor(model.id)}")
                     .post(serialized.toRequestBody(jsonMediaType))
@@ -1060,21 +1109,52 @@ class OfmTransportEngine(
                 val provider = providersById[model.providerId]
                     ?: throw UpstreamException("Provider '${model.providerId}' not configured", "client", 400)
                 val rawId = model.id.removePrefix("${provider.id}/")
+                val base = requireSafeBaseUrl(provider.effectiveBaseUrl)
                 cloned.put("model", rawId)
-                val req = Request.Builder()
-                    .url("${provider.effectiveBaseUrl}/chat/completions")
+                val rb = Request.Builder()
+                    .url("$base/chat/completions")
                     .header("content-type", "application/json")
                     .header("accept", "text/event-stream")
-                    .header("authorization", "Bearer ${provider.apiKey.trim()}")
-                    .post(cloned.toString().toRequestBody(jsonMediaType))
-                    .build()
+                if (provider.apiKey.isNotBlank()) {
+                    rb.header("authorization", "Bearer ${provider.apiKey.trim()}")
+                }
+                val req = rb.post(cloned.toString().toRequestBody(jsonMediaType)).build()
                 executeStreamingCall(req, settings, wire = "chat", isKilo = false, renameTable = null, callerTools = callerTools, onEvent = onEvent)
             }
 
-            ChannelLane.EXTENSION -> throw UpstreamException("Extension channel requires streamConversation", "client", 400)
+            ChannelLane.EXTENSION -> throw UpstreamException("Extension channel handled via protocol translation", "client", 400)
 
             ChannelLane.COMBO -> throw UpstreamException("Combo resolved before raw dispatch", "client", 400)
         }
+    }
+
+    private fun extractMessagesFromOpenAiBody(reqJson: JSONObject): Pair<String, List<ChatMessage>> {
+        val msgsArr = reqJson.optJSONArray("messages") ?: JSONArray()
+        val sysParts = ArrayList<String>()
+        val chatMsgs = ArrayList<ChatMessage>()
+        for (i in 0 until msgsArr.length()) {
+            val m = msgsArr.optJSONObject(i) ?: continue
+            val role = m.optString("role", "user").trim()
+            val text = when (val raw = m.opt("content")) {
+                is String -> raw
+                is JSONArray -> buildString {
+                    for (j in 0 until raw.length()) {
+                        val part = raw.optJSONObject(j) ?: continue
+                        if (part.optString("type") == "text") {
+                            if (isNotEmpty()) append('\n')
+                            append(part.optString("text", ""))
+                        }
+                    }
+                }
+                else -> ""
+            }
+            if (role == "system" || role == "developer") {
+                if (text.isNotBlank()) sysParts.add(text)
+            } else if (text.isNotBlank()) {
+                chatMsgs.add(ChatMessage(role = if (role == "assistant") "assistant" else "user", content = text))
+            }
+        }
+        return sysParts.joinToString("\n\n") to chatMsgs
     }
 
     private suspend fun executeStreamingCall(
@@ -1541,6 +1621,48 @@ class OfmTransportEngine(
         private const val DEFAULT_OPENCODE_COOLDOWN_MS = 10L * 60L * 1000L // 10 minutes
         private const val MAX_OPENCODE_COOLDOWN_MS = 20L * 60L * 1000L
         private const val MAX_FAILOVER_CANDIDATES = 6
+        private const val DEFAULT_PROXY_PORT = 8080
+
+        /**
+         * Parses a user-supplied proxy spec (`host:port`, `http://host:port`, `socks5://host:port`)
+         * into a [Proxy] without ever crashing on malformed input.
+         *
+         * Returns `null` when nothing is configured, and throws [IllegalArgumentException] for
+         * control characters, malformed hosts, embedded credentials, unsupported schemes, or ports
+         * outside `1..65535`. Callers must treat a failed parse as "proxy unusable" and must never
+         * fall back to a silent direct connection, which would leak traffic outside the proxy.
+         */
+        fun parseProxySpec(rawSpec: String): Proxy? {
+            val spec = rawSpec.trim()
+            if (spec.isEmpty()) return null
+            if (spec.length > 512) throw IllegalArgumentException("Proxy URL is too long")
+            if (spec.any { it <= ' ' || it == '\u007f' }) {
+                throw IllegalArgumentException("Proxy URL contains invalid characters")
+            }
+            val withScheme = if (spec.contains("://")) spec else "http://$spec"
+            val uri = runCatching { URI(withScheme) }.getOrNull()
+                ?: throw IllegalArgumentException("Malformed proxy URL")
+            val scheme = uri.scheme?.lowercase()
+                ?: throw IllegalArgumentException("Proxy URL is missing a scheme")
+            val type = when {
+                scheme == "socks" || scheme == "socks4" || scheme == "socks5" || scheme == "socks5h" ->
+                    Proxy.Type.SOCKS
+                scheme == "http" || scheme == "https" -> Proxy.Type.HTTP
+                else -> throw IllegalArgumentException("Unsupported proxy scheme '$scheme'")
+            }
+            if (!uri.userInfo.isNullOrEmpty()) {
+                throw IllegalArgumentException("Proxy URL must not embed credentials")
+            }
+            val host = uri.host?.trim()?.trim('[', ']')
+            if (host.isNullOrBlank() || host.any { it == '/' || it == '\\' || it == '@' }) {
+                throw IllegalArgumentException("Proxy URL is missing a valid host")
+            }
+            val port = if (uri.port == -1) DEFAULT_PROXY_PORT else uri.port
+            if (port !in 1..65535) {
+                throw IllegalArgumentException("Proxy port must be between 1 and 65535")
+            }
+            return Proxy(type, InetSocketAddress(host, port))
+        }
 
         fun sniffIsSse(headText: String): Boolean {
             val trimmed = headText.trimStart()

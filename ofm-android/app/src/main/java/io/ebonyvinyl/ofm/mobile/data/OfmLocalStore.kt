@@ -16,6 +16,7 @@ import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.UsageRecord
+import io.ebonyvinyl.ofm.mobile.security.OfmSecretVault
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -39,6 +40,7 @@ class OfmLocalStore(private val context: Context) {
     private val extensionsStateFile = File(rootDir, "extensions_state.json")
     private val tgzReceiptFile = File(rootDir, "tgz_receipt.json")
     private val rng = SecureRandom()
+    private val ioLock = Any()
 
     fun mintKey(prefix: String = "ofm"): String {
         val bytes = ByteArray(24).also { rng.nextBytes(it) }
@@ -84,8 +86,14 @@ class OfmLocalStore(private val context: Context) {
 
     fun loadSettings(): AppSettings {
         val raw = readJsonObject(settingsFile)
-        val gwKey = raw?.optString("gatewayKey", "")?.takeIf { it.isNotBlank() } ?: mintKey("ofm")
-        val lanKey = raw?.optString("lanKey", "")?.takeIf { it.isNotBlank() } ?: mintKey("ofm-lan")
+        val storedGw = raw?.optString("gatewayKey", "").orEmpty()
+        val storedLan = raw?.optString("lanKey", "").orEmpty()
+        val gwKey = OfmSecretVault.decrypt(storedGw).takeIf { it.isNotBlank() } ?: mintKey("ofm")
+        val lanKey = OfmSecretVault.decrypt(storedLan).takeIf { it.isNotBlank() } ?: mintKey("ofm-lan")
+        val needsSecretMigration = raw != null && (
+            !OfmSecretVault.isEncryptedEnvelope(storedGw) ||
+                !OfmSecretVault.isEncryptedEnvelope(storedLan)
+            )
         val favArr = raw?.optJSONArray("favoriteModelIds")
         val favs = HashSet<String>()
         if (favArr != null) {
@@ -118,11 +126,13 @@ class OfmLocalStore(private val context: Context) {
                 favoriteModelIds = favs
             )
         }
-        if (raw == null) saveSettings(settings)
+        if (raw == null || needsSecretMigration) saveSettings(settings)
         return settings
     }
 
     fun saveSettings(settings: AppSettings) {
+        val safeGwKey = settings.gatewayKey.ifBlank { mintKey("ofm") }
+        val safeLanKey = settings.lanKey.ifBlank { mintKey("ofm-lan") }
         val favArr = JSONArray()
         settings.favoriteModelIds.forEach { favArr.put(it) }
         val obj = JSONObject()
@@ -137,10 +147,10 @@ class OfmLocalStore(private val context: Context) {
             .put("opencodeBaseUrl", settings.opencodeBaseUrl)
             .put("proxyUrl", settings.proxyUrl)
             .put("gatewayPort", settings.gatewayPort)
-            .put("gatewayKey", settings.gatewayKey)
+            .put("gatewayKey", OfmSecretVault.encrypt(safeGwKey))
             .put("lanRelayEnabled", settings.lanRelayEnabled)
             .put("lanPort", settings.lanPort)
-            .put("lanKey", settings.lanKey)
+            .put("lanKey", OfmSecretVault.encrypt(safeLanKey))
             .put("favoriteModelIds", favArr)
         atomicWrite(settingsFile, obj.toString(2))
     }
@@ -148,8 +158,10 @@ class OfmLocalStore(private val context: Context) {
     fun loadProviders(): List<ProviderConfig> {
         val registryJson = runCatching { loadAssetText("providers_registry.json") }.getOrDefault("[]")
         val baseList = CatalogEngine.parseProvidersRegistry(registryJson)
+        val builtInIds = baseList.map { it.id }.toSet()
         val savedRoot = readJsonObject(providersStateFile) ?: return baseList
         val savedMap = savedRoot.optJSONObject("providers") ?: return baseList
+        var migratedSecrets = false
 
         val merged = baseList.map { base ->
             val override = savedMap.optJSONObject(base.id) ?: return@map base
@@ -161,9 +173,13 @@ class OfmLocalStore(private val context: Context) {
                     if (v.isNotEmpty()) disc.add(v)
                 }
             }
+            val rawKey = override.optString("apiKey", "")
+            if (rawKey.isNotBlank() && !OfmSecretVault.isEncryptedEnvelope(rawKey)) {
+                migratedSecrets = true
+            }
             base.copy(
                 customBaseUrl = override.optString("customBaseUrl", ""),
-                apiKey = override.optString("apiKey", ""),
+                apiKey = OfmSecretVault.decrypt(rawKey),
                 enabled = override.optBoolean("enabled", false),
                 discoveredModelIds = disc
             )
@@ -184,6 +200,10 @@ class OfmLocalStore(private val context: Context) {
                         if (v.isNotEmpty()) disc.add(v)
                     }
                 }
+                val rawKey = c.optString("apiKey", "")
+                if (rawKey.isNotBlank() && !OfmSecretVault.isEncryptedEnvelope(rawKey)) {
+                    migratedSecrets = true
+                }
                 merged.add(
                     0,
                     ProviderConfig(
@@ -191,7 +211,7 @@ class OfmLocalStore(private val context: Context) {
                         name = c.optString("name", id),
                         baseUrl = c.optString("baseUrl", ""),
                         customBaseUrl = c.optString("customBaseUrl", ""),
-                        apiKey = c.optString("apiKey", ""),
+                        apiKey = OfmSecretVault.decrypt(rawKey),
                         enabled = c.optBoolean("enabled", true),
                         format = c.optString("format", "openai-chat"),
                         notes = "Custom OpenAI/Anthropic provider",
@@ -199,6 +219,9 @@ class OfmLocalStore(private val context: Context) {
                     )
                 )
             }
+        }
+        if (migratedSecrets) {
+            saveProviders(merged, builtInIds)
         }
         return merged
     }
@@ -208,13 +231,14 @@ class OfmLocalStore(private val context: Context) {
         val customArr = JSONArray()
         for (p in providers) {
             val discArr = JSONArray().apply { p.discoveredModelIds.forEach { put(it) } }
+            val encryptedKey = OfmSecretVault.encrypt(p.apiKey)
             if (p.id in builtInIds) {
                 if (p.apiKey.isNotBlank() || p.customBaseUrl.isNotBlank() || p.enabled || p.discoveredModelIds.isNotEmpty()) {
                     mapObj.put(
                         p.id,
                         JSONObject()
                             .put("customBaseUrl", p.customBaseUrl)
-                            .put("apiKey", p.apiKey)
+                            .put("apiKey", encryptedKey)
                             .put("enabled", p.enabled)
                             .put("discoveredModelIds", discArr)
                     )
@@ -226,7 +250,7 @@ class OfmLocalStore(private val context: Context) {
                         .put("name", p.name)
                         .put("baseUrl", p.baseUrl)
                         .put("customBaseUrl", p.customBaseUrl)
-                        .put("apiKey", p.apiKey)
+                        .put("apiKey", encryptedKey)
                         .put("enabled", p.enabled)
                         .put("format", p.format)
                         .put("discoveredModelIds", discArr)
@@ -429,6 +453,7 @@ class OfmLocalStore(private val context: Context) {
 
         val savedRoot = readJsonObject(extensionsStateFile)
         val savedMap = savedRoot?.optJSONObject("extensions")
+        var migratedSecrets = false
 
         val mergedList = combinedDefaults.map { base ->
             if (base.builtIn) return@map base
@@ -448,7 +473,11 @@ class OfmLocalStore(private val context: Context) {
                 val keys = secObj.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
-                    secMap[k] = secObj.optString(k, "")
+                    val rawVal = secObj.optString(k, "")
+                    if (rawVal.isNotBlank() && !OfmSecretVault.isEncryptedEnvelope(rawVal)) {
+                        migratedSecrets = true
+                    }
+                    secMap[k] = OfmSecretVault.decrypt(rawVal)
                 }
             }
             base.copy(
@@ -484,7 +513,11 @@ class OfmLocalStore(private val context: Context) {
                     val keys = secObj.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
-                        secMap[k] = secObj.optString(k, "")
+                        val rawVal = secObj.optString(k, "")
+                        if (rawVal.isNotBlank() && !OfmSecretVault.isEncryptedEnvelope(rawVal)) {
+                            migratedSecrets = true
+                        }
+                        secMap[k] = OfmSecretVault.decrypt(rawVal)
                     }
                 }
                 val secKeysArr = c.optJSONArray("secretKeys") ?: JSONArray()
@@ -517,6 +550,9 @@ class OfmLocalStore(private val context: Context) {
                 )
             }
         }
+        if (migratedSecrets && remoteRegistryJson == null) {
+            saveExtensions(mergedList)
+        }
         return mergedList
     }
 
@@ -538,7 +574,7 @@ class OfmLocalStore(private val context: Context) {
             val cfgObj = JSONObject()
             ext.configValues.forEach { (k, v) -> cfgObj.put(k, v) }
             val secObj = JSONObject()
-            ext.secretValues.forEach { (k, v) -> secObj.put(k, v) }
+            ext.secretValues.forEach { (k, v) -> secObj.put(k, OfmSecretVault.encrypt(v)) }
             if (ext.id in defaultIds) {
                 mapObj.put(
                     ext.id,
@@ -745,12 +781,12 @@ class OfmLocalStore(private val context: Context) {
         atomicWrite(usageFile, JSONObject().put("records", arr).toString())
     }
 
-    private fun readJsonObject(file: File): JSONObject? {
+    private fun readJsonObject(file: File): JSONObject? = synchronized(ioLock) {
         if (!file.exists()) return null
         return runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
     }
 
-    private fun atomicWrite(target: File, content: String) {
+    private fun atomicWrite(target: File, content: String) = synchronized(ioLock) {
         val tmp = File(target.parentFile, "${target.name}.tmp")
         tmp.writeText(content, Charsets.UTF_8)
         if (!tmp.renameTo(target)) {

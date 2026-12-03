@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -186,7 +188,8 @@ private fun LocalGatewayPanel(
                         title = if (isAr) "مفتاح الوصول المحلي (API Key)" else "Gateway API Key",
                         value = state.settings.gatewayKey,
                         onCopy = { clipboard.setText(AnnotatedString(state.settings.gatewayKey)) },
-                        onRefresh = { onRegenerateKey(false) }
+                        onRefresh = { onRegenerateKey(false) },
+                        secret = true
                     )
                 }
             }
@@ -234,7 +237,8 @@ private fun LocalGatewayPanel(
                             title = if (isAr) "مفتاح الشبكة المحلية المستقل (LAN Key)" else "LAN API Key",
                             value = state.settings.lanKey,
                             onCopy = { clipboard.setText(AnnotatedString(state.settings.lanKey)) },
-                            onRefresh = { onRegenerateKey(true) }
+                            onRefresh = { onRegenerateKey(true) },
+                            secret = true
                         )
                     }
                 }
@@ -298,8 +302,15 @@ private fun EndpointCopyBox(
     title: String,
     value: String,
     onCopy: () -> Unit,
-    onRefresh: (() -> Unit)? = null
+    onRefresh: (() -> Unit)? = null,
+    secret: Boolean = false
 ) {
+    var revealed by rememberSaveable(value) { mutableStateOf(!secret) }
+    val shownValue = if (!secret || revealed) {
+        value
+    } else {
+        "•".repeat(value.length.coerceIn(8, 24))
+    }
     Column {
         Text(
             text = title,
@@ -319,10 +330,19 @@ private fun EndpointCopyBox(
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Text(
-                        text = value,
+                        text = shownValue,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier.weight(1f)
                     )
+                }
+                if (secret) {
+                    IconButton(onClick = { revealed = !revealed }, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (revealed) "Hide API key" else "Show API key",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
                 if (onRefresh != null) {
                     IconButton(onClick = onRefresh, modifier = Modifier.size(30.dp)) {

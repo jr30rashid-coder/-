@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 
 @Composable
 fun ExtensionsScreen(
@@ -662,11 +663,13 @@ private fun ExtensionConfigDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
                                         clipboard.setText(AnnotatedString(copilotDeviceCode.userCode))
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(copilotDeviceCode.verificationUri))
-                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
+                                        if (SecurityGuards.isSafeHttpsBrowserUrl(copilotDeviceCode.verificationUri)) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(copilotDeviceCode.verificationUri))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
                                         }
                                     }) {
                                         Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -698,7 +701,7 @@ private fun ExtensionConfigDialog(
 
                 if (ext.secretKeys.isNotEmpty()) {
                     Text(
-                        text = if (isAr) "المفاتيح والرموز السرية (تُحفظ محلياً على هاتفك فقط)" else "Secrets (stored locally on device)",
+                        text = if (isAr) "المفاتيح والرموز السرية (مشفّرة محلياً عبر Android KeyStore AES-256)" else "Secrets (encrypted on device via Android KeyStore AES-256)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

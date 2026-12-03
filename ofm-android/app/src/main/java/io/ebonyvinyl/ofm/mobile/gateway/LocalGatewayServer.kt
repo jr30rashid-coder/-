@@ -6,13 +6,16 @@ import io.ebonyvinyl.ofm.mobile.model.ChannelLane
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
 import io.ebonyvinyl.ofm.mobile.model.UsageRecord
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -24,6 +27,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class LocalGatewayServer(
@@ -35,10 +40,12 @@ class LocalGatewayServer(
         val settings: AppSettings,
         val models: List<ModelEntry>,
         val combos: List<FallbackCombo>,
-        val providersById: Map<String, ProviderConfig>
+        val providersById: Map<String, ProviderConfig>,
+        val extensions: List<OfmExtensionEntry> = emptyList()
     )
 
     private val running = AtomicBoolean(false)
+    private val clientPermits = Semaphore(MAX_CONCURRENT_CLIENTS, true)
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var localServerSocket: ServerSocket? = null
     private var lanServerSocket: ServerSocket? = null
@@ -101,6 +108,7 @@ class LocalGatewayServer(
         lanServerSocket = null
         localAcceptJob?.cancel()
         lanAcceptJob?.cancel()
+        scope.cancel()
         activeLanPort = null
     }
 
@@ -108,7 +116,28 @@ class LocalGatewayServer(
         while (running.get() && !serverSocket.isClosed) {
             val client = runCatching { serverSocket.accept() }.getOrNull() ?: break
             scope.launch {
-                handleClient(client, isLanPort)
+                val acquired = runCatching {
+                    clientPermits.tryAcquire(2, TimeUnit.SECONDS)
+                }.getOrDefault(false)
+                if (!acquired) {
+                    runCatching {
+                        client.use { sock ->
+                            sock.soTimeout = 3_000
+                            writeJsonResponse(
+                                sock.getOutputStream(),
+                                503,
+                                """{"error":{"message":"Gateway busy, try again shortly","type":"rate_limit_error"}}""",
+                                corsOrigin = null
+                            )
+                        }
+                    }
+                    return@launch
+                }
+                try {
+                    runCatching { handleClient(client, isLanPort) }
+                } finally {
+                    clientPermits.release()
+                }
             }
         }
     }
@@ -119,42 +148,74 @@ class LocalGatewayServer(
             val input = BufferedInputStream(sock.getInputStream())
             val output = sock.getOutputStream()
 
-            val req = readHttpRequest(input) ?: return
-            if (req.method.equals("OPTIONS", ignoreCase = true)) {
-                writeJsonResponse(output, 204, "")
+            val parsed = when (val readRes = readHttpRequest(input)) {
+                is HttpReadOutcome.Success -> readRes.request
+                is HttpReadOutcome.PayloadTooLarge -> {
+                    writeJsonResponse(
+                        output,
+                        413,
+                        """{"error":{"message":"Request payload exceeds 4 MB limit","type":"invalid_request_error"}}""",
+                        corsOrigin = null
+                    )
+                    return
+                }
+                is HttpReadOutcome.BadRequest -> {
+                    writeJsonResponse(
+                        output,
+                        400,
+                        """{"error":{"message":"Malformed HTTP request","type":"invalid_request_error"}}""",
+                        corsOrigin = null
+                    )
+                    return
+                }
+                HttpReadOutcome.Closed -> return
+            }
+
+            // DNS-Rebinding defense on loopback interface
+            if (!isLanPort && !SecurityGuards.isAllowedLoopbackHostHeader(parsed.headers["host"])) {
+                writeJsonResponse(
+                    output,
+                    403,
+                    """{"error":{"message":"Forbidden Host header on loopback gateway","type":"security_error"}}""",
+                    corsOrigin = null
+                )
+                return
+            }
+
+            val corsOrigin = SecurityGuards.allowedCorsOrigin(parsed.headers["origin"])
+
+            if (parsed.method.equals("OPTIONS", ignoreCase = true)) {
+                writeJsonResponse(output, 204, "", corsOrigin)
                 return
             }
 
             val snap = stateProvider()
-            val cleanPath = req.path.substringBefore('?')
+            val cleanPath = parsed.path.substringBefore('?')
 
             if (cleanPath == "/" || cleanPath == "/health") {
                 val health = JSONObject()
                     .put("status", "ok")
                     .put("service", "our-free-model-android")
-                    .put("version", "2.9.7-mobile")
-                    .put("models", snap.models.size)
-                    .put("localPort", activeLocalPort)
-                    .put("lanPort", activeLanPort ?: JSONObject.NULL)
-                writeJsonResponse(output, 200, health.toString())
+                    .put("version", "2.9.8-mobile")
+                writeJsonResponse(output, 200, health.toString(), corsOrigin)
                 return
             }
 
-            // Auth check
+            // Fail-closed authentication check (never bypasses when key is empty)
             val expectedKey = if (isLanPort) snap.settings.lanKey else snap.settings.gatewayKey
-            if (expectedKey.isNotBlank() && !checkRequestAuth(req.headers, expectedKey)) {
+            if (expectedKey.isBlank() || !checkRequestAuth(parsed.headers, expectedKey)) {
                 val err = JSONObject().put(
                     "error",
                     JSONObject()
                         .put("message", "Invalid or missing API key for OFM Mobile Gateway")
                         .put("type", "authentication_error")
                 )
-                writeJsonResponse(output, 401, err.toString())
+                writeJsonResponse(output, 401, err.toString(), corsOrigin)
                 return
             }
 
             when {
-                req.method.equals("GET", true) && (cleanPath == "/v1/models" || cleanPath == "/models") -> {
+                parsed.method.equals("GET", true) && (cleanPath == "/v1/models" || cleanPath == "/models") -> {
                     val data = JSONArray()
                     val nowSec = System.currentTimeMillis() / 1000L
                     for (m in snap.models) {
@@ -170,23 +231,23 @@ class LocalGatewayServer(
                     val resp = JSONObject()
                         .put("object", "list")
                         .put("data", data)
-                    writeJsonResponse(output, 200, resp.toString())
+                    writeJsonResponse(output, 200, resp.toString(), corsOrigin)
                 }
 
-                req.method.equals("POST", true) && (cleanPath == "/v1/chat/completions" || cleanPath == "/chat/completions") -> {
-                    handleOpenAiChatCompletions(req.bodyText, snap, output)
+                parsed.method.equals("POST", true) && (cleanPath == "/v1/chat/completions" || cleanPath == "/chat/completions") -> {
+                    handleOpenAiChatCompletions(parsed.bodyText, snap, output, corsOrigin)
                 }
 
-                req.method.equals("POST", true) && (cleanPath == "/v1/messages" || cleanPath == "/messages") -> {
-                    handleAnthropicMessages(req.bodyText, snap, output)
+                parsed.method.equals("POST", true) && (cleanPath == "/v1/messages" || cleanPath == "/messages") -> {
+                    handleAnthropicMessages(parsed.bodyText, snap, output, corsOrigin)
                 }
 
                 else -> {
                     val notFound = JSONObject().put(
                         "error",
-                        JSONObject().put("message", "Unknown endpoint: ${req.method} $cleanPath")
+                        JSONObject().put("message", "Unknown endpoint: ${parsed.method} $cleanPath")
                     )
-                    writeJsonResponse(output, 404, notFound.toString())
+                    writeJsonResponse(output, 404, notFound.toString(), corsOrigin)
                 }
             }
         }
@@ -195,10 +256,11 @@ class LocalGatewayServer(
     private fun handleOpenAiChatCompletions(
         bodyText: String,
         snap: GatewaySnapshot,
-        output: OutputStream
+        output: OutputStream,
+        corsOrigin: String?
     ) {
         val reqJson = runCatching { JSONObject(bodyText) }.getOrElse {
-            writeJsonResponse(output, 400, """{"error":{"message":"Invalid JSON request body"}}""")
+            writeJsonResponse(output, 400, """{"error":{"message":"Invalid JSON request body"}}""", corsOrigin)
             return
         }
         val requestedModelId = reqJson.optString("model", "").trim()
@@ -210,7 +272,8 @@ class LocalGatewayServer(
             writeJsonResponse(
                 output,
                 404,
-                JSONObject().put("error", JSONObject().put("message", "Model '$requestedModelId' not found")).toString()
+                JSONObject().put("error", JSONObject().put("message", "Model '$requestedModelId' not found")).toString(),
+                corsOrigin
             )
             return
         }
@@ -228,7 +291,7 @@ class LocalGatewayServer(
             fun ensureSseHeaders() {
                 if (!headersSent) {
                     headersSent = true
-                    writeSseHeaders(output)
+                    writeSseHeaders(output, corsOrigin)
                 }
             }
             try {
@@ -239,7 +302,8 @@ class LocalGatewayServer(
                         allModelsById = byId,
                         combos = snap.combos,
                         providersById = snap.providersById,
-                        settings = snap.settings
+                        settings = snap.settings,
+                        extensions = snap.extensions
                     ) { ev ->
                         when (ev) {
                             is StreamEvent.ReasoningDelta -> {
@@ -301,20 +365,21 @@ class LocalGatewayServer(
                     )
                 )
             } catch (e: Exception) {
+                val safeErrMsg = sanitizeErrorMessage(e)
                 onUsageRecorded(
                     UsageRecord(
                         modelId = target.id,
                         lane = target.lane.wireKey,
                         success = false,
                         durationMs = System.currentTimeMillis() - startedMs,
-                        errorSummary = e.message?.take(120)
+                        errorSummary = safeErrMsg.take(120)
                     )
                 )
                 if (!headersSent) {
-                    val err = JSONObject().put("error", JSONObject().put("message", e.message ?: "Upstream stream error"))
-                    writeJsonResponse(output, 502, err.toString())
+                    val err = JSONObject().put("error", JSONObject().put("message", safeErrMsg))
+                    writeJsonResponse(output, 502, err.toString(), corsOrigin)
                 } else {
-                    val errFrame = JSONObject().put("error", JSONObject().put("message", e.message ?: "Stream error"))
+                    val errFrame = JSONObject().put("error", JSONObject().put("message", safeErrMsg))
                     runCatching {
                         writeSseData(output, errFrame.toString())
                         writeSseData(output, "[DONE]")
@@ -333,7 +398,8 @@ class LocalGatewayServer(
                         allModelsById = byId,
                         combos = snap.combos,
                         providersById = snap.providersById,
-                        settings = snap.settings
+                        settings = snap.settings,
+                        extensions = snap.extensions
                     ) { ev ->
                         when (ev) {
                             is StreamEvent.ReasoningDelta -> {
@@ -393,10 +459,11 @@ class LocalGatewayServer(
                         reasoningTokens = rTok
                     )
                 )
-                writeJsonResponse(output, 200, resp.toString())
+                writeJsonResponse(output, 200, resp.toString(), corsOrigin)
             } catch (e: Exception) {
-                val err = JSONObject().put("error", JSONObject().put("message", e.message ?: "Gateway error"))
-                writeJsonResponse(output, 502, err.toString())
+                val safeErrMsg = sanitizeErrorMessage(e)
+                val err = JSONObject().put("error", JSONObject().put("message", safeErrMsg))
+                writeJsonResponse(output, 502, err.toString(), corsOrigin)
             }
         }
     }
@@ -404,13 +471,15 @@ class LocalGatewayServer(
     private fun handleAnthropicMessages(
         bodyText: String,
         snap: GatewaySnapshot,
-        output: OutputStream
+        output: OutputStream,
+        corsOrigin: String?
     ) {
         val reqJson = runCatching { JSONObject(bodyText) }.getOrElse {
-            writeJsonResponse(output, 400, """{"type":"error","error":{"message":"Invalid JSON"}}""")
+            writeJsonResponse(output, 400, """{"type":"error","error":{"message":"Invalid JSON"}}""", corsOrigin)
             return
         }
         val requestedModelId = reqJson.optString("model", "").trim()
+        val wantStream = reqJson.optBoolean("stream", false)
         val systemText = when (val sys = reqJson.opt("system")) {
             is String -> sys
             is JSONArray -> buildString {
@@ -445,52 +514,183 @@ class LocalGatewayServer(
         val byId = snap.models.associateBy { it.id }
         val target = resolveTargetModel(requestedModelId, byId, snap.combos)
         if (target == null) {
-            writeJsonResponse(output, 404, """{"type":"error","error":{"message":"Model not found"}}""")
+            writeJsonResponse(output, 404, """{"type":"error","error":{"message":"Model not found"}}""", corsOrigin)
             return
         }
 
-        val answer = StringBuilder()
+        val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val effectiveModelName = requestedModelId.ifEmpty { target.id }
+        val startedMs = System.currentTimeMillis()
+        var ttftMs: Long? = null
         var inTok = 0
         var outTok = 0
-        try {
-            runBlocking {
-                transport.streamConversation(
-                    targetModel = target,
-                    conversationId = "anthropic-gw",
-                    systemPrompt = systemText,
-                    messages = chatMessages,
-                    effort = "auto",
-                    allModelsById = byId,
-                    combos = snap.combos,
-                    providersById = snap.providersById,
-                    settings = snap.settings,
-                    onEvent = { ev ->
-                        when (ev) {
-                            is StreamEvent.ContentDelta -> answer.append(ev.text)
-                            is StreamEvent.Usage -> {
-                                inTok = ev.inputTokens
-                                outTok = ev.outputTokens
-                            }
-                            else -> Unit
-                        }
-                    }
-                )
+
+        if (wantStream) {
+            var headersSent = false
+            fun ensureAnthropicStart() {
+                if (!headersSent) {
+                    headersSent = true
+                    writeSseHeaders(output, corsOrigin)
+                    val startPayload = JSONObject()
+                        .put("type", "message_start")
+                        .put(
+                            "message",
+                            JSONObject()
+                                .put("id", msgId)
+                                .put("type", "message")
+                                .put("role", "assistant")
+                                .put("model", effectiveModelName)
+                                .put("content", JSONArray())
+                                .put("stop_reason", JSONObject.NULL)
+                                .put("usage", JSONObject().put("input_tokens", 0).put("output_tokens", 0))
+                        )
+                    writeAnthropicSseEvent(output, "message_start", startPayload.toString())
+                    val blockStart = JSONObject()
+                        .put("type", "content_block_start")
+                        .put("index", 0)
+                        .put("content_block", JSONObject().put("type", "text").put("text", ""))
+                    writeAnthropicSseEvent(output, "content_block_start", blockStart.toString())
+                }
             }
-            val resp = JSONObject()
-                .put("id", "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}")
-                .put("type", "message")
-                .put("role", "assistant")
-                .put("model", requestedModelId.ifEmpty { target.id })
-                .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", answer.toString())))
-                .put("stop_reason", "end_turn")
-                .put("usage", JSONObject().put("input_tokens", inTok).put("output_tokens", outTok))
-            writeJsonResponse(output, 200, resp.toString())
-        } catch (e: Exception) {
-            val err = JSONObject()
-                .put("type", "error")
-                .put("error", JSONObject().put("type", "api_error").put("message", e.message ?: "Gateway error"))
-            writeJsonResponse(output, 502, err.toString())
+            try {
+                runBlocking {
+                    transport.streamConversation(
+                        targetModel = target,
+                        conversationId = "anthropic-gw",
+                        systemPrompt = systemText,
+                        messages = chatMessages,
+                        effort = "auto",
+                        allModelsById = byId,
+                        combos = snap.combos,
+                        providersById = snap.providersById,
+                        extensions = snap.extensions,
+                        settings = snap.settings,
+                        onEvent = { ev ->
+                            when (ev) {
+                                is StreamEvent.ContentDelta -> {
+                                    ensureAnthropicStart()
+                                    if (ttftMs == null) ttftMs = System.currentTimeMillis() - startedMs
+                                    val delta = JSONObject()
+                                        .put("type", "content_block_delta")
+                                        .put("index", 0)
+                                        .put("delta", JSONObject().put("type", "text_delta").put("text", ev.text))
+                                    writeAnthropicSseEvent(output, "content_block_delta", delta.toString())
+                                }
+                                is StreamEvent.Usage -> {
+                                    inTok = ev.inputTokens
+                                    outTok = ev.outputTokens
+                                }
+                                else -> Unit
+                            }
+                        }
+                    )
+                }
+                ensureAnthropicStart()
+                writeAnthropicSseEvent(
+                    output,
+                    "content_block_stop",
+                    JSONObject().put("type", "content_block_stop").put("index", 0).toString()
+                )
+                writeAnthropicSseEvent(
+                    output,
+                    "message_delta",
+                    JSONObject()
+                        .put("type", "message_delta")
+                        .put("delta", JSONObject().put("stop_reason", "end_turn").put("stop_sequence", JSONObject.NULL))
+                        .put("usage", JSONObject().put("output_tokens", outTok))
+                        .toString()
+                )
+                writeAnthropicSseEvent(output, "message_stop", """{"type":"message_stop"}""")
+                onUsageRecorded(
+                    UsageRecord(
+                        modelId = target.id,
+                        lane = target.lane.wireKey,
+                        success = true,
+                        durationMs = System.currentTimeMillis() - startedMs,
+                        ttftMs = ttftMs,
+                        inputTokens = inTok,
+                        outputTokens = outTok
+                    )
+                )
+            } catch (e: Exception) {
+                val safeErrMsg = sanitizeErrorMessage(e)
+                if (!headersSent) {
+                    val err = JSONObject()
+                        .put("type", "error")
+                        .put("error", JSONObject().put("type", "api_error").put("message", safeErrMsg))
+                    writeJsonResponse(output, 502, err.toString(), corsOrigin)
+                } else {
+                    val err = JSONObject()
+                        .put("type", "error")
+                        .put("error", JSONObject().put("type", "api_error").put("message", safeErrMsg))
+                    runCatching { writeAnthropicSseEvent(output, "error", err.toString()) }
+                }
+            }
+        } else {
+            val answer = StringBuilder()
+            try {
+                runBlocking {
+                    transport.streamConversation(
+                        targetModel = target,
+                        conversationId = "anthropic-gw",
+                        systemPrompt = systemText,
+                        messages = chatMessages,
+                        effort = "auto",
+                        allModelsById = byId,
+                        combos = snap.combos,
+                        providersById = snap.providersById,
+                        extensions = snap.extensions,
+                        settings = snap.settings,
+                        onEvent = { ev ->
+                            when (ev) {
+                                is StreamEvent.ContentDelta -> {
+                                    if (ttftMs == null) ttftMs = System.currentTimeMillis() - startedMs
+                                    answer.append(ev.text)
+                                }
+                                is StreamEvent.Usage -> {
+                                    inTok = ev.inputTokens
+                                    outTok = ev.outputTokens
+                                }
+                                else -> Unit
+                            }
+                        }
+                    )
+                }
+                val resp = JSONObject()
+                    .put("id", msgId)
+                    .put("type", "message")
+                    .put("role", "assistant")
+                    .put("model", effectiveModelName)
+                    .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", answer.toString())))
+                    .put("stop_reason", "end_turn")
+                    .put("usage", JSONObject().put("input_tokens", inTok).put("output_tokens", outTok))
+                onUsageRecorded(
+                    UsageRecord(
+                        modelId = target.id,
+                        lane = target.lane.wireKey,
+                        success = true,
+                        durationMs = System.currentTimeMillis() - startedMs,
+                        ttftMs = ttftMs,
+                        inputTokens = inTok,
+                        outputTokens = outTok
+                    )
+                )
+                writeJsonResponse(output, 200, resp.toString(), corsOrigin)
+            } catch (e: Exception) {
+                val safeErrMsg = sanitizeErrorMessage(e)
+                val err = JSONObject()
+                    .put("type", "error")
+                    .put("error", JSONObject().put("type", "api_error").put("message", safeErrMsg))
+                writeJsonResponse(output, 502, err.toString(), corsOrigin)
+            }
         }
+    }
+
+    private fun sanitizeErrorMessage(e: Exception): String {
+        return (e.message ?: "Gateway upstream error")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .take(240)
     }
 
     private fun resolveTargetModel(
@@ -538,7 +738,8 @@ class LocalGatewayServer(
             .put("choices", JSONArray().put(choice))
     }
 
-    private fun checkRequestAuth(headers: Map<String, String>, expectedKey: String): Boolean {
+    internal fun checkRequestAuth(headers: Map<String, String>, expectedKey: String): Boolean {
+        if (expectedKey.isBlank()) return false
         val auth = headers["authorization"].orEmpty()
         if (auth.startsWith("Bearer ", ignoreCase = true)) {
             val token = auth.substring(7).trim()
@@ -549,16 +750,20 @@ class LocalGatewayServer(
     }
 
     companion object {
+        private const val MAX_CONCURRENT_CLIENTS = 16
+        private const val MAX_HEADER_BYTES = 32_768
+        private const val MAX_BODY_BYTES = 4 * 1024 * 1024
+
         fun constantTimeEquals(a: String, b: String): Boolean {
-            val aBytes = a.toByteArray(Charsets.UTF_8)
-            val bBytes = b.toByteArray(Charsets.UTF_8)
-            if (aBytes.size != bBytes.size) return false
-            var diff = 0
-            for (i in aBytes.indices) {
-                diff = diff or (aBytes[i].toInt() xor bBytes[i].toInt())
-            }
-            return diff == 0
+            return SecurityGuards.constantTimeTokenEquals(a, b)
         }
+    }
+
+    private sealed interface HttpReadOutcome {
+        data class Success(val request: RawHttpRequest) : HttpReadOutcome
+        data object Closed : HttpReadOutcome
+        data object BadRequest : HttpReadOutcome
+        data object PayloadTooLarge : HttpReadOutcome
     }
 
     private data class RawHttpRequest(
@@ -568,12 +773,14 @@ class LocalGatewayServer(
         val bodyText: String
     )
 
-    private fun readHttpRequest(input: BufferedInputStream): RawHttpRequest? {
-        val headerBytes = ByteArrayOutputStream()
+    private fun readHttpRequest(input: BufferedInputStream): HttpReadOutcome {
+        val headerBytes = ByteArrayOutputStream(1024)
         var state = 0
         while (true) {
             val b = input.read()
-            if (b == -1) return null
+            if (b == -1) {
+                return if (headerBytes.size() == 0) HttpReadOutcome.Closed else HttpReadOutcome.BadRequest
+            }
             headerBytes.write(b)
             state = when {
                 state == 0 && b == '\r'.code -> 1
@@ -582,15 +789,19 @@ class LocalGatewayServer(
                 state == 3 && b == '\n'.code -> 4
                 else -> if (b == '\r'.code) 1 else 0
             }
-            if (state == 4 || headerBytes.size() > 65_536) break
+            if (state == 4) break
+            if (headerBytes.size() > MAX_HEADER_BYTES) return HttpReadOutcome.BadRequest
         }
         val headerText = headerBytes.toString("UTF-8")
         val lines = headerText.split("\r\n").filter { it.isNotEmpty() }
-        if (lines.isEmpty()) return null
+        if (lines.isEmpty()) return HttpReadOutcome.BadRequest
         val parts = lines[0].split(' ')
-        if (parts.size < 2) return null
+        if (parts.size < 2) return HttpReadOutcome.BadRequest
         val method = parts[0].trim()
         val path = parts[1].trim()
+        if (method.length > 16 || path.length > 2048 || !path.startsWith("/")) {
+            return HttpReadOutcome.BadRequest
+        }
 
         val headers = HashMap<String, String>()
         for (i in 1 until lines.size) {
@@ -599,35 +810,63 @@ class LocalGatewayServer(
                 headers[lines[i].substring(0, idx).trim().lowercase()] = lines[i].substring(idx + 1).trim()
             }
         }
-        val contentLen = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 16 * 1024 * 1024) ?: 0
-        val bodyBuf = ByteArray(contentLen)
-        var offset = 0
-        while (offset < contentLen) {
-            val read = input.read(bodyBuf, offset, contentLen - offset)
-            if (read <= 0) break
-            offset += read
+        val rawContentLen = headers["content-length"]?.trim()
+        val contentLen = if (rawContentLen.isNullOrEmpty()) {
+            0L
+        } else {
+            rawContentLen.toLongOrNull() ?: return HttpReadOutcome.BadRequest
         }
-        val bodyText = String(bodyBuf, 0, offset, Charsets.UTF_8)
-        return RawHttpRequest(method, path, headers, bodyText)
+        if (contentLen < 0L) return HttpReadOutcome.BadRequest
+        if (contentLen > MAX_BODY_BYTES.toLong()) return HttpReadOutcome.PayloadTooLarge
+
+        val targetLen = contentLen.toInt()
+        if (targetLen == 0) {
+            return HttpReadOutcome.Success(RawHttpRequest(method, path, headers, ""))
+        }
+
+        // Incremental 8 KB chunked read so an unfulfilled Content-Length header never pre-allocates MBs
+        val bodyOut = ByteArrayOutputStream(minOf(targetLen, 16_384))
+        val chunk = ByteArray(8_192)
+        var remaining = targetLen
+        while (remaining > 0) {
+            val read = input.read(chunk, 0, minOf(chunk.size, remaining))
+            if (read <= 0) break
+            bodyOut.write(chunk, 0, read)
+            remaining -= read
+        }
+        val bodyText = bodyOut.toString("UTF-8")
+        return HttpReadOutcome.Success(RawHttpRequest(method, path, headers, bodyText))
     }
 
-    private fun writeJsonResponse(output: OutputStream, status: Int, body: String) {
+    private fun writeJsonResponse(
+        output: OutputStream,
+        status: Int,
+        body: String,
+        corsOrigin: String?
+    ) {
         val bytes = body.toByteArray(Charsets.UTF_8)
         val statusText = when (status) {
             200 -> "OK"
             204 -> "No Content"
             400 -> "Bad Request"
             401 -> "Unauthorized"
+            403 -> "Forbidden"
             404 -> "Not Found"
+            413 -> "Payload Too Large"
+            503 -> "Service Unavailable"
             else -> "Bad Gateway"
         }
         val head = buildString {
             append("HTTP/1.1 $status $statusText\r\n")
             append("Content-Type: application/json; charset=utf-8\r\n")
             append("Content-Length: ${bytes.size}\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
-            append("Access-Control-Allow-Headers: Content-Type, Authorization, x-api-key, anthropic-version\r\n")
-            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            if (corsOrigin != null) {
+                append("Access-Control-Allow-Origin: $corsOrigin\r\n")
+                append("Vary: Origin\r\n")
+                append("Access-Control-Allow-Headers: Content-Type, Authorization, x-api-key, anthropic-version\r\n")
+                append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            }
             append("Connection: close\r\n\r\n")
         }
         output.write(head.toByteArray(Charsets.UTF_8))
@@ -635,12 +874,16 @@ class LocalGatewayServer(
         output.flush()
     }
 
-    private fun writeSseHeaders(output: OutputStream) {
+    private fun writeSseHeaders(output: OutputStream, corsOrigin: String?) {
         val head = buildString {
             append("HTTP/1.1 200 OK\r\n")
             append("Content-Type: text/event-stream; charset=utf-8\r\n")
             append("Cache-Control: no-cache\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            if (corsOrigin != null) {
+                append("Access-Control-Allow-Origin: $corsOrigin\r\n")
+                append("Vary: Origin\r\n")
+            }
             append("Connection: close\r\n\r\n")
         }
         output.write(head.toByteArray(Charsets.UTF_8))
@@ -649,6 +892,11 @@ class LocalGatewayServer(
 
     private fun writeSseData(output: OutputStream, data: String) {
         output.write("data: $data\n\n".toByteArray(Charsets.UTF_8))
+        output.flush()
+    }
+
+    private fun writeAnthropicSseEvent(output: OutputStream, event: String, data: String) {
+        output.write("event: $event\ndata: $data\n\n".toByteArray(Charsets.UTF_8))
         output.flush()
     }
 }

@@ -11,18 +11,26 @@ import io.ebonyvinyl.ofm.mobile.model.ChannelLane
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.security.OfmSecretVault
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
 import java.util.Base64
 import java.util.zip.GZIPOutputStream
+import javax.crypto.KeyGenerator
 
 class OfmWireAndCatalogTest {
 
@@ -339,5 +347,198 @@ class OfmWireAndCatalogTest {
             "AndroidManifest.xml must never use typo android.intent.action.LAUNCHER",
             xml.contains("android.intent.action.LAUNCHER")
         )
+        assertTrue(
+            "AndroidManifest.xml must disable cloud/adb backup extraction of secrets",
+            xml.contains("""android:allowBackup="false"""")
+        )
+        assertTrue(
+            "AndroidManifest.xml must declare Android 12+ dataExtractionRules",
+            xml.contains("""android:dataExtractionRules="@xml/data_extraction_rules"""")
+        )
+        assertFalse(
+            "AndroidManifest.xml must not request unused legacy INSTALL_SHORTCUT permission",
+            xml.contains("INSTALL_SHORTCUT")
+        )
+    }
+
+    @Test
+    fun `OfmSecretVault AES_256_GCM encrypts uniquely, detects tampering, and migrates legacy plaintext`() {
+        val testKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val secret = "sk-live-secret-token-987654321"
+
+        val c1 = OfmSecretVault.encrypt(secret, overrideKey = testKey)
+        val c2 = OfmSecretVault.encrypt(secret, overrideKey = testKey)
+        assertTrue(OfmSecretVault.isEncryptedEnvelope(c1))
+        assertNotEquals("Each AES-GCM encryption must generate a fresh random IV", c1, c2)
+        assertEquals(secret, OfmSecretVault.decrypt(c1, overrideKey = testKey))
+        assertEquals(secret, OfmSecretVault.decrypt(c2, overrideKey = testKey))
+
+        // Tamper with the last character of ciphertext -> GCM authentication tag must reject
+        val tampered = c1.dropLast(2) + (if (c1.last() == 'A') "BB" else "AA")
+        assertEquals("", OfmSecretVault.decrypt(tampered, overrideKey = testKey))
+
+        // Legacy pre-v2.9.8 plaintext secrets migrate seamlessly
+        assertEquals("legacy-plaintext-key", OfmSecretVault.decrypt("legacy-plaintext-key", overrideKey = testKey))
+        assertEquals("", OfmSecretVault.encrypt("   ", overrideKey = testKey))
+    }
+
+    @Test
+    fun `SecurityGuards blocks unsafe URLs, DNS rebinding, evil CORS, and archive traversal or bombs`() {
+        // Constant-time SHA-256 token check fails closed on blank keys
+        assertFalse(SecurityGuards.constantTimeTokenEquals("", ""))
+        assertFalse(SecurityGuards.constantTimeTokenEquals("ofm-123", ""))
+        assertFalse(SecurityGuards.constantTimeTokenEquals("", "ofm-123"))
+        assertTrue(SecurityGuards.constantTimeTokenEquals("ofm-secret-xyz", "ofm-secret-xyz"))
+        assertFalse(SecurityGuards.constantTimeTokenEquals("ofm-secret-x", "ofm-secret-xyz"))
+
+        // Loopback Host header DNS-rebinding check
+        assertTrue(SecurityGuards.isAllowedLoopbackHostHeader("127.0.0.1:18900"))
+        assertTrue(SecurityGuards.isAllowedLoopbackHostHeader("localhost:18900"))
+        assertTrue(SecurityGuards.isAllowedLoopbackHostHeader("[::1]:18900"))
+        assertFalse(SecurityGuards.isAllowedLoopbackHostHeader("evil-rebind.attacker.com:18900"))
+
+        // Strict CORS origin allowlist (never wildcard or internet domain)
+        assertEquals("http://localhost:3000", SecurityGuards.allowedCorsOrigin("http://localhost:3000"))
+        assertEquals("http://127.0.0.1:5173", SecurityGuards.allowedCorsOrigin("http://127.0.0.1:5173"))
+        assertNull(SecurityGuards.allowedCorsOrigin("https://malicious.site"))
+        assertNull(SecurityGuards.allowedCorsOrigin("null"))
+
+        // Outbound endpoint & external browser URL guards
+        assertEquals("https://api.openai.com/v1", SecurityGuards.validateSafeHttpEndpoint("https://api.openai.com/v1/"))
+        assertEquals("http://127.0.0.1:11434/v1", SecurityGuards.validateSafeHttpEndpoint("http://127.0.0.1:11434/v1"))
+        assertEquals("http://192.168.1.25:19281", SecurityGuards.validateSafeHttpEndpoint("http://192.168.1.25:19281"))
+        for (bad in listOf(
+            "javascript:alert(1)",
+            "file:///data/data/io.ebonyvinyl.ofm.mobile/files/settings.json",
+            "http://api.public-attacker.com/v1",
+            "https://user:pass@api.openai.com/v1",
+            "https://api.openai.com/v1\r\nX-Injected: 1"
+        )) {
+            try {
+                SecurityGuards.validateSafeHttpEndpoint(bad)
+                fail("Expected validateSafeHttpEndpoint to reject: $bad")
+            } catch (_: IllegalArgumentException) {
+                // Expected
+            }
+        }
+        assertTrue(SecurityGuards.isSafeHttpsBrowserUrl("https://github.com/login/device"))
+        assertFalse(SecurityGuards.isSafeHttpsBrowserUrl("http://github.com/login/device"))
+        assertFalse(SecurityGuards.isSafeHttpsBrowserUrl("intent://evil#Intent;end"))
+
+        // Archive traversal & gzip bomb guard
+        assertFalse(SecurityGuards.isSafeArchiveEntryPath("../../files/settings.json"))
+        assertFalse(SecurityGuards.isValidExtensionId("../bad"))
+        assertTrue(SecurityGuards.isValidExtensionId("copilot"))
+
+        // Verify TgzPackageImporter aborts cleanly when decompressed stream exceeds maxTarBytes
+        val bombTar = ByteArray(128 * 1024) // 128 KB of zeros
+        val compressedBomb = ByteArrayOutputStream().also { bos ->
+            GZIPOutputStream(bos).use { it.write(bombTar) }
+        }.toByteArray()
+        try {
+            TgzPackageImporter.importFromStream(
+                rawStream = ByteArrayInputStream(compressedBomb),
+                sourceFileName = "bomb.tgz",
+                maxCompressedBytes = 64 * 1024,
+                maxTarBytes = 32 * 1024 // 32 KB limit < 128 KB uncompressed
+            )
+            fail("Expected gzip bomb exceeding maxTarBytes to throw IllegalArgumentException")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("exceeds"))
+        }
+    }
+
+    @Test
+    fun `parseProxySpec accepts valid proxies and rejects malformed ports hosts and schemes`() {
+        assertNull(OfmTransportEngine.parseProxySpec(""))
+
+        val http = OfmTransportEngine.parseProxySpec("127.0.0.1:8888")!!
+        assertEquals(Proxy.Type.HTTP, http.type())
+        assertEquals(InetSocketAddress("127.0.0.1", 8888), http.address())
+
+        val socks = OfmTransportEngine.parseProxySpec("socks5://192.168.1.50:1080")!!
+        assertEquals(Proxy.Type.SOCKS, socks.type())
+        assertEquals(InetSocketAddress("192.168.1.50", 1080), socks.address())
+
+        val defaultPort = (OfmTransportEngine.parseProxySpec("http://proxy.local")!!.address() as InetSocketAddress)
+        assertEquals("proxy.local", defaultPort.hostString)
+        assertEquals(8080, defaultPort.port)
+
+        for (bad in listOf(
+            "http://127.0.0.1:99999",
+            "http://127.0.0.1:0",
+            "ftp://proxy.local:21",
+            "http://user:pass@proxy.local:8080",
+            "http://ho st:8080"
+        )) {
+            try {
+                OfmTransportEngine.parseProxySpec(bad)
+                fail("Expected invalid proxy spec to be rejected: $bad")
+            } catch (_: IllegalArgumentException) {
+                // Expected: caller must fail closed instead of going direct
+            }
+        }
+    }
+
+    @Test
+    fun `LocalGatewayServer enforces fail_closed auth, blocks DNS rebinding, and strips wildcard CORS`() {
+        val engine = OfmTransportEngine("", "{}")
+        val sampleModel = ModelEntry(id = "kilo-auto/free", name = "Kilo Auto", lane = ChannelLane.KILO_FREE)
+        var currentKey = ""
+
+        val server = LocalGatewayServer(
+            transport = engine,
+            stateProvider = {
+                LocalGatewayServer.GatewaySnapshot(
+                    settings = AppSettings(gatewayPort = 0, gatewayKey = currentKey, lanRelayEnabled = false),
+                    models = listOf(sampleModel),
+                    combos = emptyList(),
+                    providersById = emptyMap()
+                )
+            },
+            onUsageRecorded = {}
+        )
+
+        try {
+            assertTrue(server.start(AppSettings(gatewayPort = 0, gatewayKey = "", lanRelayEnabled = false)))
+            val port = server.activeLocalPort
+            assertTrue(port > 0)
+
+            fun rawHttp(requestLines: String): String {
+                Socket("127.0.0.1", port).use { sock ->
+                    sock.soTimeout = 4_000
+                    sock.getOutputStream().write(requestLines.toByteArray(Charsets.UTF_8))
+                    sock.getOutputStream().flush()
+                    return sock.getInputStream().readBytes().toString(Charsets.UTF_8)
+                }
+            }
+
+            // 1. Fail-closed when gatewayKey is blank: even without/with header -> 401
+            val respBlankKey = rawHttp("GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")
+            assertTrue("Must fail closed with 401 when key is blank: $respBlankKey", respBlankKey.startsWith("HTTP/1.1 401"))
+
+            // 2. DNS-Rebinding attack with foreign Host header -> 403 Forbidden
+            currentKey = "ofm-valid-key-999"
+            val respRebind = rawHttp(
+                "GET /v1/models HTTP/1.1\r\nHost: rebind.evil.example:$port\r\nAuthorization: Bearer $currentKey\r\n\r\n"
+            )
+            assertTrue("Must block DNS rebinding with 403: $respRebind", respRebind.startsWith("HTTP/1.1 403"))
+
+            // 3. Valid key + foreign Origin -> 200 OK for CLI/curl, but NO Access-Control-Allow-Origin header
+            val respValid = rawHttp(
+                "GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nOrigin: https://evil.example\r\nAuthorization: Bearer $currentKey\r\n\r\n"
+            )
+            assertTrue("Valid request must succeed: $respValid", respValid.startsWith("HTTP/1.1 200"))
+            assertFalse("Must never emit wildcard or untrusted CORS header", respValid.contains("Access-Control-Allow-Origin"))
+            assertTrue(respValid.contains("kilo-auto/free"))
+
+            // 4. Oversized Content-Length (> 4 MB) -> 413 Payload Too Large immediately without OOM
+            val respOversize = rawHttp(
+                "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nAuthorization: Bearer $currentKey\r\nContent-Length: 99999999\r\n\r\n"
+            )
+            assertTrue("Oversized Content-Length must return 413: $respOversize", respOversize.startsWith("HTTP/1.1 413"))
+        } finally {
+            server.stop()
+        }
     }
 }

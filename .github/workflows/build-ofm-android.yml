@@ -72,23 +72,23 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out dist-apk/OurFreeModel-Android-v2.9.7.apk \
+            --out dist-apk/OurFreeModel-Android-v2.9.8.apk \
             "$APK_SRC"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.7.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.8.apk
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.7.apk)
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.8.apk)
           echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
 
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.7.apk)
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.8.apk)
           LAUNCHABLE_LINE=$(echo "$BADGING" | grep "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'")
           echo "::notice title=LaunchableActivityVerified::$LAUNCHABLE_LINE"
 
-          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.7.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
+          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.8.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
 
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.7.apk > dist-apk/SHA256SUMS.txt
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.8.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
 
       - name: Enable KVM for Hardware-Accelerated Android Emulator
@@ -110,9 +110,9 @@ jobs:
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.7-APK
+          name: OurFreeModel-Android-v2.9.8-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.7.apk
+            dist-apk/OurFreeModel-Android-v2.9.8.apk
             dist-apk/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -120,14 +120,31 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="ofm-mobile-v2.9.7"
-          TITLE="OFM — نماذجنا المجانية v2.9.7 (دمج حزمة ebony-vinyl-dsh-our-free-model-2.9.3.tgz الكاملة + مستورد .tgz المباشر)"
-          NOTES="✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` ومحاكي أندرويد 14 الحقيقي.\n\n### الجديد في \`v2.9.7\`:\n1. **دمج حزمة \`ebony-vinyl-dsh-our-free-model-2.9.3.tgz\` بالكامل (أرشيف \`vendor/ofm-native\` — 22 حزمة API v3 جديدة، ليصبح الإجمالي 43 ملحقاً متكاملاً):**\n   - **\`copilot\` (GitHub Copilot Device OAuth):** تسجيل دخول مباشر عبر رمز الجهاز من الهاتف وتفعيل نماذج Copilot.\n   - **\`v0\` (Vercel v0):** دعم بروتوكول \`v0-private-chat/1\` لنماذج \`v0-mini\` / \`v0-pro\` / \`v0-max\`.\n   - **\`gumloop\`:** تشغيل نماذج GLM-5.3 و Kimi-K3 و DeepSeek-V4.1 عبر بوابة Gumloop.\n   - **\`tools-search1api\`:** بحث متقدم في الويب والأخبار والأبحاث مدمج مع زر البحث المباشر.\n   - **\`grok\`، \`zcode\`، \`autoclaw\`، \`agnes\`، \`atomcode\`، \`gemini-web v1.1.0\`، \`zen-free\`**، وقنوات \`qoder\` و \`trae\` و \`raccoon\` و \`kiro\` و \`joycode\` و \`kimi-work\` و \`zed\`.\n   - **3 ملحقات ذاكرة طويلة المدى (\`middleware-respire-memory\`، \`middleware-aelios\`، \`middleware-nowledge-mem\`).**\n2. **مستورد ملفات \`.tgz\` المباشر من الهاتف:** زر **«استيراد .tgz»** في تبويب الملحقات لقراءة وتثبيت ملف \`ebony-vinyl-dsh-our-free-model-2.9.3.tgz\` (أو أي إصدار مستقبلي بصيغة \`.tgz\`) مباشرة من ذاكرة الهاتف."
+          TAG="ofm-mobile-v2.9.8"
+          TITLE="OFM — نماذجنا المجانية v2.9.8 (تصليب أمني شامل: تشفير KeyStore AES-256، حماية البوابة من DNS Rebinding، وتصليب استيراد .tgz)"
+          NOTES=$(printf '%s\n' \
+            "✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` وتوقيع V1+V2+V3 ومحاكي أندرويد 14 الحقيقي." \
+            "" \
+            "### 🔐 تصليب الأمان في \`v2.9.8\`:" \
+            "1. **تشفير الأسرار محلياً عبر \`Android KeyStore\` (AES-256-GCM):** مفاتيح \`gatewayKey\` و \`lanKey\` ومفاتيح المزودين وأسرار الملحقات تُخزَّن الآن مغلّفة بصيغة \`enc:v1:<iv>:<ct>\` بدل النص الصريح، مع ترحيل تلقائي للمفاتيح القديمة عند أول تشغيل." \
+            "2. **تعطيل النسخ الاحتياطي:** \`android:allowBackup=\"false\"\` مع قواعد \`backup_rules\` و \`data_extraction_rules\` تستثني مخزن الإعدادات بالكامل." \
+            "3. **تحصين بوابة API المحلية (\`/v1\`):** توثيق fail-closed بمقارنة SHA-256 ثابتة الزمن (لا تجاوز عند مفتاح فارغ)، ورفض هجمات DNS-Rebinding عبر فحص ترويسة \`Host\` (403)، وCORS مقصور على \`localhost\`/\`127.0.0.1\` فقط، وحدود صارمة \`32 KB\` للترويسات و \`4 MB\` للجسم (413)، و\`16\` اتصالاً متزامناً (503)، و\`X-Content-Type-Options: nosniff\`." \
+            "4. **تصليب مستورد \`.tgz\`:** قراءة محدودة (32 MB مضغوط / 96 MB بعد فك الضغط / 16 MB للمدخل)، ورفض مسارات tar المتسللة (\`../\`)، والتحقق من صلاحية معرّف الملحق قبل التثبيت." \
+            "5. **منع SSRF وروابط الخطر:** رفض عناوين المزودين غير الآمنة (\`http\` العامة، \`javascript:\`، \`file://\`، الاعتماد المضمن \`user:pass@\`)، وفحص الوكيل (Proxy) fail-closed دون اتصال مباشر صامت، وقصر فتح روابط المتصفح على \`https\` الموثوقة (Copilot Device OAuth)." \
+            "6. **إخفاء المفاتيح في الواجهة:** مفاتيح البوابة المحلية والشبكة تُعرض مقنّعة افتراضياً مع زر إظهار/إخفاء، وإزالة إذن \`INSTALL_SHORTCUT\` غير المستخدم." \
+            "" \
+            "### 🛠️ إصلاحات وتحسينات:" \
+            "- بوابة \`/v1\` تحوّل بروتوكولات \`EXTENSION\` و \`anthropic-messages\` و \`v0-private-chat/1\` تلقائياً، وتدعم بث SSE كامل على \`/v1/messages\`." \
+            "- فحص النماذج (Probe) يغطي نماذج الملحقات ويمررها إلى البوابة." \
+            "- قراءة الصور بحد \`20 MB\` مع تقليل الأبعاد مسبقاً (\`inSampleSize\`) وتحرير الذاكرة، والنصوص بحد \`96 KB\`." \
+            "- إلغاء مهام المحادثة وترخيص Copilot عند إغلاق الواجهة، وتزامن كامل لعمليات التخزين." \
+            "- رفع نسخة خدمة البوابة إلى \`2.9.8-mobile\`." \
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.7.apk dist-apk/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.7.apk dist-apk/SHA256SUMS.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/SHA256SUMS.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \

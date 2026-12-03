@@ -8,6 +8,7 @@ import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionConfigField
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -253,7 +254,7 @@ object ExtensionEngine {
             name = "Multimodal Vision & File Attachments",
             arabicTitle = "ملحق إرفاق الصور والملفات (Vision & Files)",
             arabicDescription = "يمكّن إرفاق الصور لنماذج الرؤية (VL) وإرفاق الملفات النصية والبرمجية مباشرة داخل المحادثة مع توجيه ذكي لنماذج الرؤية.",
-            version = "2.9.7",
+            version = "2.9.8",
             kind = "builtin",
             description = "Attach camera/gallery photos for VL models and code/text documents directly inside chat.",
             author = "OFM Core",
@@ -295,7 +296,7 @@ object ExtensionEngine {
             name = "Local OpenAI & Anthropic Gateway + LAN Relay",
             arabicTitle = "خادم البوابة المحلية وموجّه Wi-Fi LAN",
             arabicDescription = "يشغّل بوابة API محلية على الهاتف متوافقة مع تطبيقات Termux و Claude Code و Cursor و VS Code.",
-            version = "2.9.7",
+            version = "2.9.8",
             kind = "builtin",
             description = "On-device 127.0.0.1 & LAN HTTP/SSE server speaking OpenAI Chat and Anthropic Messages.",
             author = "OFM Core",
@@ -686,7 +687,7 @@ object ExtensionEngine {
     // =========================================================================
 
     fun startCopilotDeviceFlow(httpClient: OkHttpClient, githubDomain: String = "github.com"): CopilotDeviceCodeSession {
-        val cleanDomain = githubDomain.trim().ifBlank { "github.com" }
+        val cleanDomain = SecurityGuards.sanitizeGitHubDomain(githubDomain)
         val form = FormBody.Builder()
             .add("client_id", COPILOT_CLIENT_ID)
             .add("scope", "read:user")
@@ -703,10 +704,13 @@ object ExtensionEngine {
                 throw RuntimeException("GitHub Device Flow HTTP ${resp.code}: ${body.take(180)}")
             }
             val json = JSONObject(body)
+            val fallbackUri = "https://$cleanDomain/login/device"
+            val rawUri = json.optString("verification_uri", fallbackUri).trim()
+            val safeUri = if (SecurityGuards.isSafeHttpsBrowserUrl(rawUri)) rawUri else fallbackUri
             return CopilotDeviceCodeSession(
                 deviceCode = json.getString("device_code"),
                 userCode = json.getString("user_code"),
-                verificationUri = json.optString("verification_uri", "https://$cleanDomain/login/device"),
+                verificationUri = safeUri,
                 intervalSeconds = json.optInt("interval", 5).coerceAtLeast(5),
                 expiresInSeconds = json.optInt("expires_in", 900)
             )
@@ -724,7 +728,7 @@ object ExtensionEngine {
         deviceCode: String,
         githubDomain: String = "github.com"
     ): String? {
-        val cleanDomain = githubDomain.trim().ifBlank { "github.com" }
+        val cleanDomain = SecurityGuards.sanitizeGitHubDomain(githubDomain)
         val form = FormBody.Builder()
             .add("client_id", COPILOT_CLIENT_ID)
             .add("device_code", deviceCode)
@@ -759,7 +763,7 @@ object ExtensionEngine {
         githubToken: String,
         githubDomain: String = "github.com"
     ): String {
-        val cleanDomain = githubDomain.trim().ifBlank { "github.com" }
+        val cleanDomain = SecurityGuards.sanitizeGitHubDomain(githubDomain)
         val req = Request.Builder()
             .url("https://api.$cleanDomain/copilot_internal/v2/token")
             .header("authorization", "Bearer $githubToken")
@@ -1080,7 +1084,7 @@ object ExtensionEngine {
             val url = "https://$wikiLang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&utf8=1&format=json&srlimit=4"
             val req = Request.Builder()
                 .url(url)
-                .header("user-agent", "OurFreeModel-Android/2.9.7")
+                .header("user-agent", "OurFreeModel-Android/2.9.8")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -1106,7 +1110,7 @@ object ExtensionEngine {
             val url = "https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1"
             val req = Request.Builder()
                 .url(url)
-                .header("user-agent", "OurFreeModel-Android/2.9.7")
+                .header("user-agent", "OurFreeModel-Android/2.9.8")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {

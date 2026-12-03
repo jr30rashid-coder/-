@@ -2,6 +2,7 @@ package io.ebonyvinyl.ofm.mobile.engine
 
 import io.ebonyvinyl.ofm.mobile.model.ImportedTgzReceipt
 import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
+import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -17,8 +18,15 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  *  1. Full DSH release tarballs (`ebony-vinyl-dsh-our-free-model-2.9.3.tgz` / `dsh-our-free-model-<ver>.tgz`)
  *     containing `package.json` + `vendor/ofm-native/<digest>.json.gz` (`ofm-native-archive/1`).
  *  2. Individual OFM extension `.tgz` packages containing `ofm-plugin.json` (Schema v1 or API v3).
+ *
+ * Enforces strict decompression limits, path-traversal checks, and extension ID validation.
  */
 object TgzPackageImporter {
+
+    internal const val MAX_COMPRESSED_TGZ_BYTES = 32 * 1024 * 1024
+    internal const val MAX_TAR_BYTES = 96 * 1024 * 1024
+    internal const val MAX_NATIVE_JSON_BYTES = 24 * 1024 * 1024
+    private const val MAX_SINGLE_ENTRY_BYTES = 16L * 1024L * 1024L
 
     data class ImportResult(
         val receipt: ImportedTgzReceipt,
@@ -27,14 +35,28 @@ object TgzPackageImporter {
 
     fun importFromStream(
         rawStream: InputStream,
-        sourceFileName: String
+        sourceFileName: String,
+        maxCompressedBytes: Int = MAX_COMPRESSED_TGZ_BYTES,
+        maxTarBytes: Int = MAX_TAR_BYTES
     ): ImportResult {
-        val bufferedBytes = rawStream.readBytes()
+        val bufferedBytes = SecurityGuards.readBoundedBytes(
+            input = rawStream,
+            maxBytes = maxCompressedBytes,
+            label = "TGZ archive"
+        )
+        if (bufferedBytes.isEmpty()) {
+            throw IllegalArgumentException("الملف المختار فارغ ($sourceFileName)")
+        }
         val fileDigest = sha256Hex(bufferedBytes)
 
         val tarBytes = if (isGzip(bufferedBytes)) {
-            GZIPInputStream(ByteArrayInputStream(bufferedBytes)).use { it.readBytes() }
+            GZIPInputStream(ByteArrayInputStream(bufferedBytes)).use { gz ->
+                SecurityGuards.readBoundedBytes(gz, maxTarBytes, "Decompressed TAR stream")
+            }
         } else {
+            if (bufferedBytes.size > maxTarBytes) {
+                throw IllegalArgumentException("TAR archive exceeds maximum allowed size")
+            }
             bufferedBytes
         }
 
@@ -53,13 +75,15 @@ object TgzPackageImporter {
         val pkgJsonText = entries["package.json"]?.toString(Charsets.UTF_8)
         val pkgJson = pkgJsonText?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-        // Case 1: Full dsh-our-free-model release tarball with vendor/ofm-native/*.json.gz
+        // Case 1: Full dsh-our-free-model release tarball with vendor/ofm-native/<digest>.json.gz
         val nativeGzEntry = entries.entries.firstOrNull { (k, _) ->
             k.startsWith("vendor/ofm-native/") && k.endsWith(".json.gz")
         }
         if (nativeGzEntry != null) {
-            val archiveJsonText = GZIPInputStream(ByteArrayInputStream(nativeGzEntry.value))
-                .use { it.readBytes().toString(Charsets.UTF_8) }
+            val archiveJsonBytes = GZIPInputStream(ByteArrayInputStream(nativeGzEntry.value)).use { gz ->
+                SecurityGuards.readBoundedBytes(gz, MAX_NATIVE_JSON_BYTES, "Native bundle JSON")
+            }
+            val archiveJsonText = archiveJsonBytes.toString(Charsets.UTF_8)
             val parsedList = parseOfmNativeArchiveJson(
                 archiveJson = archiveJsonText,
                 sourceOrigin = "imported-tgz"
@@ -88,6 +112,10 @@ object TgzPackageImporter {
         val pluginJsonText = entries["ofm-plugin.json"]?.toString(Charsets.UTF_8)
         if (!pluginJsonText.isNullOrBlank()) {
             val manifest = JSONObject(pluginJsonText)
+            val pluginId = manifest.optString("id", "").trim()
+            if (!SecurityGuards.isValidExtensionId(pluginId)) {
+                throw IllegalArgumentException("معرّف الملحق داخل الأرشيف غير صالح: $pluginId")
+            }
             val ext = ExtensionEngine.manifestJsonToExtensionEntry(
                 manifest = manifest,
                 digest = fileDigest,
@@ -129,7 +157,7 @@ object TgzPackageImporter {
             val item = filesArr.optJSONObject(i) ?: continue
             val path = item.optString("path")
             val b64 = item.optString("base64")
-            if (path.isNotBlank() && b64.isNotBlank()) {
+            if (path.isNotBlank() && b64.isNotBlank() && SecurityGuards.isSafeArchiveEntryPath(path)) {
                 if (path.endsWith("/bundle.json") || path.endsWith("/ofm-plugin.json")) {
                     decodedFiles[path] = Base64.Mime.decode(b64)
                 }
@@ -151,8 +179,8 @@ object TgzPackageImporter {
         for ((path, bytes) in decodedFiles) {
             if (!path.endsWith("/ofm-plugin.json")) continue
             val manifest = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: continue
-            val id = manifest.optString("id")
-            if (id.isBlank()) continue
+            val id = manifest.optString("id").trim()
+            if (!SecurityGuards.isValidExtensionId(id)) continue
             val digest = digestsById[id].orEmpty()
             results += ExtensionEngine.manifestJsonToExtensionEntry(
                 manifest = manifest,
@@ -177,7 +205,7 @@ object TgzPackageImporter {
     }
 
     /**
-     * Minimal POSIX / USTAR / PAX / GNU-LongLink tar reader with zero external dependencies.
+     * Minimal POSIX / USTAR / PAX / GNU-LongLink tar reader with path-traversal rejection.
      */
     internal fun readTarEntries(
         tarInput: InputStream,
@@ -198,6 +226,8 @@ object TgzPackageImporter {
             val prefixField = readNullTerminatedString(header, 345, 155)
 
             val size = sizeOctal.takeIf { it.isNotEmpty() }?.toLongOrNull(8) ?: 0L
+            if (size < 0L) throw IllegalArgumentException("Corrupted TAR header entry size")
+
             val fullName = when {
                 !pendingPaxPath.isNullOrEmpty() -> pendingPaxPath!!
                 !pendingLongName.isNullOrEmpty() -> pendingLongName!!
@@ -211,17 +241,22 @@ object TgzPackageImporter {
 
             when (typeFlag) {
                 'L' -> {
+                    if (size > 4096L) throw IllegalArgumentException("Oversized TAR LongLink name")
                     val payload = readExactBytes(tarInput, size.toInt())
                     skipExact(tarInput, paddedBytes - size)
                     pendingLongName = payload.toString(Charsets.UTF_8).trimEnd('\u0000', '\n', '\r')
                 }
                 'x' -> {
+                    if (size > 32_768L) throw IllegalArgumentException("Oversized TAR PAX header")
                     val payload = readExactBytes(tarInput, size.toInt())
                     skipExact(tarInput, paddedBytes - size)
                     pendingPaxPath = parsePaxPath(payload.toString(Charsets.UTF_8))
                 }
                 '0', '\u0000' -> {
-                    if (size in 0L..(16L * 1024L * 1024L) && filterPredicate(fullName)) {
+                    if (!SecurityGuards.isSafeArchiveEntryPath(fullName)) {
+                        throw IllegalArgumentException("Unsafe archive entry path rejected: $fullName")
+                    }
+                    if (size in 0L..MAX_SINGLE_ENTRY_BYTES && filterPredicate(fullName)) {
                         val payload = readExactBytes(tarInput, size.toInt())
                         skipExact(tarInput, paddedBytes - size)
                         result[normalizeEntryPath(fullName)] = payload
@@ -265,7 +300,7 @@ object TgzPackageImporter {
     }
 
     private fun readExactBytes(input: InputStream, count: Int): ByteArray {
-        val out = ByteArrayOutputStream(count.coerceAtLeast(0))
+        val out = ByteArrayOutputStream(minOf(count.coerceAtLeast(0), 16_384))
         val tmp = ByteArray(8192)
         var remaining = count
         while (remaining > 0) {
