@@ -876,7 +876,7 @@ class OfmTransportEngine(
                     clientFor(settings.proxyUrl).newCall(req).execute().use { resp ->
                         val text = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful) {
-                            throw classifyHttpError(resp.code, text, resp.headers)
+                            throw classifyHttpError(resp.code, text, resp.header("retry-after"))
                         }
                         val root = JSONObject(text)
                         val msgs = root.optJSONArray("messages") ?: JSONArray()

@@ -8,8 +8,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
-import java.util.Base64
 import java.util.zip.GZIPInputStream
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * Pure-Kotlin reader and installer for OFM `.tgz` / `.tar.gz` packages:
@@ -116,6 +117,7 @@ object TgzPackageImporter {
     /**
      * Parses `vendor/ofm-native/<digest>.json.gz` (`format: "ofm-native-archive/1"`).
      */
+    @OptIn(ExperimentalEncodingApi::class)
     fun parseOfmNativeArchiveJson(
         archiveJson: String,
         sourceOrigin: String = "imported-tgz"
@@ -129,7 +131,7 @@ object TgzPackageImporter {
             val b64 = item.optString("base64")
             if (path.isNotBlank() && b64.isNotBlank()) {
                 if (path.endsWith("/bundle.json") || path.endsWith("/ofm-plugin.json")) {
-                    decodedFiles[path] = Base64.getDecoder().decode(b64)
+                    decodedFiles[path] = Base64.Mime.decode(b64)
                 }
             }
         }
