@@ -64,23 +64,23 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out dist-apk/OurFreeModel-Android-v2.9.5.apk \
+            --out dist-apk/OurFreeModel-Android-v2.9.6.apk \
             "$APK_SRC"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.5.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.6.apk
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.5.apk)
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.6.apk)
           echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
 
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.5.apk)
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.6.apk)
           LAUNCHABLE_LINE=$(echo "$BADGING" | grep "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'")
           echo "::notice title=LaunchableActivityVerified::$LAUNCHABLE_LINE"
 
-          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.5.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
+          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.6.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
 
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.5.apk > dist-apk/SHA256SUMS.txt
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.6.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
 
       - name: Enable KVM for Hardware-Accelerated Android Emulator
@@ -102,9 +102,9 @@ jobs:
       - name: Upload Ready-to-Install APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.5-APK
+          name: OurFreeModel-Android-v2.9.6-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.5.apk
+            dist-apk/OurFreeModel-Android-v2.9.6.apk
             dist-apk/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -112,14 +112,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="ofm-mobile-v2.9.5"
-          TITLE="OFM — نماذجنا المجانية v2.9.5 (إصلاح شامل لمشكلة توقف الخدمة المجانية، التبديل الذكي لخطأ 429، والواجهة العربية)"
-          NOTES="✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` ومحاكي أندرويد 14 الحقيقي.\n\n### ما الذي تم إصلاحه في \`v2.9.5\`؟\n1. **إصلاح نهائي لخطأ «تم إيقاف الخدمة المجانية» (\`Free period ended\` / \`PAID_MODEL_AUTH_REQUIRED\`):** ضبط فلتر كتالوج Kilo ليقبل فقط النماذج النشطة فعلياً في الحوض المجاني (\`isFree == true\`) واستبعاد النماذج المنتهية فترتها الترويجية وتنظيف الكاش القديم تلقائياً عند الترقية.\n2. **منع توقف المحادثة بعد ردّين عند ضغط مسار OpenCode (\`429 Free usage limit reached\`):**\n   - تفعيل **التبديل التلقائي الذكي (Smart Cross-Lane Auto-Failover)** افتراضياً، بحيث إذا امتلأت حصة مسار OpenCode المؤقتة يتحوّل الطلب فوراً إلى مسار Kilo المجاني (\`kilo-auto/free\`، \`openrouter/free\`، \`nemotron-3.5-lightning\`...) دون انقطاع المحادثة.\n   - ضبط جهد التفكير التلقائي (\`Auto\`) إلى الوضع السريع الموفّر للرموز (بدلاً من حرق 2,700 رمز و115 ثانية في رد واحد) مع إبقاء خيارات التفكير العالي والأقصى متاحة متى أردت.\n   - تدوير معرّف المشروع \`x-opencode-project\` لكل طلب وحفظ معرّفات الجلسات \`ses_...\` لمنع استنفاد حصة الجلسة مبكراً.\n3. **تصحيح تسلسل رسائل المحادثة وزر «إعادة المحاولة»:** استبعاد الفقاعات الفارغة الفاشلة ودمج الرسائل المتتالية وإضافة أزرار إعادة المحاولة والتبديل الذكي داخل بطاقة الخطأ.\n4. **إصلاح تشوّه الأرقام والاتجاهات العربية (RTL/BiDi):** إصلاح شريط إحصائيات الرسالة (\`TTFT · tok/s · tok\`) وشريط التحديث وأزرار الفحص وحقل البحث.\n5. **تحديث مباشر فوق النسخة المثبتة:** موقّع بنفس شهادة التوقيع (\`ofmkey\`) للترقية السلسة دون حذف بياناتك."
+          TAG="ofm-mobile-v2.9.6"
+          TITLE="OFM — نماذجنا المجانية v2.9.6 (إضافة مركز الملحقات الرسمي بالكامل + إرفاق الصور والملفات والبحث المباشر)"
+          NOTES="✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` ومحاكي أندرويد 14 الحقيقي.\n\n### الجديد في \`v2.9.6\`:\n1. **مركز ملحقات وإضافات OFM الكامل (تبويب «الملحقات» الجديد — 22 ملحقاً):**\n   - دمج جميع الـ **17 ملحقاً رسمياً** من مستودع \`Ebony-Vinyl/ofm-extensions\` مع تحقق \`SHA-256\` ومزامنة حية من المتجر، بالإضافة إلى **5 ملحقات أساسية مدمجة**.\n   - تشغيل أصيل على أندرويد لملحقات التحسين: **البحث المباشر في الويب (\`web-search\`)**، **استدعاء ذاكرة المحادثات (\`history-recall\`)**، **ضغط السياق الذكي RTK (\`context-compression\`)**، **منظّف المخرجات (\`output-cleaner\`)**، **طيّ السياق (\`context-folding\`)**، **توجيه النظام الشامل (\`system-prompt\`)**، **فلتر إخفاء النماذج (\`model-filter\`)**، و**تقييد المعاملات (\`param-override\`)**، إضافة إلى ملحقات القنوات الإضافية.\n2. **إرفاق الصور والملفات والبحث المباشر داخل المحادثة:**\n   - زر **«إرفاق صورة (VL)»** مع ضغط ذكي وعرض مصغّرات الصور وإرسالها بصيغة الرؤية المتعددة الوسائط لجميع البروتوكولات (\`Chat\` / \`Responses\` / \`Messages\`) وتوجيه تلقائي لنماذج الرؤية.\n   - زر **«إرفاق ملف/كود»** لقراءة الملفات النصية والبرمجية وإدراجها في المحادثة.\n   - زر **«بحث ويب مباشر»** بنقرة واحدة لجلب نتائج حية من ويكيبيديا العربية/الإنجليزية و DuckDuckGo بدون الحاجة لأي مفتاح.\n3. **يشمل كافة إصلاحات \`v2.9.5\`:** فلترة نماذج Kilo المجانية النشطة فقط (\`isFree == true\`)، التبديل الذكي التلقائي عند خطأ \`429\`، وتحديث مباشر فوق النسخة المثبتة."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.5.apk dist-apk/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.6.apk dist-apk/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.5.apk dist-apk/SHA256SUMS.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.6.apk dist-apk/SHA256SUMS.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \

@@ -1,19 +1,27 @@
 package io.ebonyvinyl.ofm.mobile.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.ebonyvinyl.ofm.mobile.data.OfmLocalStore
 import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
+import io.ebonyvinyl.ofm.mobile.engine.ExtensionEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
 import io.ebonyvinyl.ofm.mobile.engine.OpenCodeWire
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
+import io.ebonyvinyl.ofm.mobile.model.ChatAttachment
 import io.ebonyvinyl.ofm.mobile.model.ChatConversation
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
@@ -27,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.net.NetworkInterface
 import java.util.Collections
 
@@ -34,12 +44,16 @@ data class OfmUiState(
     val settings: AppSettings = AppSettings(),
     val freeModels: List<ModelEntry> = emptyList(),
     val providers: List<ProviderConfig> = emptyList(),
+    val extensions: List<OfmExtensionEntry> = emptyList(),
     val combos: List<FallbackCombo> = emptyList(),
     val allModels: List<ModelEntry> = emptyList(),
     val conversations: List<ChatConversation> = emptyList(),
     val activeConversationId: String = "",
+    val pendingAttachments: List<ChatAttachment> = emptyList(),
+    val webSearchNextTurn: Boolean = false,
     val isStreamingChat: Boolean = false,
     val isRefreshingCatalog: Boolean = false,
+    val isSyncingExtensions: Boolean = false,
     val probingModelIds: Set<String> = emptySet(),
     val gatewayRunning: Boolean = false,
     val gatewayLocalPort: Int = 18900,
@@ -77,6 +91,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
         val loadedSettings = store.loadSettings()
         val loadedProviders = store.loadProviders()
+        val loadedExtensions = store.loadExtensions()
         builtInProviderIds = CatalogEngine.parseProvidersRegistry(
             runCatching { store.loadAssetText("providers_registry.json") }.getOrDefault("[]")
         ).map { it.id }.toSet()
@@ -86,7 +101,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         val loadedUsage = store.loadUsageRecords()
         var loadedConvs = store.loadConversations()
 
-        val initialAll = assembleAllModels(cachedFree, loadedProviders, loadedCombos)
+        val initialAll = assembleAllModels(cachedFree, loadedProviders, loadedCombos, loadedExtensions)
         if (loadedConvs.isEmpty()) {
             val defaultModel = pickDefaultModelId(initialAll)
             val first = ChatConversation(
@@ -96,8 +111,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             loadedConvs = listOf(first)
             store.saveConversations(loadedConvs)
         } else {
-            // If an older conversation selected a retired non-free Kilo model that was removed
-            // from the catalog, migrate its selector cleanly to `combo:smart-free`.
             val validIds = initialAll.map { it.id }.toSet()
             var changed = false
             loadedConvs = loadedConvs.map { conv ->
@@ -115,6 +128,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             settings = loadedSettings,
             freeModels = cachedFree,
             providers = loadedProviders,
+            extensions = loadedExtensions,
             combos = loadedCombos,
             allModels = initialAll,
             conversations = loadedConvs,
@@ -156,15 +170,17 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     private fun assembleAllModels(
         freeModels: List<ModelEntry>,
         providers: List<ProviderConfig>,
-        combos: List<FallbackCombo>
+        combos: List<FallbackCombo>,
+        extensions: List<OfmExtensionEntry> = _uiState.value.extensions
     ): List<ModelEntry> {
         val retired = transport.retiredModelsSnapshot()
         val liveFree = freeModels.filter { it.id !in retired }
         val aggregate = CatalogEngine.buildAggregateModels(providers)
-        val nonCombo = liveFree + aggregate
+        val extChannels = ExtensionEngine.buildExtensionChannelModels(extensions)
+        val nonCombo = ExtensionEngine.applyModelFilters(liveFree + aggregate + extChannels, extensions)
         val byId = nonCombo.associateBy { it.id }
         val comboEntries = CatalogEngine.buildComboModels(combos, byId)
-        return comboEntries + liveFree + aggregate
+        return comboEntries + nonCombo
     }
 
     private fun syncCooldownState() {
@@ -180,7 +196,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                     m.copy(probeStatus = ProbeStatus.UNKNOWN, probeDetail = null)
                 } else m
             }
-            val all = assembleAllModels(resetFree, state.providers, state.combos)
+            val all = assembleAllModels(resetFree, state.providers, state.combos, state.extensions)
             val isAr = state.settings.language == "ar"
             state.copy(
                 freeModels = resetFree,
@@ -194,6 +210,224 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissBanner() {
         _uiState.update { it.copy(statusBanner = null) }
     }
+
+    // --- Multimodal Image & File Attachments ---
+
+    fun toggleWebSearchNextTurn() {
+        _uiState.update { it.copy(webSearchNextTurn = !it.webSearchNextTurn) }
+    }
+
+    fun removePendingAttachment(attachmentId: String) {
+        _uiState.update { state ->
+            state.copy(pendingAttachments = state.pendingAttachments.filterNot { it.id == attachmentId })
+        }
+    }
+
+    fun attachFromUris(uris: List<Uri>, preferImage: Boolean) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val isAr = _uiState.value.settings.language == "ar"
+            val loaded = withContext(Dispatchers.IO) {
+                uris.take(4).mapNotNull { uri -> readAttachmentFromUri(app, uri, preferImage) }
+            }
+            if (loaded.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        statusBanner = if (isAr) "تعذّر قراءة الملف المحدد — تأكد أنه صورة أو ملف نصي/برمجي"
+                        else "Could not read selected attachment"
+                    )
+                }
+            } else {
+                _uiState.update { state ->
+                    val merged = (state.pendingAttachments + loaded).take(6)
+                    state.copy(pendingAttachments = merged)
+                }
+            }
+        }
+    }
+
+    private fun readAttachmentFromUri(app: Application, uri: Uri, preferImage: Boolean): ChatAttachment? {
+        val resolver = app.contentResolver
+        val rawMime = resolver.getType(uri).orEmpty()
+        var fileName = "attachment"
+        var fileSize = 0
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIdx >= 0 && !cursor.isNull(nameIdx)) fileName = cursor.getString(nameIdx)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) fileSize = cursor.getInt(sizeIdx)
+                    }
+                }
+        }
+
+        val looksLikeImage = preferImage ||
+            rawMime.startsWith("image/", ignoreCase = true) ||
+            fileName.lowercase().endsWith(".png") ||
+            fileName.lowercase().endsWith(".jpg") ||
+            fileName.lowercase().endsWith(".jpeg") ||
+            fileName.lowercase().endsWith(".webp")
+
+        if (looksLikeImage) {
+            val rawBytes = runCatching {
+                resolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull() ?: return null
+            if (rawBytes.isEmpty()) return null
+
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            val maxDim = 1280
+            val w = decoded.width.coerceAtLeast(1)
+            val h = decoded.height.coerceAtLeast(1)
+            val scaled = if (w > maxDim || h > maxDim) {
+                val ratio = minOf(maxDim.toFloat() / w, maxDim.toFloat() / h)
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (w * ratio).toInt().coerceAtLeast(1),
+                    (h * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                decoded
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            val jpegBytes = out.toByteArray()
+            val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+            return ChatAttachment(
+                kind = "image",
+                name = fileName,
+                mimeType = "image/jpeg",
+                sizeBytes = jpegBytes.size,
+                base64Data = b64
+            )
+        } else {
+            val rawBytes = runCatching {
+                resolver.openInputStream(uri)?.use { stream ->
+                    val buf = ByteArray(96 * 1024)
+                    val read = stream.read(buf)
+                    if (read > 0) buf.copyOf(read) else ByteArray(0)
+                }
+            }.getOrNull() ?: return null
+            if (rawBytes.isEmpty()) return null
+            val text = String(rawBytes, Charsets.UTF_8)
+                .replace("\u0000", "")
+                .take(64_000)
+            if (text.isBlank()) return null
+            return ChatAttachment(
+                kind = "file",
+                name = fileName,
+                mimeType = rawMime.ifBlank { "text/plain" },
+                sizeBytes = if (fileSize > 0) fileSize else rawBytes.size,
+                textContent = text
+            )
+        }
+    }
+
+    // --- OFM Extensions Marketplace & Management ---
+
+    fun toggleExtensionEnabled(extId: String, enabled: Boolean) {
+        _uiState.update { state ->
+            val updated = state.extensions.map { ext ->
+                if (ext.id == extId && !ext.builtIn) {
+                    ext.copy(installed = if (enabled) true else ext.installed, enabled = enabled)
+                } else ext
+            }
+            store.saveExtensions(updated)
+            val all = assembleAllModels(state.freeModels, state.providers, state.combos, updated)
+            state.copy(extensions = updated, allModels = all)
+        }
+    }
+
+    fun installOrRemoveExtension(extId: String, install: Boolean) {
+        _uiState.update { state ->
+            val updated = state.extensions.map { ext ->
+                if (ext.id == extId && !ext.builtIn) {
+                    ext.copy(installed = install, enabled = install)
+                } else ext
+            }
+            store.saveExtensions(updated)
+            val all = assembleAllModels(state.freeModels, state.providers, state.combos, updated)
+            val isAr = state.settings.language == "ar"
+            val targetName = updated.firstOrNull { it.id == extId }?.arabicTitle ?: extId
+            val msg = if (install) {
+                if (isAr) "تم تثبيت وتفعيل الملحق: $targetName" else "Installed & enabled $extId"
+            } else {
+                if (isAr) "تم إلغاء تثبيت الملحق: $targetName" else "Removed $extId"
+            }
+            state.copy(extensions = updated, allModels = all, statusBanner = msg)
+        }
+    }
+
+    fun saveExtensionSettings(
+        extId: String,
+        configValues: Map<String, String>,
+        secretValues: Map<String, String>,
+        enabled: Boolean
+    ) {
+        _uiState.update { state ->
+            val updated = state.extensions.map { ext ->
+                if (ext.id == extId && !ext.builtIn) {
+                    ext.copy(
+                        installed = true,
+                        enabled = enabled,
+                        configValues = configValues,
+                        secretValues = secretValues
+                    )
+                } else ext
+            }
+            store.saveExtensions(updated)
+            val all = assembleAllModels(state.freeModels, state.providers, state.combos, updated)
+            val isAr = state.settings.language == "ar"
+            state.copy(
+                extensions = updated,
+                allModels = all,
+                statusBanner = if (isAr) "تم حفظ إعدادات الملحق بنجاح" else "Extension settings saved"
+            )
+        }
+    }
+
+    fun syncExtensionsMarketplace() {
+        if (_uiState.value.isSyncingExtensions) return
+        _uiState.update { it.copy(isSyncingExtensions = true) }
+        viewModelScope.launch {
+            val s = _uiState.value
+            val isAr = s.settings.language == "ar"
+            runCatching {
+                transport.fetchExtensionsRegistry(s.settings)
+            }.onSuccess { remoteJson ->
+                val synced = store.loadExtensions(remoteJson)
+                _uiState.update { state ->
+                    val all = assembleAllModels(state.freeModels, state.providers, state.combos, synced)
+                    state.copy(
+                        extensions = synced,
+                        allModels = all,
+                        isSyncingExtensions = false,
+                        statusBanner = if (isAr) {
+                            "تمت مزامنة متجر الملحقات الرسمي (${synced.size} ملحق متاح)"
+                        } else {
+                            "Synced ${synced.size} OFM extensions from marketplace"
+                        }
+                    )
+                }
+            }.onFailure {
+                _uiState.update { state ->
+                    state.copy(
+                        isSyncingExtensions = false,
+                        statusBanner = if (isAr) {
+                            "النسخة المدمجة من الملحقات (${state.extensions.size} ملحق) محدّثة وجاهزة"
+                        } else {
+                            "Bundled OFM extensions (${state.extensions.size}) are active"
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Catalog & Probing ---
 
     fun refreshCatalog(silent: Boolean = false) {
         if (_uiState.value.isRefreshingCatalog) return
@@ -225,10 +459,9 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
                 val combinedFree = (mergedKilo + mergedOc).ifEmpty { CatalogEngine.starterFreeModels() }
                 store.saveCachedFreeModels(combinedFree)
-                val all = assembleAllModels(combinedFree, state.providers, state.combos)
+                val all = assembleAllModels(combinedFree, state.providers, state.combos, state.extensions)
                 val validIds = all.map { it.id }.toSet()
 
-                // Keep active conversation model valid if a catalog refresh retired an old model
                 val updatedConvs = state.conversations.map { conv ->
                     if (conv.selectedModelId.isBlank() || conv.selectedModelId !in validIds) {
                         conv.copy(selectedModelId = pickDefaultModelId(all), effort = "auto")
@@ -283,7 +516,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                     } else m
                 }
                 store.saveCachedFreeModels(updatedFree)
-                val all = assembleAllModels(updatedFree, state.providers, state.combos)
+                val all = assembleAllModels(updatedFree, state.providers, state.combos, state.extensions)
                 val isAr = state.settings.language == "ar"
                 val notice = when (res.status) {
                     ProbeStatus.AVAILABLE ->
@@ -302,10 +535,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Smart probe: probes up to 5 Kilo Free models and at most 1 OpenCode canary so tapping
-     * "فحص الكل" NEVER burns the user's rolling OpenCode anonymous IP quota across 10 models!
-     */
     fun probeAllVisibleModels(models: List<ModelEntry>) {
         val nonCombo = models.filter { it.lane != ChannelLane.COMBO }
         val kiloBatch = nonCombo.filter { it.lane == ChannelLane.KILO_FREE }.take(5)
@@ -329,12 +558,16 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             )
             val updated = listOf(conv) + state.conversations
             store.saveConversations(updated)
-            state.copy(conversations = updated, activeConversationId = conv.id)
+            state.copy(
+                conversations = updated,
+                activeConversationId = conv.id,
+                pendingAttachments = emptyList()
+            )
         }
     }
 
     fun selectConversation(convId: String) {
-        _uiState.update { it.copy(activeConversationId = convId) }
+        _uiState.update { it.copy(activeConversationId = convId, pendingAttachments = emptyList()) }
     }
 
     fun deleteConversation(convId: String) {
@@ -398,10 +631,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Retries the last turn of a conversation after an error, removing the failed empty
-     * assistant bubble instead of duplicating the user message!
-     */
     fun retryLastMessage() {
         val state = _uiState.value
         if (state.isStreamingChat) return
@@ -409,7 +638,6 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         val messages = activeConv.messages
         if (messages.isEmpty()) return
 
-        // Drop trailing errored/empty assistant messages and capture the last user message
         val trimmed = messages.dropLastWhile { it.role == "assistant" && (it.error != null || it.content.isBlank()) }
         val lastUser = trimmed.lastOrNull { it.role == "user" } ?: return
         val historyWithoutLastUser = trimmed.dropLast(1)
@@ -421,16 +649,21 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                 } else c
             }
             store.saveConversations(updatedConvs)
-            cur.copy(conversations = updatedConvs)
+            cur.copy(
+                conversations = updatedConvs,
+                pendingAttachments = lastUser.attachments
+            )
         }
         sendUserMessage(lastUser.content)
     }
 
     fun sendUserMessage(rawText: String) {
-        val text = rawText.trim()
-        if (text.isEmpty() || _uiState.value.isStreamingChat) return
-
         val snapshot = _uiState.value
+        val attachmentsToSend = snapshot.pendingAttachments
+        val forceSearch = snapshot.webSearchNextTurn
+        val text = rawText.trim()
+        if ((text.isEmpty() && attachmentsToSend.isEmpty()) || snapshot.isStreamingChat) return
+
         val activeConv = snapshot.activeConversation ?: return
         val byId = snapshot.allModels.associateBy { it.id }
         val targetModel = byId[activeConv.selectedModelId]
@@ -439,8 +672,21 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             ?: snapshot.allModels.firstOrNull()
             ?: return
 
+        val isAr = snapshot.settings.language == "ar"
+        val effectiveText = text.ifEmpty {
+            if (attachmentsToSend.any { it.kind == "image" }) {
+                if (isAr) "حلّل هذه الصورة بالتفصيل." else "Analyze this image in detail."
+            } else {
+                if (isAr) "افحص الملف المرفق ولخّص أهم ما فيه." else "Inspect the attached file."
+            }
+        }
+
         val requestedInitialId = targetModel.id
-        val userMsg = ChatMessage(role = "user", content = text)
+        val userMsg = ChatMessage(
+            role = "user",
+            content = effectiveText,
+            attachments = attachmentsToSend
+        )
         val assistantMsgId = java.util.UUID.randomUUID().toString()
         val placeholderAssistant = ChatMessage(
             id = assistantMsgId,
@@ -453,7 +699,8 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
         val priorCleanHistory = transport.sanitizeChatHistory(activeConv.messages)
         val autoTitle = if (priorCleanHistory.isEmpty()) {
-            text.lineSequence().firstOrNull()?.take(42)?.trim().takeUnless { it.isNullOrBlank() } ?: activeConv.title
+            effectiveText.lineSequence().firstOrNull()?.take(42)?.trim().takeUnless { it.isNullOrBlank() }
+                ?: activeConv.title
         } else activeConv.title
 
         val historyForRequest = priorCleanHistory + userMsg
@@ -469,7 +716,12 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                 } else c
             }
             store.saveConversations(updatedConvs)
-            state.copy(conversations = updatedConvs, isStreamingChat = true)
+            state.copy(
+                conversations = updatedConvs,
+                pendingAttachments = emptyList(),
+                webSearchNextTurn = false,
+                isStreamingChat = true
+            )
         }
 
         val startedMs = System.currentTimeMillis()
@@ -542,10 +794,12 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                     allModelsById = freshState.allModels.associateBy { it.id },
                     combos = freshState.combos,
                     providersById = freshState.providers.associateBy { it.id },
+                    extensions = freshState.extensions,
+                    allConversations = freshState.conversations,
+                    forceWebSearch = forceSearch,
                     settings = freshState.settings,
                     onChosenModel = { m ->
                         chosenModel = m
-                        // Reset buffers if an earlier candidate failed before content committed
                         if (contentAcc.isEmpty()) {
                             reasoningAcc.setLength(0)
                             ttftMs = null
@@ -630,7 +884,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                     m.copy(probeStatus = status, ttftMs = ttft ?: m.ttftMs)
                 } else m
             }
-            val all = assembleAllModels(updatedFree, state.providers, state.combos)
+            val all = assembleAllModels(updatedFree, state.providers, state.combos, state.extensions)
             state.copy(freeModels = updatedFree, allModels = all)
         }
     }
@@ -660,7 +914,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                 } else p
             }
             store.saveProviders(updated, builtInProviderIds)
-            val all = assembleAllModels(state.freeModels, updated, state.combos)
+            val all = assembleAllModels(state.freeModels, updated, state.combos, state.extensions)
             state.copy(providers = updated, allModels = all)
         }
     }
@@ -679,7 +933,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             )
             val updated = listOf(newProvider) + state.providers
             store.saveProviders(updated, builtInProviderIds)
-            val all = assembleAllModels(state.freeModels, updated, state.combos)
+            val all = assembleAllModels(state.freeModels, updated, state.combos, state.extensions)
             state.copy(providers = updated, allModels = all)
         }
         discoverModelsForProvider(uniqueId)
@@ -700,7 +954,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                         if (p.id == providerId) p.copy(discoveredModelIds = ids, enabled = true) else p
                     }
                     store.saveProviders(updated, builtInProviderIds)
-                    val all = assembleAllModels(state.freeModels, updated, state.combos)
+                    val all = assembleAllModels(state.freeModels, updated, state.combos, state.extensions)
                     state.copy(providers = updated, allModels = all, statusBanner = msg)
                 }
                 onDone?.invoke(msg)
@@ -722,7 +976,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                 if (existingIdx >= 0) set(existingIdx, combo) else add(0, combo)
             }
             store.saveCombos(updated)
-            val all = assembleAllModels(state.freeModels, state.providers, updated)
+            val all = assembleAllModels(state.freeModels, state.providers, updated, state.extensions)
             state.copy(combos = updated, allModels = all)
         }
     }
@@ -731,7 +985,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             val updated = state.combos.filterNot { it.id == comboId }
             store.saveCombos(updated)
-            val all = assembleAllModels(state.freeModels, state.providers, updated)
+            val all = assembleAllModels(state.freeModels, state.providers, updated, state.extensions)
             state.copy(combos = updated, allModels = all)
         }
     }

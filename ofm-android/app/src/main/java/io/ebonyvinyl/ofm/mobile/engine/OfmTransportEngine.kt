@@ -2,9 +2,11 @@ package io.ebonyvinyl.ofm.mobile.engine
 
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
+import io.ebonyvinyl.ofm.mobile.model.ChatConversation
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
@@ -210,6 +212,32 @@ class OfmTransportEngine(
         }
     }
 
+    suspend fun fetchExtensionsRegistry(settings: AppSettings): String = withContext(Dispatchers.IO) {
+        var lastErr: Exception? = null
+        for (url in ExtensionEngine.REGISTRY_URLS) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("accept", "application/json")
+                    .header("user-agent", "dsh-our-free-model")
+                    .build()
+                val call = clientFor(settings.proxyUrl).newCall(req)
+                return@withContext executeCancellable(call).use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful || text.isBlank()) {
+                        throw UpstreamException("HTTP ${resp.code}", "server", resp.code)
+                    }
+                    text
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastErr = e
+            }
+        }
+        throw lastErr ?: UpstreamException("Could not sync extensions registry", "transport", null)
+    }
+
     suspend fun discoverAggregateModels(provider: ProviderConfig, settings: AppSettings): List<String> =
         withContext(Dispatchers.IO) {
             val base = provider.effectiveBaseUrl
@@ -327,16 +355,18 @@ class OfmTransportEngine(
         targetModel: ModelEntry,
         allModelsById: Map<String, ModelEntry>,
         combos: List<FallbackCombo>,
-        settings: AppSettings
+        settings: AppSettings,
+        requiresVision: Boolean = false
     ): List<ModelEntry> {
         val now = System.currentTimeMillis()
         val ocCooling = isOpenCodeCoolingDown(now)
         val primaryList = ArrayList<ModelEntry>()
         val seenIds = HashSet<String>()
 
-        fun addCandidate(m: ModelEntry?, allowCoolingPrimary: Boolean = false) {
+        fun addCandidate(m: ModelEntry?, allowCoolingPrimary: Boolean = false, enforceVision: Boolean = false) {
             if (m == null || m.lane == ChannelLane.COMBO) return
             if (m.id in retiredModelIds) return
+            if (enforceVision && !m.vision) return
             if (!allowCoolingPrimary) {
                 if (m.lane == ChannelLane.OPENCODE_FREE && ocCooling) return
                 val modelCool = modelCooldownUntilMs[m.id] ?: 0L
@@ -349,43 +379,41 @@ class OfmTransportEngine(
             val comboName = targetModel.id.removePrefix("combo:").trim()
             val combo = combos.firstOrNull { it.name.trim().equals(comboName, ignoreCase = true) }
             combo?.modelIds?.forEach { id ->
-                addCandidate(allModelsById[id], allowCoolingPrimary = false)
+                addCandidate(allModelsById[id], allowCoolingPrimary = false, enforceVision = requiresVision)
             }
         } else {
-            // If auto-failover is off, always attempt the exact requested model;
-            // if auto-failover is on and OpenCode is already known to be 429-locked,
-            // skip straight to live fallbacks unless no other model exists.
             val skipKnownLockedOpenCode = settings.autoFailoverEnabled &&
                 targetModel.lane == ChannelLane.OPENCODE_FREE &&
                 ocCooling
-            if (!skipKnownLockedOpenCode) {
+            val skipNonVisionWhenAuto = settings.autoFailoverEnabled && requiresVision && !targetModel.vision
+            if (!skipKnownLockedOpenCode && !skipNonVisionWhenAuto) {
                 addCandidate(targetModel, allowCoolingPrimary = !settings.autoFailoverEnabled)
             }
         }
 
         if (settings.autoFailoverEnabled) {
             // 1. Top resilient Kilo auto-routers first
-            addCandidate(allModelsById["kilo-auto/free"])
-            addCandidate(allModelsById["openrouter/free"])
+            addCandidate(allModelsById["kilo-auto/free"], enforceVision = requiresVision)
+            addCandidate(allModelsById["openrouter/free"], enforceVision = requiresVision)
 
             // 2. Remaining healthy Kilo Free models (prefer non-throttled)
             allModelsById.values
                 .filter { it.lane == ChannelLane.KILO_FREE && it.probeStatus != ProbeStatus.UNAVAILABLE }
                 .sortedBy { if (it.probeStatus == ProbeStatus.AVAILABLE) 0 else 1 }
-                .forEach { addCandidate(it) }
+                .forEach { addCandidate(it, enforceVision = requiresVision) }
 
-            // 3. Enabled user Aggregate models
+            // 3. Enabled user Aggregate & Extension models
             allModelsById.values
-                .filter { it.lane == ChannelLane.AGGREGATE }
-                .forEach { addCandidate(it) }
+                .filter { it.lane == ChannelLane.AGGREGATE || it.lane == ChannelLane.EXTENSION }
+                .forEach { addCandidate(it, enforceVision = requiresVision) }
 
             // 4. Healthy OpenCode Free models (when OpenCode lane is not cooling)
             allModelsById.values
                 .filter { it.lane == ChannelLane.OPENCODE_FREE && it.probeStatus != ProbeStatus.UNAVAILABLE }
-                .forEach { addCandidate(it) }
+                .forEach { addCandidate(it, enforceVision = requiresVision) }
         }
 
-        // Last-resort safety: if every candidate was cooling down, try the explicit target anyway
+        // Last-resort safety: if every candidate was filtered out, try the explicit target anyway
         if (primaryList.isEmpty() && targetModel.lane != ChannelLane.COMBO) {
             primaryList.add(targetModel)
         } else if (primaryList.isEmpty()) {
@@ -397,7 +425,9 @@ class OfmTransportEngine(
 
     /**
      * High-level entry point used by both the in-app Chat UI and the Local HTTP Gateway.
-     * Supports Combo chains, Smart Cross-Lane Auto-Failover, Stream Recovery, Token Saver, and Effort budgets.
+     * Supports Combo chains, Smart Cross-Lane Auto-Failover, Multimodal Attachments,
+     * OFM Extensions (`web-search`, `history-recall`, `system-prompt`, `output-cleaner`, etc.),
+     * Stream Recovery, Token Saver, and Effort budgets.
      */
     suspend fun streamConversation(
         targetModel: ModelEntry,
@@ -408,18 +438,45 @@ class OfmTransportEngine(
         allModelsById: Map<String, ModelEntry>,
         combos: List<FallbackCombo>,
         providersById: Map<String, ProviderConfig>,
+        extensions: List<OfmExtensionEntry> = emptyList(),
+        allConversations: List<ChatConversation> = emptyList(),
+        forceWebSearch: Boolean = false,
         settings: AppSettings,
         onChosenModel: (ModelEntry) -> Unit = {},
         onEvent: suspend (StreamEvent) -> Unit
     ) {
+        val requiresVision = messages.any { m -> m.attachments.any { it.kind == "image" && it.base64Data.isNotBlank() } }
         val candidates = buildSmartCandidateChain(
             targetModel = targetModel,
             allModelsById = allModelsById,
             combos = combos,
-            settings = settings
+            settings = settings,
+            requiresVision = requiresVision
         )
         if (candidates.isEmpty()) {
             throw UpstreamException("No available models in catalog", "unavailable", 404)
+        }
+
+        // Run OFM Enhancement hooks (`output-cleaner`, `context-compression`, `context-folding`, `web-search`, `history-recall`)
+        val preparedMessages = withContext(Dispatchers.IO) {
+            val cleaned = ExtensionEngine.preprocessConversationHistory(messages, extensions)
+            val lastIdx = cleaned.indexOfLast { it.role == "user" }
+            if (lastIdx >= 0) {
+                val u = cleaned[lastIdx]
+                val augmentedText = ExtensionEngine.augmentLatestUserTurn(
+                    rawUserText = u.content,
+                    forceWebSearch = forceWebSearch,
+                    currentConvId = conversationId,
+                    allConversations = allConversations,
+                    extensions = extensions,
+                    httpClient = clientFor(settings.proxyUrl)
+                )
+                cleaned.toMutableList().apply {
+                    set(lastIdx, u.copy(content = augmentedText))
+                }
+            } else {
+                cleaned
+            }
         }
 
         var lastError: Exception? = null
@@ -431,9 +488,10 @@ class OfmTransportEngine(
                     model = candidate,
                     conversationId = conversationId,
                     systemPrompt = systemPrompt,
-                    messages = messages,
+                    messages = preparedMessages,
                     effort = sanitizeEffortForModel(effort, candidate),
                     providersById = providersById,
+                    extensions = extensions,
                     settings = settings
                 ) { ev ->
                     if (ev is StreamEvent.ContentDelta && ev.text.isNotEmpty()) {
@@ -487,6 +545,7 @@ class OfmTransportEngine(
         messages: List<ChatMessage>,
         effort: String,
         providersById: Map<String, ProviderConfig>,
+        extensions: List<OfmExtensionEntry> = emptyList(),
         settings: AppSettings,
         onEvent: suspend (StreamEvent) -> Unit
     ) {
@@ -506,6 +565,7 @@ class OfmTransportEngine(
                 effort = effort,
                 maxTokensOverride = null,
                 providersById = providersById,
+                extensions = extensions,
                 settings = settings
             ) { ev ->
                 when (ev) {
@@ -560,6 +620,7 @@ class OfmTransportEngine(
             effort = if (model.canDisableThinking && "disabled" in model.efforts) "disabled" else "low",
             maxTokensOverride = minOf(8192, settings.maxOutputTokens),
             providersById = providersById,
+            extensions = extensions,
             settings = settings.copy(streamRecoveryEnabled = false)
         ) { ev ->
             when (ev) {
@@ -592,6 +653,7 @@ class OfmTransportEngine(
         effort: String,
         maxTokensOverride: Int?,
         providersById: Map<String, ProviderConfig>,
+        extensions: List<OfmExtensionEntry> = emptyList(),
         settings: AppSettings,
         onEvent: suspend (StreamEvent) -> Unit
     ) = withContext(Dispatchers.IO) {
@@ -609,6 +671,7 @@ class OfmTransportEngine(
                     settings = settings
                 )
                 applyKiloEffort(body, model, effort)
+                ExtensionEngine.applyBodyEnhancements(body, "chat", extensions)
                 val payloadBytes = body.toString().toRequestBody(jsonMediaType)
 
                 var lastErr: Exception? = null
@@ -659,6 +722,7 @@ class OfmTransportEngine(
                     "responses" -> {
                         val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null)
                         val body = buildResponsesBody(model.id, effectiveSystem, cleanMessages, maxOut)
+                        ExtensionEngine.applyBodyEnhancements(body, "responses", extensions)
                         OpenCodeWire.applyResponsesFingerprint(body, officialPromptRaw, officialToolsRaw)
                         val reqBuilder = Request.Builder()
                             .url("$base${OpenCodeWire.endpointFor(model.id)}")
@@ -678,6 +742,7 @@ class OfmTransportEngine(
                     "messages" -> {
                         val headers = OpenCodeWire.gatewayHeaders(session = session, accept = null, anthropic = true)
                         val body = buildAnthropicMessagesBody(model.id, effectiveSystem, cleanMessages, maxOut)
+                        ExtensionEngine.applyBodyEnhancements(body, "messages", extensions)
                         OpenCodeWire.applyMessagesFingerprint(body, officialPromptRaw, officialToolsRaw)
                         val reqBuilder = Request.Builder()
                             .url("$base${OpenCodeWire.endpointFor(model.id)}")
@@ -704,6 +769,7 @@ class OfmTransportEngine(
                             settings = settings
                         )
                         applyOpenCodeChatEffort(body, model, effort)
+                        ExtensionEngine.applyBodyEnhancements(body, "chat", extensions)
                         val renames = OpenCodeWire.applyChatFingerprint(
                             body = body,
                             officialPromptRaw = officialPromptRaw,
@@ -734,6 +800,7 @@ class OfmTransportEngine(
                 val base = provider.effectiveBaseUrl
                 if (provider.format == "anthropic-messages") {
                     val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, cleanMessages, maxOut)
+                    ExtensionEngine.applyBodyEnhancements(body, "messages", extensions)
                     val req = Request.Builder()
                         .url("$base/messages")
                         .header("content-type", "application/json")
@@ -752,6 +819,7 @@ class OfmTransportEngine(
                         settings = settings
                     )
                     applyOpenAiEffort(body, model, effort)
+                    ExtensionEngine.applyBodyEnhancements(body, "chat", extensions)
                     val req = Request.Builder()
                         .url("$base/chat/completions")
                         .header("content-type", "application/json")
@@ -760,6 +828,53 @@ class OfmTransportEngine(
                         .post(body.toString().toRequestBody(jsonMediaType))
                         .build()
                     executeStreamingCall(req, settings, wire = "chat", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
+                }
+            }
+
+            ChannelLane.EXTENSION -> {
+                val ext = extensions.firstOrNull { it.id == model.providerId }
+                    ?: throw UpstreamException("Extension '${model.providerId}' not installed", "client", 400)
+                val rawModelId = model.id.removePrefix("ext:${ext.id}/")
+                val configuredBase = ext.effectiveConfig("baseUrl").ifBlank {
+                    val bridgeRoot = ext.effectiveConfig("bridgeUrl").trimEnd('/')
+                    if (bridgeRoot.isNotEmpty() && ext.id in setOf("ai-studio", "deepseek-web", "gemini-web", "muse-web")) {
+                        "$bridgeRoot/providers/${ext.id}"
+                    } else {
+                        ext.defaultBaseUrl
+                    }
+                }.trim().trimEnd('/')
+
+                if (ext.defaultWire == "messages") {
+                    val body = buildAnthropicMessagesBody(rawModelId, effectiveSystem, cleanMessages, maxOut)
+                    ExtensionEngine.applyBodyEnhancements(body, "messages", extensions)
+                    val endpoint = if (configuredBase.endsWith("/v1")) "$configuredBase/messages" else "$configuredBase/v1/messages"
+                    val rb = Request.Builder()
+                        .url(endpoint)
+                        .header("content-type", "application/json")
+                        .header("accept", "text/event-stream")
+                        .header("anthropic-version", "2023-06-01")
+                    ext.secretValues["apiKey"]?.takeIf { it.isNotBlank() }?.let { rb.header("x-api-key", it.trim()) }
+                    executeStreamingCall(rb.post(body.toString().toRequestBody(jsonMediaType)).build(), settings, wire = "messages", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
+                } else {
+                    val body = buildOpenAiChatBody(rawModelId, effectiveSystem, cleanMessages, maxOut, settings)
+                    ExtensionEngine.applyBodyEnhancements(body, "chat", extensions)
+                    val rb = Request.Builder()
+                        .url("$configuredBase/chat/completions")
+                        .header("content-type", "application/json")
+                        .header("accept", "text/event-stream")
+                    when (ext.id) {
+                        "deepai-code" -> {
+                            ext.secretValues["apiKey"]?.let { rb.header("Api-Key", it.trim()) }
+                            ext.secretValues["machineFingerprint"]?.let { rb.header("X-DeepAI-Code-Machine", it.trim()) }
+                            rb.header("X-DeepAI-Code-Theos", "2")
+                        }
+                        else -> {
+                            val token = ext.secretValues["apiKey"]?.takeIf { it.isNotBlank() }
+                                ?: ext.secretValues["bridgeToken"]?.takeIf { it.isNotBlank() }
+                            if (token != null) rb.header("authorization", "Bearer ${token.trim()}")
+                        }
+                    }
+                    executeStreamingCall(rb.post(body.toString().toRequestBody(jsonMediaType)).build(), settings, wire = "chat", isKilo = false, renameTable = null, callerTools = emptySet(), onEvent = onEvent)
                 }
             }
 
@@ -866,6 +981,8 @@ class OfmTransportEngine(
                     .build()
                 executeStreamingCall(req, settings, wire = "chat", isKilo = false, renameTable = null, callerTools = callerTools, onEvent = onEvent)
             }
+
+            ChannelLane.EXTENSION -> throw UpstreamException("Extension channel requires streamConversation", "client", 400)
 
             ChannelLane.COMBO -> throw UpstreamException("Combo resolved before raw dispatch", "client", 400)
         }
@@ -1115,21 +1232,47 @@ class OfmTransportEngine(
 
     /**
      * Removes failed/empty assistant error placeholders and merges consecutive same-role
-     * messages so upstream APIs never reject a conversation after a failed turn!
+     * messages (preserving multimodal attachments) so upstream APIs never reject a conversation!
      */
     fun sanitizeChatHistory(messages: List<ChatMessage>): List<ChatMessage> {
         val out = ArrayList<ChatMessage>(messages.size)
         for (m in messages) {
             if (m.role == "system") continue
-            if (m.content.isBlank()) continue
+            if (m.content.isBlank() && m.attachments.isEmpty()) continue
+            val normalizedContent = if (m.content.isBlank() && m.attachments.isNotEmpty()) {
+                "Analyze the attached content in detail."
+            } else m.content
+            val normalized = m.copy(content = normalizedContent)
             val last = out.lastOrNull()
-            if (last != null && last.role == m.role) {
-                out[out.lastIndex] = last.copy(content = "${last.content}\n\n${m.content}")
+            if (last != null && last.role == normalized.role) {
+                out[out.lastIndex] = last.copy(
+                    content = "${last.content}\n\n${normalized.content}",
+                    attachments = last.attachments + normalized.attachments
+                )
             } else {
-                out.add(m)
+                out.add(normalized)
             }
         }
         return out
+    }
+
+    private fun renderTextWithFileAttachments(message: ChatMessage, settings: AppSettings): String {
+        val baseText = if (message.role == "user") compactTextIfEnabled(message.content, settings) else message.content
+        val fileAtts = message.attachments.filter { it.kind == "file" && it.textContent.isNotBlank() }
+        if (fileAtts.isEmpty()) return baseText
+        return buildString {
+            if (baseText.isNotBlank()) {
+                append(baseText)
+                append("\n\n")
+            }
+            for (f in fileAtts) {
+                append("<attached_file name=\"")
+                append(f.name)
+                append("\">\n")
+                append(f.textContent)
+                append("\n</attached_file>\n\n")
+            }
+        }.trim()
     }
 
     private fun buildOpenAiChatBody(
@@ -1144,9 +1287,27 @@ class OfmTransportEngine(
             arr.put(JSONObject().put("role", "system").put("content", systemPrompt))
         }
         for (m in messages) {
-            if (m.content.isBlank()) continue
-            val content = if (m.role == "user") compactTextIfEnabled(m.content, settings) else m.content
-            arr.put(JSONObject().put("role", m.role).put("content", content))
+            val textPart = renderTextWithFileAttachments(m, settings)
+            val imgAtts = m.attachments.filter { it.kind == "image" && it.base64Data.isNotBlank() }
+            if (textPart.isBlank() && imgAtts.isEmpty()) continue
+
+            if (imgAtts.isEmpty()) {
+                arr.put(JSONObject().put("role", m.role).put("content", textPart))
+            } else {
+                val parts = JSONArray()
+                if (textPart.isNotBlank()) {
+                    parts.put(JSONObject().put("type", "text").put("text", textPart))
+                }
+                for (img in imgAtts) {
+                    val dataUrl = "data:${img.mimeType.ifBlank { "image/jpeg" }};base64,${img.base64Data}"
+                    parts.put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", dataUrl))
+                    )
+                }
+                arr.put(JSONObject().put("role", m.role).put("content", parts))
+            }
         }
         val body = JSONObject()
             .put("model", modelId)
@@ -1166,13 +1327,26 @@ class OfmTransportEngine(
     ): JSONObject {
         val input = JSONArray()
         for (m in messages) {
-            if (m.content.isBlank()) continue
+            val textPart = renderTextWithFileAttachments(m, AppSettings(tokenSaverEnabled = false))
+            val imgAtts = m.attachments.filter { it.kind == "image" && it.base64Data.isNotBlank() }
+            if (textPart.isBlank() && imgAtts.isEmpty()) continue
+
             val contentType = if (m.role == "assistant") "output_text" else "input_text"
+            val parts = JSONArray()
+            if (textPart.isNotBlank()) {
+                parts.put(JSONObject().put("type", contentType).put("text", textPart))
+            }
+            if (m.role == "user") {
+                for (img in imgAtts) {
+                    val dataUrl = "data:${img.mimeType.ifBlank { "image/jpeg" }};base64,${img.base64Data}"
+                    parts.put(JSONObject().put("type", "input_image").put("image_url", dataUrl))
+                }
+            }
             input.put(
                 JSONObject()
                     .put("type", "message")
                     .put("role", m.role)
-                    .put("content", JSONArray().put(JSONObject().put("type", contentType).put("text", m.content)))
+                    .put("content", parts)
             )
         }
         val body = JSONObject()
@@ -1193,8 +1367,33 @@ class OfmTransportEngine(
     ): JSONObject {
         val arr = JSONArray()
         for (m in messages) {
-            if (m.role == "system" || m.content.isBlank()) continue
-            arr.put(JSONObject().put("role", m.role).put("content", m.content))
+            if (m.role == "system") continue
+            val textPart = renderTextWithFileAttachments(m, AppSettings(tokenSaverEnabled = false))
+            val imgAtts = m.attachments.filter { it.kind == "image" && it.base64Data.isNotBlank() }
+            if (textPart.isBlank() && imgAtts.isEmpty()) continue
+
+            if (imgAtts.isEmpty()) {
+                arr.put(JSONObject().put("role", m.role).put("content", textPart))
+            } else {
+                val parts = JSONArray()
+                for (img in imgAtts) {
+                    parts.put(
+                        JSONObject()
+                            .put("type", "image")
+                            .put(
+                                "source",
+                                JSONObject()
+                                    .put("type", "base64")
+                                    .put("media_type", img.mimeType.ifBlank { "image/jpeg" })
+                                    .put("data", img.base64Data)
+                            )
+                    )
+                }
+                if (textPart.isNotBlank()) {
+                    parts.put(JSONObject().put("type", "text").put("text", textPart))
+                }
+                arr.put(JSONObject().put("role", m.role).put("content", parts))
+            }
         }
         val body = JSONObject()
             .put("model", modelId)

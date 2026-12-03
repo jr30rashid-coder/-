@@ -1,6 +1,12 @@
 package io.ebonyvinyl.ofm.mobile.ui
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,12 +33,17 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
@@ -71,6 +82,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
@@ -81,6 +94,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
+import io.ebonyvinyl.ofm.mobile.model.ChatAttachment
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
@@ -93,6 +107,9 @@ fun ChatScreen(
     onSendMessage: (String) -> Unit,
     onStopStreaming: () -> Unit,
     onRetryLastMessage: () -> Unit,
+    onAttachUris: (List<Uri>, Boolean) -> Unit,
+    onRemovePendingAttachment: (String) -> Unit,
+    onToggleWebSearch: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectEffort: (String) -> Unit,
     onUpdateSystemPrompt: (String) -> Unit,
@@ -111,6 +128,18 @@ fun ChatScreen(
     var showModelSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showSystemDialog by remember { mutableStateOf(false) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) onAttachUris(uris, true)
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNotEmpty()) onAttachUris(uris, false)
+    }
 
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
@@ -220,7 +249,7 @@ fun ChatScreen(
             }
         }
 
-        // OpenCode Cooldown Notice Strip (explains automatic Kilo failover + manual unlock)
+        // OpenCode Cooldown Notice Strip
         if (openCodeCooling) {
             Surface(
                 color = Color(0xFF3A2A10),
@@ -265,11 +294,14 @@ fun ChatScreen(
 
         // Messages Area or Starter Welcome
         if (messages.isEmpty()) {
-            EmptyChatHero(
-                isAr = isAr,
-                modelCount = state.allModels.size,
-                onPromptSelected = { prompt -> onSendMessage(prompt) }
-            )
+            Box(modifier = Modifier.weight(1f)) {
+                EmptyChatHero(
+                    isAr = isAr,
+                    modelCount = state.allModels.size,
+                    activeExtensionsCount = state.extensions.count { it.installed && it.enabled },
+                    onPromptSelected = { prompt -> onSendMessage(prompt) }
+                )
+            }
         } else {
             LazyColumn(
                 state = listState,
@@ -295,55 +327,141 @@ fun ChatScreen(
             }
         }
 
-        // Composer Bar
+        // Composer Bar with Attachments Preview + Quick Add-on Chips
         Surface(
             tonalElevation = 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp, max = 148.dp),
-                    placeholder = {
-                        Text(
-                            if (isAr) "اكتب رسالتك هنا... (مجاناً بدون مفاتيح)"
-                            else "Message Our Free Model..."
-                        )
-                    },
-                    shape = RoundedCornerShape(22.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                if (state.isStreamingChat) {
-                    FilledIconButton(
-                        onClick = onStopStreaming,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.size(48.dp)
+                // Pending Attachments Preview Row
+                if (state.pendingAttachments.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 6.dp)
                     ) {
-                        Icon(Icons.Default.Stop, contentDescription = "Stop")
+                        items(state.pendingAttachments, key = { it.id }) { att ->
+                            PendingAttachmentChip(
+                                attachment = att,
+                                onRemove = { onRemovePendingAttachment(att.id) }
+                            )
+                        }
                     }
-                } else {
-                    FilledIconButton(
-                        onClick = {
-                            val toSend = inputText.trim()
-                            if (toSend.isNotEmpty()) {
+                }
+
+                // Quick Attachment & Web Search Add-on Strip
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 4.dp)
+                ) {
+                    item {
+                        AssistChip(
+                            onClick = { imagePicker.launch("image/*") },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isAr) "إرفاق صورة (VL)" else "Photo",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        AssistChip(
+                            onClick = { filePicker.launch("*/*") },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.AttachFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isAr) "إرفاق ملف/كود" else "File",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.webSearchNextTurn,
+                            onClick = onToggleWebSearch,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Language,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isAr) "بحث ويب مباشر" else "Web Search",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp, max = 140.dp),
+                        placeholder = {
+                            Text(
+                                if (isAr) "اكتب رسالتك أو أرفق صورة/ملف..."
+                                else "Message or attach image/file..."
+                            )
+                        },
+                        shape = RoundedCornerShape(22.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (state.isStreamingChat) {
+                        FilledIconButton(
+                            onClick = onStopStreaming,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.Default.Stop, contentDescription = "Stop")
+                        }
+                    } else {
+                        val canSend = inputText.isNotBlank() || state.pendingAttachments.isNotEmpty()
+                        FilledIconButton(
+                            onClick = {
+                                val toSend = inputText.trim()
                                 inputText = ""
                                 onSendMessage(toSend)
-                            }
-                        },
-                        enabled = inputText.isNotBlank(),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                            },
+                            enabled = canSend,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                        }
                     }
                 }
             }
@@ -484,9 +602,73 @@ fun ChatScreen(
 }
 
 @Composable
+private fun PendingAttachmentChip(
+    attachment: ChatAttachment,
+    onRemove: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            if (attachment.kind == "image" && attachment.base64Data.isNotBlank()) {
+                val bmp = remember(attachment.id) {
+                    runCatching {
+                        val bytes = Base64.decode(attachment.base64Data, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }.getOrNull()
+                }
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = attachment.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+            } else {
+                Icon(
+                    Icons.Default.Description,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(modifier = Modifier.widthIn(max = 140.dp)) {
+                Text(
+                    text = attachment.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = "${(attachment.sizeBytes / 1024).coerceAtLeast(1)} KB",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Remove", modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
 private fun EmptyChatHero(
     isAr: Boolean,
     modelCount: Int,
+    activeExtensionsCount: Int,
     onPromptSelected: (String) -> Unit
 ) {
     val suggestions = if (isAr) {
@@ -510,24 +692,23 @@ private fun EmptyChatHero(
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(24.dp)
+            .padding(20.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(64.dp)
+            modifier = Modifier.size(60.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Default.AutoAwesome,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = "Our Free Model · Mobile",
             style = MaterialTheme.typography.titleLarge,
@@ -535,14 +716,14 @@ private fun EmptyChatHero(
         )
         Text(
             text = if (isAr) {
-                "تبديل ذكي تلقائي بين مسارَي Kilo و OpenCode المجانيين ($modelCount نموذج نشط)"
+                "$modelCount نموذج مجاني · $activeExtensionsCount ملحق نشط · يدعم الصور والملفات والبحث"
             } else {
-                "Smart auto-failover across Kilo & OpenCode free lanes ($modelCount active models)"
+                "$modelCount free models · $activeExtensionsCount active extensions · Vision, Files & Search"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         suggestions.forEach { prompt ->
             AssistChip(
                 onClick = { onPromptSelected(prompt) },
@@ -623,7 +804,6 @@ private fun MessageBubble(
                         }
                     }
 
-                    // Show reassuring badge when smart auto-failover rescued the turn
                     if (!message.switchedFromModelId.isNullOrBlank()) {
                         Spacer(Modifier.height(4.dp))
                         Surface(
@@ -654,6 +834,57 @@ private fun MessageBubble(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
+                }
+
+                // Render Attached Images & Files inside the bubble
+                if (message.attachments.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (att in message.attachments) {
+                            if (att.kind == "image" && att.base64Data.isNotBlank()) {
+                                val bmp = remember(att.id) {
+                                    runCatching {
+                                        val bytes = Base64.decode(att.base64Data, Base64.DEFAULT)
+                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                                    }.getOrNull()
+                                }
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = att.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 190.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Description,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = att.name,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                 }
 
                 // Expandable Thinking / Reasoning Block
@@ -786,7 +1017,7 @@ private fun MessageBubble(
                     }
                 }
 
-                // Assistant Footer Metrics & Copy (LTR-isolated so numbers & units never scramble in Arabic!)
+                // Assistant Footer Metrics & Copy (LTR-isolated)
                 if (!isUser && !message.isStreaming && message.content.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Row(
@@ -974,6 +1205,7 @@ fun LaneBadgeDot(lane: ChannelLane) {
         ChannelLane.KILO_FREE -> Color(0xFF00C896)
         ChannelLane.OPENCODE_FREE -> Color(0xFF4FD8EB)
         ChannelLane.AGGREGATE -> Color(0xFFB388FF)
+        ChannelLane.EXTENSION -> Color(0xFFFF8A65)
         ChannelLane.COMBO -> Color(0xFFFFB300)
     }
     Box(
@@ -989,6 +1221,7 @@ fun laneShortLabel(lane: ChannelLane?, isAr: Boolean): String {
         ChannelLane.KILO_FREE -> if (isAr) "مجاني · Kilo" else "Free · Kilo"
         ChannelLane.OPENCODE_FREE -> if (isAr) "مجاني · OpenCode" else "Free · OpenCode"
         ChannelLane.AGGREGATE -> if (isAr) "مزوّد مجمّع" else "Aggregate"
+        ChannelLane.EXTENSION -> if (isAr) "ملحق قناة" else "Extension"
         ChannelLane.COMBO -> if (isAr) "سلسلة تبديل ذكية" else "Fallback Combo"
         null -> ""
     }

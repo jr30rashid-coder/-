@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.ui.ChatScreen
+import io.ebonyvinyl.ofm.mobile.ui.ExtensionsScreen
 import io.ebonyvinyl.ofm.mobile.ui.GatewayAndStatsScreen
 import io.ebonyvinyl.ofm.mobile.ui.ModelsScreen
 import io.ebonyvinyl.ofm.mobile.ui.OfmViewModel
@@ -126,6 +128,18 @@ fun OfmMobileRoot(vm: OfmViewModel) {
                         NavigationBarItem(
                             selected = currentTab == 2,
                             onClick = { currentTab = 2 },
+                            icon = { Icon(Icons.Default.Extension, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = if (isAr) "الملحقات" else "Add-ons",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        )
+                        NavigationBarItem(
+                            selected = currentTab == 3,
+                            onClick = { currentTab = 3 },
                             icon = { Icon(Icons.Default.AccountTree, contentDescription = null) },
                             label = {
                                 Text(
@@ -136,8 +150,8 @@ fun OfmMobileRoot(vm: OfmViewModel) {
                             }
                         )
                         NavigationBarItem(
-                            selected = currentTab == 3,
-                            onClick = { currentTab = 3 },
+                            selected = currentTab == 4,
+                            onClick = { currentTab = 4 },
                             icon = { Icon(Icons.Default.Router, contentDescription = null) },
                             label = {
                                 Text(
@@ -161,6 +175,9 @@ fun OfmMobileRoot(vm: OfmViewModel) {
                             onSendMessage = vm::sendUserMessage,
                             onStopStreaming = vm::stopStreaming,
                             onRetryLastMessage = vm::retryLastMessage,
+                            onAttachUris = vm::attachFromUris,
+                            onRemovePendingAttachment = vm::removePendingAttachment,
+                            onToggleWebSearch = vm::toggleWebSearchNextTurn,
                             onSelectModel = vm::updateActiveConversationModel,
                             onSelectEffort = vm::updateActiveConversationEffort,
                             onUpdateSystemPrompt = vm::updateActiveConversationSystemPrompt,
@@ -180,7 +197,14 @@ fun OfmMobileRoot(vm: OfmViewModel) {
                                 currentTab = 0
                             }
                         )
-                        2 -> RoutingProvidersScreen(
+                        2 -> ExtensionsScreen(
+                            state = state,
+                            onSyncMarketplace = vm::syncExtensionsMarketplace,
+                            onToggleEnabled = vm::toggleExtensionEnabled,
+                            onInstallOrRemove = vm::installOrRemoveExtension,
+                            onSaveExtensionSettings = vm::saveExtensionSettings
+                        )
+                        3 -> RoutingProvidersScreen(
                             state = state,
                             onSaveCombo = { name, modelIds, existingId ->
                                 vm.saveCombo(
@@ -203,7 +227,7 @@ fun OfmMobileRoot(vm: OfmViewModel) {
                                 currentTab = 0
                             }
                         )
-                        3 -> GatewayAndStatsScreen(
+                        4 -> GatewayAndStatsScreen(
                             state = state,
                             onSetGatewayRunning = vm::setGatewayRunning,
                             onRegenerateKey = vm::regenerateGatewayKey,

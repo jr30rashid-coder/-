@@ -132,7 +132,7 @@ class LocalGatewayServer(
                 val health = JSONObject()
                     .put("status", "ok")
                     .put("service", "our-free-model-android")
-                    .put("version", "2.9.5-mobile")
+                    .put("version", "2.9.6-mobile")
                     .put("models", snap.models.size)
                     .put("localPort", activeLocalPort)
                     .put("lanPort", activeLanPort ?: JSONObject.NULL)

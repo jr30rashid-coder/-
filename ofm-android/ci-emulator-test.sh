@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APK_PATH="dist-apk/OurFreeModel-Android-v2.9.5.apk"
+APK_PATH="dist-apk/OurFreeModel-Android-v2.9.6.apk"
 echo "::notice title=EmulatorBoot::Android 14 (API 34) emulator booted; starting adb install"
 
 for i in 1 2 3 4 5 6 7 8 9 10; do

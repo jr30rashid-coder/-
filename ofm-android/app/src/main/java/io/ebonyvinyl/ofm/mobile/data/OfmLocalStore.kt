@@ -3,12 +3,15 @@ package io.ebonyvinyl.ofm.mobile.data
 import android.content.Context
 import android.util.Base64
 import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
+import io.ebonyvinyl.ofm.mobile.engine.ExtensionEngine
 import io.ebonyvinyl.ofm.mobile.model.AppSettings
 import io.ebonyvinyl.ofm.mobile.model.ChannelLane
+import io.ebonyvinyl.ofm.mobile.model.ChatAttachment
 import io.ebonyvinyl.ofm.mobile.model.ChatConversation
 import io.ebonyvinyl.ofm.mobile.model.ChatMessage
 import io.ebonyvinyl.ofm.mobile.model.FallbackCombo
 import io.ebonyvinyl.ofm.mobile.model.ModelEntry
+import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProbeStatus
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.UsageRecord
@@ -32,6 +35,7 @@ class OfmLocalStore(private val context: Context) {
     private val catalogCacheFile = File(rootDir, "catalog_cache.json")
     private val usageFile = File(rootDir, "usage_log.json")
     private val sessionMapFile = File(rootDir, "session_map.json")
+    private val extensionsStateFile = File(rootDir, "extensions_state.json")
     private val rng = SecureRandom()
 
     fun mintKey(prefix: String = "ofm"): String {
@@ -375,6 +379,64 @@ class OfmLocalStore(private val context: Context) {
         atomicWrite(catalogCacheFile, root.toString())
     }
 
+    fun loadExtensions(remoteRegistryJson: String? = null): List<OfmExtensionEntry> {
+        val bundledJson = remoteRegistryJson
+            ?: runCatching { loadAssetText("extensions_registry.json") }.getOrDefault("{}")
+        val marketplace = ExtensionEngine.parseRegistryJson(bundledJson)
+        val builtIns = ExtensionEngine.builtInCoreExtensions()
+        val savedRoot = readJsonObject(extensionsStateFile)
+        val savedMap = savedRoot?.optJSONObject("extensions")
+
+        val mergedMarketplace = marketplace.map { base ->
+            val ov = savedMap?.optJSONObject(base.id) ?: return@map base
+            val cfgObj = ov.optJSONObject("config")
+            val cfgMap = LinkedHashMap<String, String>()
+            if (cfgObj != null) {
+                val keys = cfgObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    cfgMap[k] = cfgObj.optString(k, "")
+                }
+            }
+            val secObj = ov.optJSONObject("secrets")
+            val secMap = LinkedHashMap<String, String>()
+            if (secObj != null) {
+                val keys = secObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    secMap[k] = secObj.optString(k, "")
+                }
+            }
+            base.copy(
+                installed = ov.optBoolean("installed", base.installed),
+                enabled = ov.optBoolean("enabled", base.enabled),
+                configValues = cfgMap,
+                secretValues = secMap
+            )
+        }
+        return builtIns + mergedMarketplace
+    }
+
+    fun saveExtensions(extensions: List<OfmExtensionEntry>) {
+        val mapObj = JSONObject()
+        for (ext in extensions) {
+            if (ext.builtIn) continue
+            val cfgObj = JSONObject()
+            ext.configValues.forEach { (k, v) -> cfgObj.put(k, v) }
+            val secObj = JSONObject()
+            ext.secretValues.forEach { (k, v) -> secObj.put(k, v) }
+            mapObj.put(
+                ext.id,
+                JSONObject()
+                    .put("installed", ext.installed)
+                    .put("enabled", ext.enabled)
+                    .put("config", cfgObj)
+                    .put("secrets", secObj)
+            )
+        }
+        atomicWrite(extensionsStateFile, JSONObject().put("extensions", mapObj).toString(2))
+    }
+
     fun loadConversations(): List<ChatConversation> {
         val root = readJsonObject(conversationsFile) ?: return emptyList()
         val arr = root.optJSONArray("conversations") ?: return emptyList()
@@ -385,11 +447,28 @@ class OfmLocalStore(private val context: Context) {
             val msgs = ArrayList<ChatMessage>()
             for (j in 0 until msgsArr.length()) {
                 val m = msgsArr.optJSONObject(j) ?: continue
+                val attArr = m.optJSONArray("attachments") ?: JSONArray()
+                val atts = ArrayList<ChatAttachment>()
+                for (k in 0 until attArr.length()) {
+                    val a = attArr.optJSONObject(k) ?: continue
+                    atts.add(
+                        ChatAttachment(
+                            id = a.optString("id"),
+                            kind = a.optString("kind", "file"),
+                            name = a.optString("name", "attachment"),
+                            mimeType = a.optString("mimeType", "application/octet-stream"),
+                            sizeBytes = a.optInt("sizeBytes", 0),
+                            base64Data = a.optString("base64Data", ""),
+                            textContent = a.optString("textContent", "")
+                        )
+                    )
+                }
                 msgs.add(
                     ChatMessage(
                         id = m.optString("id"),
                         role = m.optString("role", "user"),
                         content = m.optString("content", ""),
+                        attachments = atts,
                         reasoning = m.optString("reasoning", ""),
                         modelId = m.optString("modelId", ""),
                         lane = m.optString("lane", ""),
@@ -425,13 +504,27 @@ class OfmLocalStore(private val context: Context) {
 
     fun saveConversations(conversations: List<ChatConversation>) {
         val arr = JSONArray()
-        for (c in conversations.take(100)) {
+        for (c in conversations.take(60)) {
             val msgsArr = JSONArray()
             for (m in c.messages) {
+                val attArr = JSONArray()
+                for (a in m.attachments.take(6)) {
+                    attArr.put(
+                        JSONObject()
+                            .put("id", a.id)
+                            .put("kind", a.kind)
+                            .put("name", a.name)
+                            .put("mimeType", a.mimeType)
+                            .put("sizeBytes", a.sizeBytes)
+                            .put("base64Data", a.base64Data.take(400_000))
+                            .put("textContent", a.textContent.take(65_536))
+                    )
+                }
                 val mObj = JSONObject()
                     .put("id", m.id)
                     .put("role", m.role)
                     .put("content", m.content)
+                    .put("attachments", attArr)
                     .put("reasoning", m.reasoning)
                     .put("modelId", m.modelId)
                     .put("lane", m.lane)

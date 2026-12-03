@@ -6,6 +6,7 @@ enum class ChannelLane(val wireKey: String) {
     KILO_FREE("kilo"),
     OPENCODE_FREE("anonymous"),
     AGGREGATE("aggregate"),
+    EXTENSION("extension"),
     COMBO("combo")
 }
 
@@ -37,10 +38,21 @@ data class ModelEntry(
     val tags: List<String> = emptyList()
 )
 
+data class ChatAttachment(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: String, // "image" or "file"
+    val name: String,
+    val mimeType: String,
+    val sizeBytes: Int = 0,
+    val base64Data: String = "",
+    val textContent: String = ""
+)
+
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String, // "user", "assistant", "system"
     val content: String,
+    val attachments: List<ChatAttachment> = emptyList(),
     val reasoning: String = "",
     val modelId: String = "",
     val lane: String = "",
@@ -100,6 +112,43 @@ data class ProviderConfig(
 ) {
     val effectiveBaseUrl: String
         get() = (customBaseUrl.ifBlank { baseUrl }).trim().trimEnd('/')
+}
+
+data class OfmExtensionConfigField(
+    val key: String,
+    val type: String, // "text", "number", "boolean"
+    val label: String,
+    val description: String = "",
+    val defaultValue: String = ""
+)
+
+data class OfmExtensionEntry(
+    val id: String,
+    val name: String,
+    val arabicTitle: String,
+    val arabicDescription: String,
+    val version: String,
+    val kind: String, // "builtin", "enhancement", "channel"
+    val description: String,
+    val author: String = "OFM Extensions",
+    val sha256: String = "",
+    val builtIn: Boolean = false,
+    val installed: Boolean = false,
+    val enabled: Boolean = false,
+    val configFields: List<OfmExtensionConfigField> = emptyList(),
+    val secretKeys: List<String> = emptyList(),
+    val configValues: Map<String, String> = emptyMap(),
+    val secretValues: Map<String, String> = emptyMap(),
+    val seedModels: List<AggregateModelSeed> = emptyList(),
+    val defaultWire: String = "chat",
+    val defaultBaseUrl: String = "",
+    val networkOrigins: List<String> = emptyList()
+) {
+    fun effectiveConfig(key: String): String {
+        val saved = configValues[key]
+        if (!saved.isNullOrEmpty()) return saved
+        return configFields.firstOrNull { it.key == key }?.defaultValue.orEmpty()
+    }
 }
 
 data class UsageRecord(

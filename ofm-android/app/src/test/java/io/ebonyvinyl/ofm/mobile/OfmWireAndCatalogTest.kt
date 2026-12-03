@@ -1,6 +1,7 @@
 package io.ebonyvinyl.ofm.mobile
 
 import io.ebonyvinyl.ofm.mobile.engine.CatalogEngine
+import io.ebonyvinyl.ofm.mobile.engine.ExtensionEngine
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
 import io.ebonyvinyl.ofm.mobile.engine.OpenCodeWire
 import io.ebonyvinyl.ofm.mobile.gateway.LocalGatewayServer
@@ -177,6 +178,54 @@ class OfmWireAndCatalogTest {
             settings = AppSettings(autoFailoverEnabled = true)
         )
         assertEquals(listOf("deepseek-v4.1-flash-free", "kilo-auto/free"), chain.map { it.id })
+    }
+
+    @Test
+    fun `extensions registry asset loads all 17 official OFM extensions and executes hooks`() {
+        val extJson = readAssetFile("extensions_registry.json")
+        val parsed = ExtensionEngine.parseRegistryJson(extJson)
+        assertEquals("Expected all 17 official ofm-extensions", 17, parsed.size)
+        val builtIns = ExtensionEngine.builtInCoreExtensions()
+        assertEquals(5, builtIns.size)
+
+        // Verify output-cleaner strips ANSI escape codes
+        val cleaned = ExtensionEngine.cleanTerminalOutput("\u001B[32mPASS\u001B[0m test suite")
+        assertEquals("PASS test suite", cleaned)
+
+        // Verify system-prompt & param-override hooks
+        val sysExt = parsed.first { it.id == "system-prompt" }.copy(
+            installed = true,
+            enabled = true,
+            configValues = mapOf("prompt" to "Always answer in Arabic.")
+        )
+        val paramExt = parsed.first { it.id == "param-override" }.copy(
+            installed = true,
+            enabled = true,
+            configValues = mapOf("maxTokens" to "2048", "dropTemperature" to "true")
+        )
+        val body = JSONObject()
+            .put("model", "kilo-auto/free")
+            .put("max_tokens", 16384)
+            .put("temperature", 0.7)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Hi")))
+
+        ExtensionEngine.applyBodyEnhancements(body, "chat", listOf(sysExt, paramExt))
+        assertEquals(2048, body.getInt("max_tokens"))
+        assertFalse(body.has("temperature"))
+        assertEquals("system", body.getJSONArray("messages").getJSONObject(0).getString("role"))
+
+        // Verify vision-required smart candidate routing
+        val engine = OfmTransportEngine("", "{}")
+        val textOnly = ModelEntry(id = "nvidia/nemotron-3.5-lightning:free", name = "Lightning", lane = ChannelLane.KILO_FREE, vision = false)
+        val vlModel = ModelEntry(id = "kilo-auto/free", name = "Kilo VL", lane = ChannelLane.KILO_FREE, vision = true)
+        val vlChain = engine.buildSmartCandidateChain(
+            targetModel = textOnly,
+            allModelsById = mapOf(textOnly.id to textOnly, vlModel.id to vlModel),
+            combos = emptyList(),
+            settings = AppSettings(autoFailoverEnabled = true),
+            requiresVision = true
+        )
+        assertEquals(listOf("kilo-auto/free"), vlChain.map { it.id })
     }
 
     @Test
