@@ -91,6 +91,20 @@ jobs:
           sha256sum dist-apk/OurFreeModel-Android-v2.9.8.apk > dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
 
+      - name: Unpack Signed APK into Review ZIP
+        run: |
+          UNPACK_DIR=dist-apk/unpacked-v2.9.8
+          rm -rf "$UNPACK_DIR"
+          mkdir -p "$UNPACK_DIR"
+          unzip -q -o dist-apk/OurFreeModel-Android-v2.9.8.apk -d "$UNPACK_DIR"
+          ( cd "$UNPACK_DIR" && zip -q -r ../OurFreeModel-Android-v2.9.8-unpacked.zip . )
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip > dist-apk/SHA256SUMS-unpacked.txt
+          echo "=== Unpacked APK review archive (first 25 entries) ==="
+          unzip -l dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip | head -25
+          echo "=== Totals ==="
+          unzip -l dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip | tail -3
+          ls -lh dist-apk/
+
       - name: Enable KVM for Hardware-Accelerated Android Emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -113,7 +127,9 @@ jobs:
           name: OurFreeModel-Android-v2.9.8-APK
           path: |
             dist-apk/OurFreeModel-Android-v2.9.8.apk
+            dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip
             dist-apk/SHA256SUMS.txt
+            dist-apk/SHA256SUMS-unpacked.txt
           if-no-files-found: error
 
       - name: Publish Verified APK Release
@@ -139,12 +155,15 @@ jobs:
             "- قراءة الصور بحد \`20 MB\` مع تقليل الأبعاد مسبقاً (\`inSampleSize\`) وتحرير الذاكرة، والنصوص بحد \`96 KB\`." \
             "- إلغاء مهام المحادثة وترخيص Copilot عند إغلاق الواجهة، وتزامن كامل لعمليات التخزين." \
             "- رفع نسخة خدمة البوابة إلى \`2.9.8-mobile\`." \
+            "" \
+            "### 📦 للمراجعة الكاملة (أصل جديد في هذا الإصدار):" \
+            "- \`OurFreeModel-Android-v2.9.8-unpacked.zip\`: محتوى الـ APK مفكوكاً بالكامل (\`classes*.dex\`، \`resources.arsc\`، \`res/\`، \`assets/\`، \`META-INF/\`، \`AndroidManifest.xml\`) لمراجعة الكود والموارد دون الحاجة لأدوات فك الحزم." \
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/SHA256SUMS.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \
