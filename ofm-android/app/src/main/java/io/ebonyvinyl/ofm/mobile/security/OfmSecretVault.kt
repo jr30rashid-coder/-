@@ -28,6 +28,9 @@ object OfmSecretVault {
     private const val GCM_TAG_BITS = 128
     private const val FALLBACK_IV_BYTES = 12
 
+    /** Single unpadded URL-safe codec used for both encryption and decryption (must match). */
+    private val UrlSafeNoPadding: Base64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
     @Volatile
     private var cachedKeyStoreKey: SecretKey? = null
 
@@ -72,8 +75,8 @@ object OfmSecretVault {
 
         val key = overrideKey ?: resolveAndroidKeyStoreKey() ?: return ""
         return runCatching {
-            val iv = Base64.UrlSafe.decode(rest.substring(0, sep))
-            val cipherBytes = Base64.UrlSafe.decode(rest.substring(sep + 1))
+            val iv = UrlSafeNoPadding.decode(rest.substring(0, sep))
+            val cipherBytes = UrlSafeNoPadding.decode(rest.substring(sep + 1))
             if (iv.isEmpty() || cipherBytes.size < 16) return ""
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
@@ -84,8 +87,7 @@ object OfmSecretVault {
     fun isEncryptedEnvelope(value: String): Boolean = value.startsWith(PREFIX)
 
     private fun encodeEnvelope(iv: ByteArray, cipherBytes: ByteArray): String {
-        val b64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
-        return "$PREFIX${b64.encode(iv)}:${b64.encode(cipherBytes)}"
+        return "$PREFIX${UrlSafeNoPadding.encode(iv)}:${UrlSafeNoPadding.encode(cipherBytes)}"
     }
 
     @Synchronized
