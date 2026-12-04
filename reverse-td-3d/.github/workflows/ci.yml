@@ -41,9 +41,6 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
-      - name: Validate assets and budgets
-        run: npm run validate:assets
-
       - name: Unit tests with coverage
         run: npm test
 
@@ -52,6 +49,9 @@ jobs:
         env:
           VITE_AD_PROVIDER: ${{ vars.AD_PROVIDER || 'none' }}
           VITE_GD_GAME_ID: ${{ vars.GD_GAME_ID || '' }}
+
+      - name: Validate assets and budgets
+        run: npm run validate:assets
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
@@ -92,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stage-2-evidence-${{ github.run_id }}
+          name: stage-3-evidence-${{ github.run_id }}
           path: |
             docs/screenshots/
             docs/reports/

@@ -94,6 +94,13 @@ export function createContactShadows(anchors: readonly ContactShadowAnchor[]): C
     for (let index = 0; index < anchors.length; index++) {
       const anchor = anchors[index];
       if (!anchor) continue;
+      if (!anchor.root.visible) {
+        scratchPos.set(0, -100, 0);
+        scratchScale.set(0, 0, 0);
+        scratchMatrix.compose(scratchPos, scratchQuat, scratchScale);
+        mesh.setMatrixAt(index, scratchMatrix);
+        continue;
+      }
       const lift = Math.max(0, (anchor.pelvis.position.y - anchor.basePelvisY) * anchor.root.scale.y);
       const radiusScale = anchor.baseRadius * (1 + Math.min(0.32, lift * 0.24)) * Math.max(0.55, 1 - lift * 0.14);
       scratchPos.set(anchor.root.position.x, anchor.root.position.y + GROUND_OFFSET_Y, anchor.root.position.z);

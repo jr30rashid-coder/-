@@ -45,7 +45,7 @@ export interface PaladinsBundle {
   update(elapsedSeconds: number, state: ActorAnimState): void;
 }
 
-interface RankGeometries {
+export interface RankGeometries {
   pelvis: BufferGeometry;
   cuirass: BufferGeometry;
   trim: BufferGeometry | null;
@@ -75,7 +75,7 @@ function addPartMesh(
   return mesh;
 }
 
-function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): RankGeometries {
+export function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): RankGeometries {
   const pelvis = fuseParts([
     bakeGeometry(new BoxGeometry(0.56, 0.28, 0.36), { position: [0, 0, 0] }),
     bakeGeometry(new BoxGeometry(0.46, 0.62, 0.08), { position: [0, -0.34, 0.2], rotation: [-0.08, 0, 0] }),
@@ -244,7 +244,7 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
   };
 }
 
-function instantiatePaladin(
+export function instantiatePaladin(
   rank: PaladinRank,
   geo: RankGeometries,
   palette: Stage2Palette,
@@ -339,7 +339,7 @@ function instantiatePaladin(
   };
 }
 
-function applyPaladinPose(rig: ArticulatedPaladinRig, pose: ArticulatedPose): void {
+export function applyPaladinPose(rig: ArticulatedPaladinRig, pose: ArticulatedPose): void {
   rig.pelvis.position.y = rig.basePelvisY + pose.pelvisY;
   rig.pelvis.rotation.x = pose.pelvisPitch;
   rig.pelvis.rotation.z = pose.pelvisRoll;

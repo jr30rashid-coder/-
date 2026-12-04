@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b1014" />
     <meta
       name="description"
-      content="الهجوم المعاكس: سادة الظلام — المرحلة الثانية: النماذج المفصلية والأبراج القابلة للتدمير ومعرض الحالات البصرية"
+      content="الهجوم المعاكس: سادة الظلام — المرحلة الثالثة: مسارات A* والقتال والتعاويذ وعشرة مستويات والطور اللانهائي والزعماء"
     />
     <title>الهجوم المعاكس: سادة الظلام</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
@@ -16,7 +16,7 @@
       <div
         id="scene"
         role="img"
-        aria-label="معرض ثلاثي الأبعاد للنماذج المفصلية والأبراج القابلة للتدمير في غابة الفجر"
+        aria-label="ميدان قتال ثلاثي الأبعاد للهجوم المعاكس في غابة الفجر"
         data-i18n-aria="scene.label"
       ></div>
       <header class="topbar">
@@ -24,7 +24,7 @@
           <span class="brand-mark" aria-hidden="true">♜</span>
           <div>
             <strong data-i18n="app.title">الهجوم المعاكس: سادة الظلام</strong>
-            <small data-i18n="stage.badge">المرحلة 2 · النماذج والحالات البصرية</small>
+            <small data-i18n="stage.badge">المرحلة 3 · القتال والمسارات والزعماء</small>
           </div>
         </div>
         <div class="actions">
@@ -38,6 +38,15 @@
             </select>
           </label>
           <button
+            id="bot-toggle"
+            class="pill-button is-active"
+            type="button"
+            aria-label="تبديل القائد الآلي"
+            data-i18n-aria="bot.toggle"
+          >
+            آلي: مفعّل
+          </button>
+          <button
             id="language"
             class="icon-button"
             type="button"
@@ -46,74 +55,112 @@
           >
             EN
           </button>
-          <button
-            id="replay"
-            class="icon-button"
-            type="button"
-            aria-label="إعادة الجولة السينمائية"
-            data-i18n-aria="camera.replay"
-          >
-            ⟳
-          </button>
         </div>
       </header>
 
       <aside class="scene-card" aria-live="polite">
-        <span class="eyebrow" data-i18n="scene.chapter">المرحلة الثانية · معرض النماذج والحالات</span>
-        <h1 id="scene-heading" data-i18n="scene.name">جحافل الصدع في مواجهة حصن الفجر</h1>
-        <p id="scene-body" data-i18n="scene.description">
-          استعرض 5 وحوش مفصلية، 4 أبراج قابلة للتدمير بأربع حالات ضرر، حرس الفرسان، بوابة الصدع، والقلعة.
-        </p>
+        <span id="scene-eyebrow" class="eyebrow" data-i18n="scene.chapter">
+          المرحلة الثالثة · معركة حية بمسارات A*
+        </span>
+        <h1 id="scene-heading" data-i18n="scene.name">الهجوم على قلعة الفجر</h1>
+        <div class="combat-grid">
+          <div class="stat-pill">
+            <div class="stat-row">
+              <span data-i18n="hud.mana">المانا</span>
+              <strong id="hud-mana-val">185 / 320</strong>
+            </div>
+            <div class="stat-bar"><span id="hud-mana-bar" class="bar-mana"></span></div>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-row">
+              <span id="hud-timer-label" data-i18n="hud.timer">الزمن</span>
+              <strong id="hud-timer-val">02:45</strong>
+            </div>
+            <div class="stat-bar"><span id="hud-timer-bar" class="bar-time"></span></div>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-row">
+              <span data-i18n="hud.gate">البوابة</span>
+              <strong id="hud-gate-val">680</strong>
+            </div>
+            <div class="stat-bar"><span id="hud-gate-bar" class="bar-gate"></span></div>
+          </div>
+          <div class="stat-pill">
+            <div class="stat-row">
+              <span data-i18n="hud.keep">القلعة</span>
+              <strong id="hud-keep-val">1250</strong>
+            </div>
+            <div class="stat-bar"><span id="hud-keep-bar" class="bar-keep"></span></div>
+          </div>
+        </div>
+        <div id="boss-banner" class="boss-banner" hidden>
+          <div class="stat-row">
+            <span id="boss-name">الزعيم</span>
+            <strong id="boss-hp-val">920</strong>
+          </div>
+          <div class="stat-bar"><span id="boss-hp-bar" class="bar-boss"></span></div>
+        </div>
         <div class="hint">
-          <span aria-hidden="true">↔</span>
+          <span aria-hidden="true">⚔</span>
           <span data-i18n="scene.controls">
-            1–6 أو [ ] للمناظير · M للحركة · B للضرر · اسحب للتدوير · F ملء الشاشة · P إيقاف
+            1–5 استدعاء · Q/W/E أو نقر مزدوج للتعاويذ · [ ] مناظير · B آلي · R إعادة · P إيقاف
           </span>
         </div>
       </aside>
 
-      <section class="showcase-dock" aria-label="معرض الحالات البصرية">
-        <label class="dock-field">
-          <span data-i18n="showcase.focus.label">منظور المعاينة</span>
-          <select id="focus-select" aria-label="منظور المعاينة" data-i18n-aria="showcase.focus.label">
-            <option value="overview" data-i18n="showcase.focus.overview">الميدان الكامل</option>
-            <option value="portal" data-i18n="showcase.focus.portal">بوابة الصدع المظلم</option>
-            <option value="monsters" data-i18n="showcase.focus.monsters">الوحوش المفصلية (5)</option>
-            <option value="towers" data-i18n="showcase.focus.towers">الأبراج القابلة للتدمير (4)</option>
-            <option value="paladins" data-i18n="showcase.focus.paladins">حرس الفرسان (6)</option>
-            <option value="castle" data-i18n="showcase.focus.castle">قلعة الفجر</option>
+      <section class="showcase-dock" aria-label="منصة القيادة الميدانية">
+        <label class="dock-field dock-field-wide">
+          <span data-i18n="mode.label">المستوى / الطور</span>
+          <select id="mode-select" aria-label="المستوى / الطور" data-i18n-aria="mode.label">
+            <option value="1" data-i18n="mode.1">المستوى 1 · ثغرة الغسق</option>
+            <option value="2" data-i18n="mode.2">المستوى 2 · معبر المشاعل</option>
+            <option value="3" data-i18n="mode.3">المستوى 3 · وادي الحواجز</option>
+            <option value="4" data-i18n="mode.4">المستوى 4 · المأمور سولاريس ★</option>
+            <option value="5" data-i18n="mode.5">المستوى 5 · المتراس المزدوج</option>
+            <option value="6" data-i18n="mode.6">المستوى 6 · أبراج الأركانوم</option>
+            <option value="7" data-i18n="mode.7">المستوى 7 · القاضية إيثيل ★</option>
+            <option value="8" data-i18n="mode.8">المستوى 8 · مضيق الحديد</option>
+            <option value="9" data-i18n="mode.9">المستوى 9 · الحصار المحرق ★</option>
+            <option value="10" data-i18n="mode.10">المستوى 10 · الملك الأعلى أوريليوس ★★</option>
+            <option value="endless" data-i18n="mode.endless">الطور اللانهائي · موجات خالدة</option>
           </select>
         </label>
-        <label class="dock-field">
-          <span data-i18n="showcase.anim.label">حركة الوحدات</span>
-          <select id="anim-select" aria-label="حركة الوحدات" data-i18n-aria="showcase.anim.label">
-            <option value="march" data-i18n="showcase.anim.march">زحف</option>
-            <option value="idle" data-i18n="showcase.anim.idle">تأهب</option>
-            <option value="attack" data-i18n="showcase.anim.attack">هجوم</option>
-            <option value="hit" data-i18n="showcase.anim.hit">إصابة وترنح</option>
-            <option value="cycle" data-i18n="showcase.anim.cycle">تناوب الحركات</option>
-          </select>
-        </label>
-        <label class="dock-field">
-          <span data-i18n="showcase.damage.label">حالة الأبراج والقلعة</span>
-          <select id="damage-select" aria-label="حالة الأبراج والقلعة" data-i18n-aria="showcase.damage.label">
-            <option value="intact" data-i18n="showcase.damage.intact">سليم 100%</option>
-            <option value="damaged" data-i18n="showcase.damage.damaged">متضرر 65%</option>
-            <option value="critical" data-i18n="showcase.damage.critical">حرج 25%</option>
-            <option value="destroyed" data-i18n="showcase.damage.destroyed">مدمّر 0%</option>
-            <option value="cycle" data-i18n="showcase.damage.cycle">تناوب التدمير</option>
-          </select>
-        </label>
+        <div class="dock-pair">
+          <label class="dock-field">
+            <span data-i18n="unit.label">فصيلة الوحش</span>
+            <select id="unit-select" aria-label="فصيلة الوحش" data-i18n-aria="unit.label">
+              <option value="imp" data-i18n="unit.imp">عفريت الجمر (24 مانا)</option>
+              <option value="gargoyle" data-i18n="unit.gargoyle">غرغول مجنّح (38 مانا)</option>
+              <option value="juggernaut" data-i18n="unit.juggernaut">مدمّر بركاني (54 مانا)</option>
+              <option value="necromancer" data-i18n="unit.necromancer">سيد الأرواح (48 مانا)</option>
+              <option value="behemoth" data-i18n="unit.behemoth">بهيموث الحصار (82 مانا)</option>
+            </select>
+          </label>
+          <button id="summon-btn" class="action-button action-summon" type="button" data-i18n="action.summon">
+            استدعاء
+          </button>
+        </div>
+        <div class="dock-pair">
+          <label class="dock-field">
+            <span data-i18n="spell.label">تعويذة الظلام</span>
+            <select id="spell-select" aria-label="تعويذة الظلام" data-i18n-aria="spell.label">
+              <option value="abyssalMeteor" data-i18n="spell.abyssalMeteor">نيزك الهاوية (62 مانا)</option>
+              <option value="darkHaste" data-i18n="spell.darkHaste">تسارع الظلام (46 مانا)</option>
+              <option value="necroticNova" data-i18n="spell.necroticNova">موجة الفساد (54 مانا)</option>
+            </select>
+          </label>
+          <button id="cast-btn" class="action-button action-cast" type="button" data-i18n="action.cast">تعويذة</button>
+        </div>
       </section>
 
       <div class="stage-chip" data-i18n="stage.goal">
-        بوابة المرحلة 2: نماذج مفصلية، أبراج قابلة للتدمير، بوابة صدع، ومعرض حالات
+        بوابة المرحلة 3: مسارات A*، قتال، تعاويذ، مانا/نجوم، 10 مستويات، طور لانهائي، وزعماء
       </div>
 
       <div id="loading" class="loading" role="status" aria-live="polite">
         <div class="loading-sigil" aria-hidden="true"></div>
-        <strong data-i18n="loading.title">نحشد الجيوش ونبني التحصينات</strong>
-        <span id="loading-detail" data-i18n="loading.detail">توليد الخامات والنماذج المفصلية المحلية…</span>
+        <strong data-i18n="loading.title">نشحن صدع الظلام ونبني الميدان</strong>
+        <span id="loading-detail" data-i18n="loading.detail">توليد الخامات ومحرك القتال المحلي…</span>
         <div class="loading-track"><span id="loading-progress"></span></div>
       </div>
 
