@@ -36,12 +36,19 @@ export interface DestructibleTowerInstance {
   phaseOffset: number;
 }
 
+export interface IndividualTowerVisualState {
+  active: boolean;
+  damageState: DamageState;
+  aimYaw: number;
+}
+
 export interface TowersBundle {
   group: Group;
   towers: readonly DestructibleTowerInstance[];
   geometries: readonly BufferGeometry[];
   materials: readonly Material[];
   update(elapsedSeconds: number, state: DamageState): void;
+  syncCombat(elapsedSeconds: number, states: readonly IndividualTowerVisualState[]): void;
 }
 
 const CLEAN_STONE = new Color(0xb7b9ad);
@@ -369,7 +376,64 @@ export function createTowers(seed: number, library: MaterialLibrary, palette: St
     group.add(instance.root);
   }
 
-  let appliedState: DamageState | null = null;
+  const appliedPerTower: (DamageState | "inactive" | null)[] = [null, null, null, null];
+
+  const applyTowerVisual = (
+    tower: DestructibleTowerInstance,
+    index: number,
+    elapsedSeconds: number,
+    active: boolean,
+    state: DamageState,
+    aimYaw?: number
+  ): void => {
+    const key: DamageState | "inactive" = active ? state : "inactive";
+    if (appliedPerTower[index] !== key) {
+      appliedPerTower[index] = key;
+      tower.root.visible = active;
+      if (!active) return;
+
+      const metrics = getStructureDamageMetrics(state);
+      tower.crown.visible = metrics.crownVisible;
+      tower.turret.visible = metrics.turretVisible;
+      tower.rubbleLight.visible = metrics.rubbleCountRatio >= 0.3;
+      tower.rubbleHeavy.visible = metrics.rubbleCountRatio >= 0.7;
+      tower.wreckedTurret.visible = !metrics.turretVisible;
+      tower.breachGroup.visible = state === "critical" || state === "destroyed";
+      tower.shaft.position.y = tower.baseY + metrics.sinkY;
+      tower.shaft.rotation.x = metrics.tiltPitch * (index % 2 === 0 ? 1 : -1);
+      tower.shaft.rotation.z = metrics.tiltRoll * (index % 2 === 0 ? 1 : -1);
+      tower.stoneMaterial.color.copy(CLEAN_STONE).lerp(SCORCHED_STONE, metrics.scorchFactor);
+    }
+
+    if (!active) return;
+    const metrics = getStructureDamageMetrics(state);
+
+    if (tower.turret.visible) {
+      const scanSpeed = state === "critical" ? 0.35 : 0.85;
+      const phase = elapsedSeconds * scanSpeed + tower.phaseOffset;
+      if (tower.archetype === "arcanum") {
+        tower.turret.rotation.y = phase * 1.3;
+        tower.turret.position.y = 8.25 + Math.sin(phase * 2.1) * 0.22;
+      } else if (aimYaw !== undefined) {
+        tower.turret.rotation.y = aimYaw - tower.root.rotation.y;
+      } else {
+        tower.turret.rotation.y = Math.sin(phase) * 0.55;
+      }
+    }
+
+    if (tower.breachGroup.visible) {
+      const emberPhase = elapsedSeconds * 3.1 + tower.phaseOffset;
+      const emberScale = state === "destroyed" ? 1.08 : 0.92;
+      tower.emberCoreMesh.position.y = Math.sin(emberPhase) * 0.12;
+      tower.emberCoreMesh.rotation.y = emberPhase * 0.35;
+      tower.emberCoreMesh.scale.setScalar(emberScale + Math.sin(emberPhase * 1.9) * 0.06);
+    }
+
+    if (tower.glowMaterial) {
+      const pulse = 0.88 + Math.sin(elapsedSeconds * 3.4 + tower.phaseOffset) * 0.18;
+      tower.glowMaterial.emissiveIntensity = 3.0 * metrics.emissiveScale * pulse;
+    }
+  };
 
   return {
     group,
@@ -377,52 +441,18 @@ export function createTowers(seed: number, library: MaterialLibrary, palette: St
     geometries,
     materials,
     update(elapsedSeconds: number, state: DamageState): void {
-      const metrics = getStructureDamageMetrics(state);
-      const stateChanged = appliedState !== state;
-      if (stateChanged) {
-        appliedState = state;
-      }
-
       for (let index = 0; index < towers.length; index++) {
         const tower = towers[index];
         if (!tower) continue;
-
-        if (stateChanged) {
-          tower.crown.visible = metrics.crownVisible;
-          tower.turret.visible = metrics.turretVisible;
-          tower.rubbleLight.visible = metrics.rubbleCountRatio >= 0.3;
-          tower.rubbleHeavy.visible = metrics.rubbleCountRatio >= 0.7;
-          tower.wreckedTurret.visible = !metrics.turretVisible;
-          tower.breachGroup.visible = state === "critical" || state === "destroyed";
-          tower.shaft.position.y = tower.baseY + metrics.sinkY;
-          tower.shaft.rotation.x = metrics.tiltPitch * (index % 2 === 0 ? 1 : -1);
-          tower.shaft.rotation.z = metrics.tiltRoll * (index % 2 === 0 ? 1 : -1);
-          tower.stoneMaterial.color.copy(CLEAN_STONE).lerp(SCORCHED_STONE, metrics.scorchFactor);
-        }
-
-        if (tower.turret.visible) {
-          const scanSpeed = state === "critical" ? 0.35 : 0.85;
-          const phase = elapsedSeconds * scanSpeed + tower.phaseOffset;
-          if (tower.archetype === "arcanum") {
-            tower.turret.rotation.y = phase * 1.3;
-            tower.turret.position.y = 8.25 + Math.sin(phase * 2.1) * 0.22;
-          } else {
-            tower.turret.rotation.y = Math.sin(phase) * 0.55;
-          }
-        }
-
-        if (tower.breachGroup.visible) {
-          const emberPhase = elapsedSeconds * 3.1 + tower.phaseOffset;
-          const emberScale = state === "destroyed" ? 1.08 : 0.92;
-          tower.emberCoreMesh.position.y = Math.sin(emberPhase) * 0.12;
-          tower.emberCoreMesh.rotation.y = emberPhase * 0.35;
-          tower.emberCoreMesh.scale.setScalar(emberScale + Math.sin(emberPhase * 1.9) * 0.06);
-        }
-
-        if (tower.glowMaterial) {
-          const pulse = 0.88 + Math.sin(elapsedSeconds * 3.4 + tower.phaseOffset) * 0.18;
-          tower.glowMaterial.emissiveIntensity = 3.0 * metrics.emissiveScale * pulse;
-        }
+        applyTowerVisual(tower, index, elapsedSeconds, true, state);
+      }
+    },
+    syncCombat(elapsedSeconds: number, states: readonly IndividualTowerVisualState[]): void {
+      for (let index = 0; index < towers.length; index++) {
+        const tower = towers[index];
+        const combat = states[index];
+        if (!tower || !combat) continue;
+        applyTowerVisual(tower, index, elapsedSeconds, combat.active, combat.damageState, combat.aimYaw);
       }
     }
   };

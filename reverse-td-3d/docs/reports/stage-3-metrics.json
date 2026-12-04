@@ -1,0 +1,47 @@
+{
+  "stage": 3,
+  "version": "3.0.0-stage3",
+  "project": "desktop-chromium",
+  "capturedAt": "2026-12-04T19:08:10.401Z",
+  "loadMs": 32199,
+  "quality": "high",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "webgl": "WebGL2",
+  "fps": 1,
+  "frameMs": 1335.8,
+  "drawCalls": 94,
+  "triangles": 125620,
+  "proceduralTextures": 27,
+  "shadowMapSize": 2048,
+  "counts": {
+    "monstersPool": 22,
+    "defendersPool": 14,
+    "towers": 4,
+    "tacticalProps": 26,
+    "portalShards": 12
+  },
+  "level1Outcome": {
+    "outcome": "victory",
+    "stars": 3,
+    "towersDestroyed": 2
+  },
+  "level10Boss": {
+    "bossId": "highKingAurelius",
+    "bossHp": 1643,
+    "bossMaxHp": 1850
+  },
+  "endlessSample": {
+    "wave": 2,
+    "score": 16615
+  },
+  "image": {
+    "bytes": 1556945,
+    "uniqueColors": 196,
+    "luminanceRange": 205
+  },
+  "consoleErrors": [],
+  "note": "SwiftShader/CI software rendering is not real-device performance evidence."
+}

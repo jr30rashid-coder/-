@@ -32,7 +32,7 @@ export interface FortressBundle {
   textures: readonly CanvasTexture[];
   lights: readonly PointLight[];
   lavaMaterials: readonly MeshStandardMaterial[];
-  update(elapsedSeconds: number, damageState?: DamageState): void;
+  update(elapsedSeconds: number, damageState?: DamageState, gateBreached?: boolean): void;
 }
 
 const CITADEL_CLEAN_STONE = new Color(0xb6b8ab);
@@ -395,6 +395,7 @@ export function createFortress(seed: number, library: MaterialLibrary, lowQualit
   group.add(cobbles);
 
   let appliedState: DamageState | null = null;
+  let appliedGateBreach: boolean | null = null;
 
   return {
     group,
@@ -403,16 +404,19 @@ export function createFortress(seed: number, library: MaterialLibrary, lowQualit
     textures,
     lights,
     lavaMaterials,
-    update(elapsedSeconds: number, damageState: DamageState = "intact"): void {
-      if (appliedState !== damageState) {
+    update(elapsedSeconds: number, damageState: DamageState = "intact", gateBreached = false): void {
+      if (appliedState !== damageState || appliedGateBreach !== gateBreached) {
         appliedState = damageState;
+        appliedGateBreach = gateBreached;
         const metrics = getStructureDamageMetrics(damageState);
         crownGroup.visible = metrics.crownVisible;
-        siegeRubbleMesh.visible = metrics.rubbleCountRatio >= 0.3;
-        siegeEmbersMesh.visible = damageState === "critical" || damageState === "destroyed";
+        siegeRubbleMesh.visible = gateBreached || metrics.rubbleCountRatio >= 0.3;
+        siegeEmbersMesh.visible = gateBreached || damageState === "critical" || damageState === "destroyed";
         stoneMaterial.color.copy(CITADEL_CLEAN_STONE).lerp(CITADEL_SCORCHED_STONE, metrics.scorchFactor);
-        portcullisMesh.position.y = gateY + 0.6 - metrics.portcullisDrop * 2.2;
-        portcullisMesh.rotation.z = damageState === "destroyed" ? 0.34 : 0;
+        portcullisMesh.visible = !gateBreached || damageState !== "destroyed";
+        portcullisMesh.position.y = gateBreached ? gateY - 4.2 : gateY + 0.6 - metrics.portcullisDrop * 2.2;
+        portcullisMesh.rotation.z = gateBreached || damageState === "destroyed" ? 0.34 : 0;
+        woodMesh.visible = !gateBreached;
         for (let b = 0; b < banners.length; b++) {
           const banner = banners[b];
           if (!banner) continue;

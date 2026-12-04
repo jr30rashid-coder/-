@@ -1,11 +1,13 @@
 import {
-  Color,
   FogExp2,
   PerspectiveCamera,
+  Plane,
   PMREMGenerator,
+  Raycaster,
   Scene,
   SRGBColorSpace,
   Vector2,
+  Vector3,
   WebGLRenderer,
   type BufferGeometry,
   type Material,
@@ -14,23 +16,14 @@ import {
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CameraRig, type CameraMode } from "../camera/CameraRig";
+import { balanceConfig, validateBalance, type BossId, type GameModeId, type SpellId } from "../config/balance";
 import { getQualitySettings, sceneConfig, type QualityLevel, type QualitySettings } from "../config/scene";
-import { createContactShadows, type ContactShadowAnchor, type ContactShadowsBundle } from "../entities/ContactShadows";
-import { createMonsters, type MonstersBundle } from "../entities/Monsters";
-import { createPaladins, type PaladinsBundle } from "../entities/Paladins";
-import {
-  resolveActiveAnimState,
-  resolveActiveDamageState,
-  resolvePortalState,
-  type ActorAnimState,
-  type AnimSelection,
-  type DamageSelection,
-  type DamageState,
-  type FocusPreset,
-  type PortalState
-} from "../entities/poseMath";
+import type { FocusPreset, MonsterArchetype, PortalState } from "../entities/poseMath";
 import { createStage2Palette } from "../entities/Stage2Palette";
 import { createTowers, type TowersBundle } from "../entities/Towers";
+import { createBattleRenderer, type BattleRendererBundle } from "../gameplay/BattleRenderer";
+import { TacticalDarkBot } from "../gameplay/bot";
+import { BattleSimulation, type MatchOutcome } from "../gameplay/simulation";
 import { createMaterialLibrary, type LoadProgress, type MaterialLibrary } from "../materials/textures";
 import { createPostPipeline, renderPipeline, type PostPipeline } from "../rendering/PostProcessing";
 import { createFortress, type FortressBundle } from "../world/Fortress";
@@ -40,28 +33,52 @@ import { configureRenderer, createLighting, type LightingRig } from "../world/Sk
 import { createRiverbankPatch, createTerrain, type TerrainBundle } from "../world/Terrain";
 import { disposeBundles, disposeObject } from "./dispose";
 
-export interface Stage2EntityCounts {
-  monsters: number;
-  paladins: number;
+export interface Stage3EntityCounts {
+  monstersPool: number;
+  defendersPool: number;
   towers: number;
   tacticalProps: number;
   portalShards: number;
 }
 
+export interface Stage3CombatTelemetry {
+  mode: GameModeId;
+  outcome: MatchOutcome;
+  mana: number;
+  maxMana: number;
+  remainingSeconds: number;
+  timeLimitSeconds: number;
+  gateHp: number;
+  gateMaxHp: number;
+  keepHp: number;
+  keepMaxHp: number;
+  stars: 0 | 1 | 2 | 3;
+  endlessWave: number;
+  score: number;
+  activeMonsters: number;
+  activeDefenders: number;
+  activeTowers: number;
+  activeBossId: BossId | null;
+  bossHp: number;
+  bossMaxHp: number;
+  totalSummoned: number;
+  towersDestroyed: number;
+  spellsCast: number;
+  botEnabled: boolean;
+}
+
 export interface EngineSnapshot {
   ready: boolean;
-  stage: 2;
+  stage: 3;
   version: string;
   seed: number;
+  balanceValid: boolean;
   quality: QualityLevel;
   cameraMode: CameraMode;
   focus: FocusPreset;
-  animSelection: AnimSelection;
-  damageSelection: DamageSelection;
-  activeAnimState: ActorAnimState;
-  activeDamageState: DamageState;
   portalState: PortalState;
-  counts: Stage2EntityCounts;
+  counts: Stage3EntityCounts;
+  combat: Stage3CombatTelemetry;
   cameraTime: number;
   cinematicDuration: number;
   fps: number;
@@ -81,13 +98,14 @@ export interface EngineOptions {
   quality: QualityLevel;
   version: string;
   reducedMotion: boolean;
+  initialMode?: GameModeId | undefined;
   initialFocus?: FocusPreset | undefined;
-  initialAnim?: AnimSelection | undefined;
-  initialDamage?: DamageSelection | undefined;
+  initialBotEnabled?: boolean | undefined;
   onProgress?: LoadProgress | undefined;
   onReady?: ((snapshot: EngineSnapshot) => void) | undefined;
   onCameraMode?: ((mode: CameraMode) => void) | undefined;
   onStats?: ((snapshot: EngineSnapshot) => void) | undefined;
+  onHudTick?: ((snapshot: EngineSnapshot) => void) | undefined;
   onContextLost?: (() => void) | undefined;
 }
 
@@ -100,7 +118,9 @@ interface DisposableWorld {
 export class Engine {
   readonly renderer: WebGLRenderer;
   readonly scene: Scene;
+  readonly simulation: BattleSimulation;
   readonly snapshot: EngineSnapshot;
+  private readonly bot: TacticalDarkBot;
   private readonly cameraRig: CameraRig;
   private readonly pipeline: PostPipeline;
   private readonly library: MaterialLibrary;
@@ -109,19 +129,21 @@ export class Engine {
   private readonly props: PropBundle;
   private readonly fortress: FortressBundle;
   private readonly portal: PortalBundle;
-  private readonly monsters: MonstersBundle;
-  private readonly paladins: PaladinsBundle;
-  private readonly contactShadows: ContactShadowsBundle;
-  private readonly towers: TowersBundle;
+  private readonly battleRenderer: BattleRendererBundle;
   private readonly sandGeometry: BufferGeometry;
   private readonly sandMaterial: Material;
   private readonly environmentTarget: ReturnType<PMREMGenerator["fromScene"]>;
   private readonly resizeObserver: ResizeObserver;
   private readonly options: EngineOptions;
   private readonly drawingBufferSize = new Vector2();
+  private readonly raycaster = new Raycaster();
+  private readonly pointerNdc = new Vector2();
+  private readonly groundPlane = new Plane(new Vector3(0, 1, 0), -1.2);
+  private readonly rayHit = new Vector3();
   private readonly disposableBundles: DisposableWorld[] = [];
   private elapsed = 0;
   private shadowElapsed = 0;
+  private hudElapsed = 0;
   private lastFrameTime = performance.now();
   private statsElapsed = 0;
   private statsFrames = 0;
@@ -140,10 +162,11 @@ export class Engine {
     props: PropBundle,
     fortress: FortressBundle,
     portal: PortalBundle,
-    monsters: MonstersBundle,
-    paladins: PaladinsBundle,
-    contactShadows: ContactShadowsBundle,
     towers: TowersBundle,
+    battleRenderer: BattleRendererBundle,
+    simulation: BattleSimulation,
+    bot: TacticalDarkBot,
+    balanceValid: boolean,
     sandGeometry: BufferGeometry,
     sandMaterial: Material,
     environmentTarget: ReturnType<PMREMGenerator["fromScene"]>
@@ -159,38 +182,56 @@ export class Engine {
     this.props = props;
     this.fortress = fortress;
     this.portal = portal;
-    this.monsters = monsters;
-    this.paladins = paladins;
-    this.contactShadows = contactShadows;
-    this.towers = towers;
+    this.battleRenderer = battleRenderer;
+    this.simulation = simulation;
+    this.bot = bot;
     this.sandGeometry = sandGeometry;
     this.sandMaterial = sandMaterial;
     this.environmentTarget = environmentTarget;
 
-    const animSelection = options.initialAnim ?? "march";
-    const damageSelection = options.initialDamage ?? "intact";
-    const activeAnimState = resolveActiveAnimState(animSelection, 0);
-    const activeDamageState = resolveActiveDamageState(damageSelection, 0);
+    const botEnabled = options.initialBotEnabled ?? true;
 
     this.snapshot = {
       ready: false,
-      stage: 2,
+      stage: 3,
       version: options.version,
       seed: sceneConfig.seed,
+      balanceValid,
       quality: options.quality,
       cameraMode: cameraRig.currentMode,
       focus: cameraRig.currentFocus,
-      animSelection,
-      damageSelection,
-      activeAnimState,
-      activeDamageState,
-      portalState: resolvePortalState(activeDamageState),
+      portalState: simulation.portalState,
       counts: {
-        monsters: monsters.rigs.length,
-        paladins: paladins.rigs.length,
+        monstersPool: balanceConfig.simulation.maxMonstersActive,
+        defendersPool: balanceConfig.simulation.maxDefendersActive,
         towers: towers.towers.length,
         tacticalProps: props.tacticalCount,
         portalShards: PORTAL_SHARD_COUNT
+      },
+      combat: {
+        mode: simulation.mode,
+        outcome: simulation.outcome,
+        mana: Math.floor(simulation.mana),
+        maxMana: balanceConfig.economy.maxManaCap,
+        remainingSeconds: Math.ceil(simulation.remainingSeconds),
+        timeLimitSeconds: simulation.timeLimitSeconds,
+        gateHp: Math.ceil(simulation.gateHp),
+        gateMaxHp: simulation.gateMaxHp,
+        keepHp: Math.ceil(simulation.keepHp),
+        keepMaxHp: simulation.keepMaxHp,
+        stars: simulation.stars,
+        endlessWave: simulation.endlessWave,
+        score: simulation.score,
+        activeMonsters: simulation.activeMonsterCount,
+        activeDefenders: simulation.activeDefenderCount,
+        activeTowers: simulation.activeTowerCount,
+        activeBossId: null,
+        bossHp: 0,
+        bossMaxHp: 0,
+        totalSummoned: 0,
+        towersDestroyed: 0,
+        spellsCast: 0,
+        botEnabled
       },
       cameraTime: 0,
       cinematicDuration: cameraRig.duration,
@@ -218,6 +259,11 @@ export class Engine {
   }
 
   static async create(options: EngineOptions): Promise<Engine> {
+    const validation = validateBalance(balanceConfig);
+    if (!validation.valid) {
+      throw new Error(`فشل التحقق من جدول التوازن: ${validation.errors.join("; ")}`);
+    }
+
     const renderer = new WebGLRenderer({
       antialias: false,
       alpha: false,
@@ -236,7 +282,7 @@ export class Engine {
     renderer.setSize(options.container.clientWidth, options.container.clientHeight, false);
 
     const scene = new Scene();
-    scene.name = "reverse-td-stage-2";
+    scene.name = "reverse-td-stage-3";
     scene.fog = new FogExp2(sceneConfig.fogColor, sceneConfig.fogDensity);
 
     const cameraRig = new CameraRig({
@@ -272,34 +318,13 @@ export class Engine {
 
     const fortress = createFortress(sceneConfig.seed, library, lowQuality);
     const portal = createPortal(sceneConfig.seed, palette, lowQuality);
-    const monsters = createMonsters(sceneConfig.seed, palette);
-    const paladins = createPaladins(sceneConfig.seed, palette);
-    const shadowAnchors: ContactShadowAnchor[] = [
-      ...monsters.rigs.map((rig) => ({
-        root: rig.root,
-        pelvis: rig.pelvis,
-        basePelvisY: rig.basePelvisY,
-        baseRadius:
-          rig.archetype === "behemoth"
-            ? 1.95
-            : rig.archetype === "juggernaut"
-              ? 1.55
-              : rig.archetype === "gargoyle"
-                ? 1.35
-                : 1.15,
-        tint: new Color(0x0b0614)
-      })),
-      ...paladins.rigs.map((rig) => ({
-        root: rig.root,
-        pelvis: rig.pelvis,
-        basePelvisY: rig.basePelvisY,
-        baseRadius: rig.rank === "archmarshal" ? 1.25 : 1.12,
-        tint: new Color(0x0d1118)
-      }))
-    ];
-    const contactShadows = createContactShadows(shadowAnchors);
     const towers = createTowers(sceneConfig.seed, library, palette);
-    scene.add(fortress.group, portal.group, monsters.group, paladins.group, contactShadows.mesh, towers.group);
+    const battleRenderer = createBattleRenderer(sceneConfig.seed, balanceConfig, palette, towers, fortress, portal);
+    scene.add(fortress.group, portal.group, towers.group, battleRenderer.group);
+
+    const simulation = new BattleSimulation(sceneConfig.seed, balanceConfig);
+    simulation.reset(options.initialMode ?? 1);
+    const bot = new TacticalDarkBot(sceneConfig.seed);
 
     const engine = new Engine(
       options,
@@ -313,10 +338,11 @@ export class Engine {
       props,
       fortress,
       portal,
-      monsters,
-      paladins,
-      contactShadows,
       towers,
+      battleRenderer,
+      simulation,
+      bot,
+      validation.valid,
       sand.geometry,
       sand.material as Material,
       environmentTarget
@@ -326,10 +352,8 @@ export class Engine {
       { geometries: props.geometries, materials: props.materials },
       { geometries: fortress.geometries, materials: fortress.materials, textures: fortress.textures },
       { geometries: portal.geometries, materials: portal.materials },
-      { geometries: monsters.geometries },
-      { geometries: paladins.geometries },
-      { geometries: contactShadows.geometries, materials: contactShadows.materials },
       { geometries: towers.geometries, materials: towers.materials },
+      { geometries: battleRenderer.geometries, materials: battleRenderer.materials },
       {
         geometries: [terrain.geometry, terrain.roadGeometry],
         materials: [terrain.mesh.material as Material, terrain.roadMaterial]
@@ -344,24 +368,78 @@ export class Engine {
     this.renderer.setAnimationLoop(this.frame);
   }
 
+  selectMode(mode: GameModeId): void {
+    this.simulation.reset(mode);
+    this.syncDynamicEntities(0);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.options.onHudTick?.(this.snapshot);
+  }
+
+  restartMode(): void {
+    this.simulation.reset(this.simulation.mode);
+    this.syncDynamicEntities(0);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.options.onHudTick?.(this.snapshot);
+  }
+
+  setBotEnabled(enabled: boolean): void {
+    this.snapshot.combat.botEnabled = enabled;
+    this.options.onHudTick?.(this.snapshot);
+  }
+
+  summonMonster(archetype: MonsterArchetype): boolean {
+    const ok = this.simulation.summonMonster(archetype);
+    if (ok) {
+      this.syncDynamicEntities(0);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.options.onHudTick?.(this.snapshot);
+    }
+    return ok;
+  }
+
+  castSpell(spellId: SpellId, worldX?: number, worldZ?: number): boolean {
+    const ok = this.simulation.castSpell(spellId, worldX, worldZ);
+    if (ok) {
+      this.syncDynamicEntities(0);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.options.onHudTick?.(this.snapshot);
+    }
+    return ok;
+  }
+
+  castSpellAtClientPoint(spellId: SpellId, clientX: number, clientY: number): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    this.pointerNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointerNdc, this.cameraRig.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.rayHit);
+    if (!hit) return this.castSpell(spellId);
+    const clampedX = Math.max(-76, Math.min(65, hit.x));
+    const clampedZ = Math.max(-22, Math.min(22, hit.z));
+    return this.castSpell(spellId, clampedX, clampedZ);
+  }
+
+  advanceSimulation(seconds: number): void {
+    const stepDt = balanceConfig.simulation.fixedStepSeconds;
+    const ticks = Math.max(1, Math.round(seconds / stepDt));
+    for (let i = 0; i < ticks; i++) {
+      if (this.snapshot.combat.botEnabled) {
+        this.bot.update(this.simulation, stepDt);
+      }
+      this.simulation.step(stepDt);
+    }
+    this.elapsed += seconds;
+    this.syncDynamicEntities(0);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.options.onHudTick?.(this.snapshot);
+  }
+
   setFocus(preset: FocusPreset, immediate = false): void {
     this.cameraRig.setFocus(preset, immediate, (mode) => {
       this.snapshot.cameraMode = mode;
       this.options.onCameraMode?.(mode);
     });
     this.snapshot.focus = preset;
-  }
-
-  setAnimSelection(selection: AnimSelection): void {
-    this.snapshot.animSelection = selection;
-    this.syncDynamicEntities(this.elapsed);
-    this.renderer.shadowMap.needsUpdate = true;
-  }
-
-  setDamageSelection(selection: DamageSelection): void {
-    this.snapshot.damageSelection = selection;
-    this.syncDynamicEntities(this.elapsed);
-    this.renderer.shadowMap.needsUpdate = true;
   }
 
   replayCamera(): void {
@@ -391,7 +469,7 @@ export class Engine {
 
   captureFrame(): string {
     this.cameraRig.snapFocus();
-    this.syncDynamicEntities(this.elapsed);
+    this.syncDynamicEntities(0);
     this.cameraRig.update(0);
     this.renderer.shadowMap.needsUpdate = true;
     renderPipeline(this.pipeline, 0);
@@ -400,7 +478,8 @@ export class Engine {
 
   async finishStartup(): Promise<void> {
     await document.fonts.ready;
-    this.syncDynamicEntities(0);
+    // خطوة افتتاحية قصيرة لظهور طليعة المدافعين واستعداد البوابة منذ الإطار الأول
+    this.advanceSimulation(2.2);
     this.renderer.info.reset();
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
@@ -411,6 +490,7 @@ export class Engine {
     this.snapshot.drawCalls = this.renderer.info.render.calls;
     this.snapshot.triangles = this.renderer.info.render.triangles;
     this.options.onReady?.(this.snapshot);
+    this.options.onHudTick?.(this.snapshot);
   }
 
   destroy(): void {
@@ -437,22 +517,41 @@ export class Engine {
     this.renderer.domElement.remove();
   }
 
-  private syncDynamicEntities(elapsedSeconds: number): void {
-    const activeAnim = resolveActiveAnimState(this.snapshot.animSelection, elapsedSeconds);
-    const activeDamage = resolveActiveDamageState(this.snapshot.damageSelection, elapsedSeconds);
-    const portalState = resolvePortalState(activeDamage);
+  private syncDynamicEntities(dt: number): void {
+    if (dt > 0) {
+      if (this.snapshot.combat.botEnabled) {
+        this.bot.update(this.simulation, dt);
+      }
+      this.simulation.step(dt);
+    }
 
-    this.snapshot.activeAnimState = activeAnim;
-    this.snapshot.activeDamageState = activeDamage;
-    this.snapshot.portalState = portalState;
+    this.props.update(this.elapsed);
+    this.battleRenderer.sync(this.simulation, this.cameraRig.camera);
 
-    this.props.update(elapsedSeconds);
-    this.portal.update(elapsedSeconds, portalState);
-    this.monsters.update(elapsedSeconds, activeAnim);
-    this.paladins.update(elapsedSeconds, activeAnim);
-    this.contactShadows.update();
-    this.towers.update(elapsedSeconds, activeDamage);
-    this.fortress.update(elapsedSeconds, activeDamage);
+    const boss = this.simulation.activeBoss;
+    const c = this.snapshot.combat;
+    c.mode = this.simulation.mode;
+    c.outcome = this.simulation.outcome;
+    c.mana = Math.floor(this.simulation.mana);
+    c.remainingSeconds = Math.ceil(this.simulation.remainingSeconds);
+    c.timeLimitSeconds = this.simulation.timeLimitSeconds;
+    c.gateHp = Math.ceil(this.simulation.gateHp);
+    c.gateMaxHp = this.simulation.gateMaxHp;
+    c.keepHp = Math.ceil(this.simulation.keepHp);
+    c.keepMaxHp = this.simulation.keepMaxHp;
+    c.stars = this.simulation.stars;
+    c.endlessWave = this.simulation.endlessWave;
+    c.score = this.simulation.score;
+    c.activeMonsters = this.simulation.activeMonsterCount;
+    c.activeDefenders = this.simulation.activeDefenderCount;
+    c.activeTowers = this.simulation.activeTowerCount;
+    c.activeBossId = boss?.bossId ?? null;
+    c.bossHp = boss ? Math.ceil(boss.hp) : 0;
+    c.bossMaxHp = boss?.maxHp ?? 0;
+    c.totalSummoned = this.simulation.totalMonstersSummoned;
+    c.towersDestroyed = this.simulation.towersDestroyed;
+    c.spellsCast = this.simulation.spellsCast;
+    this.snapshot.portalState = this.simulation.portalState;
   }
 
   private frame = (timestamp: number): void => {
@@ -465,6 +564,7 @@ export class Engine {
     this.lastFrameTime = timestamp;
     this.elapsed += delta;
     this.shadowElapsed += rawDelta;
+    this.hudElapsed += rawDelta;
 
     this.cameraRig.update(rawDelta, (mode) => {
       this.snapshot.cameraMode = mode;
@@ -473,7 +573,7 @@ export class Engine {
     this.snapshot.cameraTime = this.cameraRig.currentTime;
     this.snapshot.focus = this.cameraRig.currentFocus;
 
-    this.syncDynamicEntities(this.elapsed);
+    this.syncDynamicEntities(delta);
 
     const shadowInterval = this.options.quality === "low" ? 0.45 : 0.22;
     if (this.shadowElapsed >= shadowInterval) {
@@ -488,6 +588,12 @@ export class Engine {
     this.statsFrames++;
     this.snapshot.drawCalls = this.renderer.info.render.calls;
     this.snapshot.triangles = this.renderer.info.render.triangles;
+
+    if (this.hudElapsed >= 0.16) {
+      this.hudElapsed = 0;
+      if (this.ready) this.options.onHudTick?.(this.snapshot);
+    }
+
     if (this.statsElapsed >= 0.5) {
       this.snapshot.fps = Math.round(this.statsFrames / this.statsElapsed);
       this.snapshot.frameMs = Math.round((this.statsElapsed / this.statsFrames) * 10000) / 10;

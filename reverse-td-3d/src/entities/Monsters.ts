@@ -80,7 +80,7 @@ function addShadowMesh(
   return mesh;
 }
 
-function buildMonsterRig(
+export function buildMonsterRig(
   archetype: MonsterArchetype,
   palette: Stage2Palette,
   geometries: BufferGeometry[],
@@ -501,7 +501,7 @@ function buildMonsterRig(
   };
 }
 
-function applyMonsterPose(rig: ArticulatedMonsterRig, pose: ArticulatedPose): void {
+export function applyMonsterPose(rig: ArticulatedMonsterRig, pose: ArticulatedPose): void {
   rig.pelvis.position.y = rig.basePelvisY + pose.pelvisY;
   rig.pelvis.rotation.x = pose.pelvisPitch;
   rig.pelvis.rotation.z = pose.pelvisRoll;

@@ -18,6 +18,10 @@ export default defineConfig({
         "src/entities/poseMath.ts",
         "src/entities/meshBuilder.ts",
         "src/entities/ContactShadows.ts",
+        "src/gameplay/astar.ts",
+        "src/gameplay/simulation.ts",
+        "src/gameplay/bot.ts",
+        "src/gameplay/BattleRenderer.ts",
         "src/ui/showcaseUrl.ts",
         "src/i18n/**/*.ts",
         "src/config/**/*.ts"
