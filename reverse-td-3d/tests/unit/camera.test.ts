@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CameraRig } from "../../src/camera/CameraRig";
+import { sceneConfig } from "../../src/config/scene";
 
 describe("CameraRig", () => {
-  it("finishes after five seconds", () => {
+  it("finishes after five seconds and hands off to orbit", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 800;
     canvas.height = 600;
@@ -12,7 +13,28 @@ describe("CameraRig", () => {
 
     expect(rig.duration).toBe(5);
     expect(rig.currentMode).toBe("orbit");
+    expect(rig.currentFocus).toBe("overview");
     expect(modes).toContain("orbit");
+    rig.dispose();
+  });
+
+  it("supports Stage 2 showcase focus presets with smooth tweening and immediate jump", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 800;
+    canvas.height = 600;
+    const rig = new CameraRig({ canvas, reducedMotion: false, initialFocus: "monsters" });
+    expect(rig.currentFocus).toBe("monsters");
+    expect(rig.currentMode).toBe("orbit");
+    expect(rig.camera.position.x).toBeCloseTo(sceneConfig.camera.focusPresets.monsters.position[0], 3);
+
+    rig.setFocus("towers", false);
+    expect(rig.currentFocus).toBe("towers");
+    for (let i = 0; i < 20; i++) rig.update(0.05);
+    expect(rig.camera.position.x).toBeCloseTo(sceneConfig.camera.focusPresets.towers.position[0], 1);
+
+    rig.replay();
+    expect(rig.currentMode).toBe("cinematic");
+    expect(rig.currentFocus).toBe("overview");
     rig.dispose();
   });
 });

@@ -102,7 +102,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: stage-1-evidence-${{ github.run_id }}
+          name: stage-2-evidence-${{ github.run_id }}
           path: |
             reverse-td-3d/docs/screenshots/
             reverse-td-3d/docs/reports/

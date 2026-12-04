@@ -1,18 +1,17 @@
 # الهجوم المعاكس: سادة الظلام
 
-**Reverse Assault: Lords of Darkness** — مشروع Reverse Tower Defense ثلاثي الأبعاد يعمل في المتصفح. اللاعب يقود الوحوش لاختراق دفاعات البشر وتدمير القلعة قبل نفاد الوقت، بدلاً من بناء الأبراج.
+**Reverse Assault: Lords of Darkness** — مشروع Reverse Tower Defense ثلاثي الأبعاد يعمل في المتصفح. اللاعب يقود جحافل الظلام لاختراق دفاعات البشر وتدمير قلعة الفجر قبل نفاد الوقت، بدلاً من بناء الأبراج.
 
-> **الحالة:** المرحلة 1 فقط قيد المراجعة. لا توجد بعد وحوش أو أبراج قابلة للتدمير أو قتال أو مراحل لعب؛ هذه deliberate foundation gate وليست نسخة لعب.
+> **الحالة:** المرحلة 2 (`2.0.0-stage2`) جاهزة للمراجعة. تتضمن النماذج المفصلية الكاملة، الأبراج القابلة للتدمير، حامية فرسان النور، بوابة الصدع المظلم، قلعة الفجر، عناصر الميدان التكتيكية، ومعرض الحالات البصرية التفاعلي — دون أنظمة القتال أو مسارات A* المؤجلة للمرحلة 3.
 
-## المرحلة 1: النواة والمشهد
+## المرحلة 2: النماذج المفصلية والأبراج القابلة للتدمير ومعرض الحالات
 
-- Three.js `0.187.0` مع TypeScript strict وVite و`base: './'`.
-- مشهد عربي بعنوان «الطريق إلى آخر معقل» بتضاريس إجرائية حتمية، طريق حجري، غابة، جبال وثلوج، ضفة رملية، قلعة بعيدة، رايات ومشاعل.
-- إضاءة PBR: Hemisphere + Directional، Environment IBL محلي، ACES Filmic، ضباب FogExp2، وPCF shadow map بدقة 2048.
-- خط معالجة: RenderPass ← UnrealBloomPass ← SMAAPass ← OutputPass ← Vignette/Color grade.
-- `ProceduralTextureFactory`: ‏27 خريطة `CanvasTexture` محلية 512px (`albedo` + `normal` مماسية + `roughness`) لتسع خامات مدمجة في `MeshStandardMaterial` مع تتبع وتحرير كامل للذاكرة.
-- OrbitControls بتخميد وحدود، جولة سينمائية 5 ثوانٍ، دعم reduced-motion، جودة auto/low/medium/high، RTL/EN وخط Cairo محلي.
-- لا أي أصول شبكية أو مفاتيح أو تحليلات أو إعلانات في هذه المرحلة.
+- **5 وحوش مفصلية (`src/entities/Monsters.ts`):** العفريت (`imp`)، الغرغول المجنّح (`gargoyle`)، المدمّر البركاني (`juggernaut`)، سيد الأرواح (`necromancer`)، والبهيموث المدرّع (`behemoth`) — بهياكل مفاصل هرمية وحركات حتمية بدون تخصيص ذاكرة في الإطار (`idle`, `march`, `attack`, `hit`).
+- **4 أبراج دفاعية قابلة للتدمير (`src/entities/Towers.ts`):** برج المنجنيق القوسي (`ballista`)، المشعل الشمسي (`pyre`)، البلورة السحرية (`arcanum`)، وحصن المدفعية (`bastion`) — تدعم 4 حالات ضرر بصرية كاملة (`intact`, `damaged`, `critical`, `destroyed`) مع تصدع تدريجي، عوارض محترقة، جمر منصهر، وأنقاض وحطام مسبق التوليد.
+- **حامية فرسان النور (`src/entities/Paladins.ts`):** 6 مدافعين مفصليين عبر 3 رتب (`vanguard`, `templar`, `archmarshal`) بالدروع والسيوف والرماح والمطارق الحربية والعباءات.
+- **بوابة الصدع المظلم (`src/world/Portal.ts`):** مسلات بركانية ودوامة طاقة إجرائية بـ `ShaderMaterial` مخصص مع 12 شظية صخرية محومة عبر `InstancedMesh` وإضاءة صدع نابضة.
+- **قلعة الفجر المحدثة وعناصر الميدان (`src/world/Fortress.ts`, `src/world/Props.ts`):** بوابة أمامية محصنة (`Barbican`) مع بوابة حديدية منزلقة، أسوار ستائرية، أبراج مخروطية، وحالات تصدع وحصار، إضافةً إلى 26 عنصرًا تكتيكيًا بـ `InstancedMesh` (متاريس شائكة، رايات حرب، صناديق إمداد، ومعالم رونية).
+- **معرض الحالات البصرية التفاعلي:** 6 عناصر تحكم فقط في الواجهة (`<= 8` كحد أقصى، جميعها `>= 44px`)، تدعم التنقل السلس بين 6 مناظير (`1`–`6`)، تبديل الحركات، تبديل حالات التدمير، العربية RTL والإنجليزية LTR بخط Cairo المحلي.
 
 ## التشغيل
 
@@ -39,38 +38,31 @@ npm run build
 npm run test:e2e
 ```
 
-Playwright يستخدم Chromium وSwiftShader. يمكن تحديد ملف Chromium محليًا عبر `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` والمنفذ عبر `E2E_PORT`؛ CI يستخدم إعداد Playwright الافتراضي.
-
 ## هيكل المشروع
 
 ```text
 src/
-  camera/        كاميرا سينمائية وOrbitControls المحدود
-  config/        إعدادات المشهد والجودة والثوابت
-  engine/        دورة الحياة، renderer، القياس والتخلص من GPU
+  camera/        كاميرا سينمائية، مناظير المعرض الستة، وOrbitControls المحدود
+  config/        إعدادات المشهد والجودة ومواضع الكاميرا
+  engine/        دورة الحياة، المزامنة الحتمية، القياس، والتخلص من GPU
+  entities/      الوحوش المفصلية، الفرسان، الأبراج القابلة للتدمير، وحسابات المفاصل
   i18n/          عربي/إنجليزي واتجاه RTL/LTR
-  materials/     توليد بكسلات PBR وبناء Three materials
-  rendering/     composer وbloom وSMAA وOutput وvignette
+  materials/     ProceduralTextureFactory (27 خريطة PBR محلية بدقة 512px)
+  rendering/     EffectComposer وBloom وSMAA وOutputPass وVignette
   styles/        Cairo والواجهة المتجاوبة وحركة مخفضة
   ui/            design tokens
   utils/         RNG حتمي
-  world/         التضاريس والبيئة والقلعة والدعائم
-tests/unit/      Vitest/v8
-tests/e2e/       Playwright/Chromium
-docs/            المعمارية والأداء والتقارير والصور
-public/assets/   خط Cairo المحلي وبياناته فقط
+  world/         التضاريس، بوابة الصدع، قلعة الفجر، والدعائم التكتيكية
+tests/unit/      اختبارات Vitest/v8 للمنطق والكيانات والكاميرا (تغطية >99% للأسطر)
+tests/e2e/       اختبارات Playwright/Chromium لسطح المكتب والجوال
+docs/            المعمارية والأداء والتقارير والصور المولدة آليًا
+public/assets/   خط Cairo المحلي وبيانات ترخيصه فقط
 ```
 
 ## الأداء والقيود
 
-قياسات SwiftShader داخل Chromium ليست دليل أداء لهاتف أو حاسوب حقيقي. لا ندّعي 60 FPS بناءً عليها. القياسات المحلية وقياسات CI محفوظة في `docs/reports`. أهداف المرحلة 5 (60 FPS هاتف متوسط/منخفض، 45 FPS مكتبي/متوسط، أقل من 150 draw call و15MB تحميل أولي) ستُقاس على أجهزة حقيقية أو تُوثق خطة معالجتها.
+قياسات SwiftShader داخل Chromium هي دليل صحة تشغيل ورسوميات في CI وليست قياس جهاز فعلي؛ راجع [docs/PERFORMANCE.md](docs/PERFORMANCE.md) و[تقرير المرحلة 2](docs/reports/stage-2.md).
 
-Three r187 أزال `PCFSoftShadowMap` ولم يعد يقبلها دون تحذير؛ يستخدم المشروع `PCFShadowMap`، وهو مسار PCF المدعوم في الإصدار الحديث، مع خريطة 2048. هذا يحافظ على цель الظلال الناعمة دون إبقاء API محذوف.
+## الترخيص وسياسة المراحل
 
-## الترخيص
-
-المشروع خاص وجميع الحقوق محفوظة. راجع [LICENSE](LICENSE). الاعتماديات والخطوط لها تراخيصها المذكورة في [CREDITS.md](CREDITS.md) و[ASSETS.md](ASSETS.md).
-
-## سياسة المراحل
-
-لا تبدأ مرحلة قبل إغلاق سابقتها والحصول على موافقة صريحة. راجع [docs/STAGE_GATES.md](docs/STAGE_GATES.md) و[تقرير المرحلة 1](docs/reports/stage-1.md).
+المشروع خاص وجميع الحقوق محفوظة ([LICENSE](LICENSE)). لا تبدأ أي مرحلة قبل إغلاق سابقتها وموافقة المستخدم الصريحة ([docs/STAGE_GATES.md](docs/STAGE_GATES.md)).

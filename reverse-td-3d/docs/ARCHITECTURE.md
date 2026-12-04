@@ -1,71 +1,53 @@
-# Architecture — Stage 1
+# Architecture — Stage 2
 
 ## Boundaries
 
-المرحلة 1 تبني **foundation** فقط. لا توجد أنظمة Stage 2/3/4 في الشيفرة: لا وحدات قتال، لا أبراج قابلة للتدمير، لا موجات، لا تعاويذ، لا حفظ تقدم، لا إعلانات ولا صوت. القلعة والبيئة هنا backdrop للعرض البصري، وستُعاد هندستها/تُربط بحالة اللعب في المراحل المعتمدة.
+المرحلة 2 تبني **النماذج المفصلية والأبراج القابلة للتدمير وبوابة الصدع والقلعة ومعرض الحالات البصرية** فوق نواة المرحلة 1، مع احترام صارم لبوابات المراحل:
+
+- **موجود في المرحلة 2:** 5 وحوش مفصلية، 6 فرسان مدافعين مفصليين، 4 أبراج دفاعية بـ 4 حالات تدمير، بوابة صدع مظلم مع دوامة GLSL وشظايا محومة، قلعة فجر محدثة ببوابة أمامية وحالات حصار، 26 عنصرًا تكتيكيًا عبر `InstancedMesh`، وشريط معاينة تفاعلي بـ 6 عناصر تحكم فقط.
+- **مؤجل للمرحلة 3 و4:** خوارزمية `A*`، الحركة القتالية على المسار، حساب الضرر الفعلي، التعاويذ، المانا/المؤقت/النجوم، المستويات العشرة والزعماء، الصوت المحلي، نظام الحفظ والترقيات، وتجريد الإعلانات.
 
 ## Runtime graph
 
 ```text
 main.ts
-  ├─ locale/direction/tokens/quality selection
+  ├─ locale / direction / tokens / quality / URL showcase state
   ├─ Engine.create()
   │   ├─ WebGLRenderer (WebGL2, ACES, PCF 2048)
   │   ├─ Scene + FogExp2 + local PMREM IBL
-  │   ├─ CameraRig (cinematic ↔ bounded damped orbit)
-  │   ├─ MaterialLibrary (27 CanvasTextures, 9 materials)
-  │   ├─ Terrain + road + riverbank
-  │   ├─ Instanced props + shader motes
-  │   ├─ Citadel backdrop + banners + braziers
-  │   └─ EffectComposer
-  ├─ start/stop/pause/replay/fullscreen
-  └─ explicit GPU disposal on pagehide
+  │   ├─ CameraRig (5s cinematic ↔ 6 focus presets ↔ bounded damped orbit)
+  │   ├─ MaterialLibrary (27 CanvasTextures, 9 PBR materials)
+  │   ├─ Stage2Palette (shared derived PBR materials, 0 extra textures)
+  │   ├─ Static world (frozen matrices):
+  │   │   ├─ Terrain + road + riverbank
+  │   │   └─ Instanced Dawnwood props + 26 tactical battlefield props + shader motes
+  │   ├─ Dynamic Stage 2 showcase entities (zero frame allocations):
+  │   │   ├─ Portal (obsidian monoliths + GLSL vortex + 12 instanced orbiting shards)
+  │   │   ├─ Monsters (5 articulated rigs: imp, gargoyle, juggernaut, necromancer, behemoth)
+  │   │   ├─ Paladins (6 articulated rigs across vanguard, templar, archmarshal)
+  │   │   ├─ Towers (4 destructible towers × 4 damage tiers: intact/damaged/critical/destroyed)
+  │   │   └─ Fortress (Dawn Citadel + Barbican portcullis + siege breach states)
+  │   └─ EffectComposer (RenderPass → UnrealBloomPass → SMAAPass → OutputPass → Vignette)
+  ├─ Interactive showcase controls (#focus-select, #anim-select, #damage-select, keys 1–6)
+  └─ Explicit GPU disposal on pagehide
 ```
 
-## Determinism and allocation policy
+## Determinism and zero-allocation policy
 
-- `SeededRng` (Mulberry32) و`hashSeed` يوفران بذورًا قابلة لإعادة الإنتاج. بذرة المشهد `741932`.
-- توليد noise وheightfield وmaterial pixels دوال حتمية؛ لا يعتمد شكل المشهد على `Math.random`.
-- لا تخصيصات في حلقة الإطار للمسارات الساخنة: متجهات الكاميرا المؤقتة وuniforms وrenderer info تُستخدم مجددًا.
-- التوليد الأولي للخامات والنسيج مسموح له بتخصيص Canvas/ImageData. بعد التهيئة لا تُنشأ خامات جديدة.
-- الأشجار والصخور والعشب والجبال والأسوار وأحجار الطريق تستخدم `InstancedMesh`.
-- العالم الساكن يُجمّد بعد `updateMatrixWorld`؛ خريطة الظلال تُبنى ثم تتوقف عن التحديث لأن الشمس والعالم ساكنان.
+- `SeededRng` (Mulberry32) يضبط مواضع العناصر والأنقاض والشظايا ببذرة ثابتة (`741932`).
+- `src/entities/poseMath.ts` يحسب زوايا المفاصل الـ 18 لكل وحش وفارس عبر تعديل كائن `ArticulatedPose` مُخصّص مسبقًا (`scratchPose`) دون أي `new` داخل حلقة الإطار.
+- كل جزء صلب في الطرف المفصلي أو بدن البرج يُدمج مسبقًا عند الإنشاء عبر `fuseParts` (`mergeGeometries`) مع تصريف الهندسيات المؤقتة فورًا.
+- حالات التدمير الأربع (`intact`, `damaged`, `critical`, `destroyed`) تستخدم شبكات أنقاض واختراق مسبقة الإنشاء تُبدّل عبر `.visible` وتدرج اللون والميل دون إعادة بناء أي `BufferGeometry` وقت التشغيل.
+- العالم الساكن (`Terrain`, `Road`, `Props`) يُجمّد مصفوفاته (`matrixAutoUpdate = false`)، بينما تبقى العقد الحركية فقط نشطة.
 
-## Rendering
+## Accessibility and HUD limits
 
-- `renderer.outputColorSpace = SRGBColorSpace`.
-- الألوان albedo تُعلم sRGB؛ height/roughness تبقى linear.
-- `RenderPass → UnrealBloomPass → SMAAPass (medium/high) → OutputPass → VignetteGrade`.
-- OutputPass يقوم بـtone mapping وcolor-space conversion. Vignette يعمل بعده على الصورة النهائية.
-- Three r187 أزال `PCFSoftShadowMap` ويحولها تحذيريًا إلى `PCFShadowMap`. نستخدم البديل الحديث مباشرةً مع 2048 لتجنب تحذير console؛ يظل shadow sampling بنمط PCF المدعوم.
-- `RoomEnvironment` يولّد PMREM محليًا للإضاءة غير المباشرة؛ لا HDR خارجي.
-
-## Resize, lifecycle and failure handling
-
-- `ResizeObserver` plus window resize; drawing buffer and composer are updated together.
-- Pixel ratio is capped by quality (low 1, medium 1.5, high 2).
-- `pagehide` disposes geometries, materials, textures, render targets, controls and renderer.
-- WebGL context loss is surfaced in the Arabic error UI and snapshot. Restore reloads cleanly.
-- Any startup exception shows the error state instead of a blank screen.
-- External URLs are rejected by `scripts/validate-assets.mjs`.
-
-## Accessibility and input
-
-- Base controls are native `<button>`/`<select>` with at least 44px targets.
-- Arabic is default with `lang=ar dir=rtl`; English toggles `lang=en dir=ltr`.
-- Focus-visible, safe areas, `prefers-reduced-motion`, `prefers-contrast`, and mobile layouts are covered.
-- Keyboard: `F` fullscreen and `P` pause in Stage 1. Gameplay shortcuts arrive with their systems in later gates.
-- No more than eight interactive HUD elements; Stage 1 has three controls.
-
-## Testing strategy
-
-- Unit tests cover RNG, terrain, material pixels, quality selection, locale persistence and camera timing.
-- Coverage thresholds are 80% globally and configured over logic modules, not Three rendering shells.
-- Playwright checks real WebGL2, zero console errors/warnings, same-origin requests, local Cairo, 27 maps, 2048 shadows, RTL/LTR, 44px controls, non-blank scene PNGs, cinematic handoff and pause.
-- Evidence JSON is written by the tests, not hand-typed.
-
-## Deferred decisions
-
-- No Web Worker in Stage 1. A* worker is only justified after profiling Stage 3 pathfinding.
-- No audio, ads or analytics. `AD_PROVIDER` defaults to `none` and no ad SDK is bundled.
-- No public Pages deployment from the private repository without an explicit user decision.
+- إجمالي عناصر التحكم التفاعلية المرئية في الواجهة = **6 عناصر** (أقل من الحد الأقصى الصارم البالغ 8 عناصر):
+  1. `#quality` (`<select>`)
+  2. `#language` (`<button>`)
+  3. `#replay` (`<button>`)
+  4. `#focus-select` (`<select>`)
+  5. `#anim-select` (`<select>`)
+  6. `#damage-select` (`<select>`)
+- جميع الأزرار والقوائم الأصلية تحقق ارتفاع لمس لا يقل عن `44px` على سطح المكتب والهاتف، مع دعم كامل للعربية (`dir="rtl"`) والإنجليزية (`dir="ltr"`).
+- اختصارات لوحة المفاتيح: `1`–`6` لتبديل منظور المعاينة، `F` لملء الشاشة، و`P` للإيقاف المؤقت.

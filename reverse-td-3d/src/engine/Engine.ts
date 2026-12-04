@@ -1,24 +1,65 @@
-import { FogExp2, PerspectiveCamera, Scene, SRGBColorSpace, Vector2, WebGLRenderer, type Object3D } from "three";
+import {
+  FogExp2,
+  PerspectiveCamera,
+  PMREMGenerator,
+  Scene,
+  SRGBColorSpace,
+  Vector2,
+  WebGLRenderer,
+  type BufferGeometry,
+  type Material,
+  type Object3D,
+  type Texture
+} from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { PMREMGenerator } from "three";
 import { CameraRig, type CameraMode } from "../camera/CameraRig";
 import { getQualitySettings, sceneConfig, type QualityLevel, type QualitySettings } from "../config/scene";
+import { createMonsters, type MonstersBundle } from "../entities/Monsters";
+import { createPaladins, type PaladinsBundle } from "../entities/Paladins";
+import {
+  resolveActiveAnimState,
+  resolveActiveDamageState,
+  resolvePortalState,
+  type ActorAnimState,
+  type AnimSelection,
+  type DamageSelection,
+  type DamageState,
+  type FocusPreset,
+  type PortalState
+} from "../entities/poseMath";
+import { createStage2Palette } from "../entities/Stage2Palette";
+import { createTowers, type TowersBundle } from "../entities/Towers";
 import { createMaterialLibrary, type LoadProgress, type MaterialLibrary } from "../materials/textures";
 import { createPostPipeline, renderPipeline, type PostPipeline } from "../rendering/PostProcessing";
-import { disposeBundles, disposeObject } from "./dispose";
 import { createFortress, type FortressBundle } from "../world/Fortress";
+import { createPortal, PORTAL_SHARD_COUNT, type PortalBundle } from "../world/Portal";
 import { createProps, type PropBundle } from "../world/Props";
-import { createLighting, configureRenderer, type LightingRig } from "../world/Sky";
+import { configureRenderer, createLighting, type LightingRig } from "../world/Sky";
 import { createRiverbankPatch, createTerrain, type TerrainBundle } from "../world/Terrain";
-import type { BufferGeometry, Material, Texture } from "three";
+import { disposeBundles, disposeObject } from "./dispose";
+
+export interface Stage2EntityCounts {
+  monsters: number;
+  paladins: number;
+  towers: number;
+  tacticalProps: number;
+  portalShards: number;
+}
 
 export interface EngineSnapshot {
   ready: boolean;
-  stage: 1;
+  stage: 2;
   version: string;
   seed: number;
   quality: QualityLevel;
   cameraMode: CameraMode;
+  focus: FocusPreset;
+  animSelection: AnimSelection;
+  damageSelection: DamageSelection;
+  activeAnimState: ActorAnimState;
+  activeDamageState: DamageState;
+  portalState: PortalState;
+  counts: Stage2EntityCounts;
   cameraTime: number;
   cinematicDuration: number;
   fps: number;
@@ -38,11 +79,14 @@ export interface EngineOptions {
   quality: QualityLevel;
   version: string;
   reducedMotion: boolean;
-  onProgress?: LoadProgress;
-  onReady?: (snapshot: EngineSnapshot) => void;
-  onCameraMode?: (mode: CameraMode) => void;
-  onStats?: (snapshot: EngineSnapshot) => void;
-  onContextLost?: () => void;
+  initialFocus?: FocusPreset | undefined;
+  initialAnim?: AnimSelection | undefined;
+  initialDamage?: DamageSelection | undefined;
+  onProgress?: LoadProgress | undefined;
+  onReady?: ((snapshot: EngineSnapshot) => void) | undefined;
+  onCameraMode?: ((mode: CameraMode) => void) | undefined;
+  onStats?: ((snapshot: EngineSnapshot) => void) | undefined;
+  onContextLost?: (() => void) | undefined;
 }
 
 interface DisposableWorld {
@@ -62,6 +106,10 @@ export class Engine {
   private readonly terrain: TerrainBundle;
   private readonly props: PropBundle;
   private readonly fortress: FortressBundle;
+  private readonly portal: PortalBundle;
+  private readonly monsters: MonstersBundle;
+  private readonly paladins: PaladinsBundle;
+  private readonly towers: TowersBundle;
   private readonly sandGeometry: BufferGeometry;
   private readonly sandMaterial: Material;
   private readonly environmentTarget: ReturnType<PMREMGenerator["fromScene"]>;
@@ -70,6 +118,7 @@ export class Engine {
   private readonly drawingBufferSize = new Vector2();
   private readonly disposableBundles: DisposableWorld[] = [];
   private elapsed = 0;
+  private shadowElapsed = 0;
   private lastFrameTime = performance.now();
   private statsElapsed = 0;
   private statsFrames = 0;
@@ -87,6 +136,10 @@ export class Engine {
     terrain: TerrainBundle,
     props: PropBundle,
     fortress: FortressBundle,
+    portal: PortalBundle,
+    monsters: MonstersBundle,
+    paladins: PaladinsBundle,
+    towers: TowersBundle,
     sandGeometry: BufferGeometry,
     sandMaterial: Material,
     environmentTarget: ReturnType<PMREMGenerator["fromScene"]>
@@ -101,17 +154,39 @@ export class Engine {
     this.terrain = terrain;
     this.props = props;
     this.fortress = fortress;
+    this.portal = portal;
+    this.monsters = monsters;
+    this.paladins = paladins;
+    this.towers = towers;
     this.sandGeometry = sandGeometry;
     this.sandMaterial = sandMaterial;
     this.environmentTarget = environmentTarget;
 
+    const animSelection = options.initialAnim ?? "march";
+    const damageSelection = options.initialDamage ?? "intact";
+    const activeAnimState = resolveActiveAnimState(animSelection, 0);
+    const activeDamageState = resolveActiveDamageState(damageSelection, 0);
+
     this.snapshot = {
       ready: false,
-      stage: 1,
+      stage: 2,
       version: options.version,
       seed: sceneConfig.seed,
       quality: options.quality,
       cameraMode: cameraRig.currentMode,
+      focus: cameraRig.currentFocus,
+      animSelection,
+      damageSelection,
+      activeAnimState,
+      activeDamageState,
+      portalState: resolvePortalState(activeDamageState),
+      counts: {
+        monsters: monsters.rigs.length,
+        paladins: paladins.rigs.length,
+        towers: towers.towers.length,
+        tacticalProps: props.tacticalCount,
+        portalShards: PORTAL_SHARD_COUNT
+      },
       cameraTime: 0,
       cinematicDuration: cameraRig.duration,
       fps: 0,
@@ -133,6 +208,7 @@ export class Engine {
     renderer.domElement.addEventListener("webglcontextlost", this.handleContextLost);
     renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored);
     this.resize();
+    this.syncDynamicEntities(0);
     this.freezeStaticWorld(scene);
   }
 
@@ -155,12 +231,13 @@ export class Engine {
     renderer.setSize(options.container.clientWidth, options.container.clientHeight, false);
 
     const scene = new Scene();
-    scene.name = "reverse-td-stage-1";
+    scene.name = "reverse-td-stage-2";
     scene.fog = new FogExp2(sceneConfig.fogColor, sceneConfig.fogDensity);
 
     const cameraRig = new CameraRig({
       canvas: renderer.domElement,
       reducedMotion: options.reducedMotion,
+      initialFocus: options.initialFocus,
       onModeChange: options.onCameraMode
     });
     const pipeline = createPostPipeline(renderer, scene, cameraRig.camera, {
@@ -178,6 +255,9 @@ export class Engine {
     pmrem.dispose();
 
     const library = await createMaterialLibrary(options.onProgress);
+    const palette = createStage2Palette(library);
+    const lowQuality = options.quality === "low";
+
     const terrain = createTerrain(sceneConfig.seed, quality.terrainSegments, library);
     const sand = createRiverbankPatch(sceneConfig.seed, library);
     scene.add(terrain.mesh, terrain.road, sand);
@@ -185,8 +265,12 @@ export class Engine {
     const props = createProps(sceneConfig.seed, library, quality.grassInstances, quality.treeInstances);
     scene.add(props.group);
 
-    const fortress = createFortress(sceneConfig.seed, library, options.quality === "low");
-    scene.add(fortress.group);
+    const fortress = createFortress(sceneConfig.seed, library, lowQuality);
+    const portal = createPortal(sceneConfig.seed, palette, lowQuality);
+    const monsters = createMonsters(sceneConfig.seed, palette);
+    const paladins = createPaladins(sceneConfig.seed, palette);
+    const towers = createTowers(sceneConfig.seed, library, palette);
+    scene.add(fortress.group, portal.group, monsters.group, paladins.group, towers.group);
 
     const engine = new Engine(
       options,
@@ -199,13 +283,22 @@ export class Engine {
       terrain,
       props,
       fortress,
+      portal,
+      monsters,
+      paladins,
+      towers,
       sand.geometry,
       sand.material as Material,
       environmentTarget
     );
     engine.disposableBundles.push(
+      { materials: palette.materials },
       { geometries: props.geometries, materials: props.materials },
       { geometries: fortress.geometries, materials: fortress.materials, textures: fortress.textures },
+      { geometries: portal.geometries, materials: portal.materials },
+      { geometries: monsters.geometries },
+      { geometries: paladins.geometries },
+      { geometries: towers.geometries, materials: towers.materials },
       {
         geometries: [terrain.geometry, terrain.roadGeometry],
         materials: [terrain.mesh.material as Material, terrain.roadMaterial]
@@ -220,11 +313,32 @@ export class Engine {
     this.renderer.setAnimationLoop(this.frame);
   }
 
+  setFocus(preset: FocusPreset, immediate = false): void {
+    this.cameraRig.setFocus(preset, immediate, (mode) => {
+      this.snapshot.cameraMode = mode;
+      this.options.onCameraMode?.(mode);
+    });
+    this.snapshot.focus = preset;
+  }
+
+  setAnimSelection(selection: AnimSelection): void {
+    this.snapshot.animSelection = selection;
+    this.syncDynamicEntities(this.elapsed);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  setDamageSelection(selection: DamageSelection): void {
+    this.snapshot.damageSelection = selection;
+    this.syncDynamicEntities(this.elapsed);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   replayCamera(): void {
     this.cameraRig.replay((mode) => {
       this.snapshot.cameraMode = mode;
       this.options.onCameraMode?.(mode);
     });
+    this.snapshot.focus = this.cameraRig.currentFocus;
   }
 
   togglePause(): boolean {
@@ -245,16 +359,21 @@ export class Engine {
   }
 
   captureFrame(): string {
+    this.cameraRig.snapFocus();
+    this.syncDynamicEntities(this.elapsed);
+    this.cameraRig.update(0);
+    this.renderer.shadowMap.needsUpdate = true;
     renderPipeline(this.pipeline, 0);
     return this.renderer.domElement.toDataURL("image/png");
   }
 
   async finishStartup(): Promise<void> {
     await document.fonts.ready;
+    this.syncDynamicEntities(0);
     this.renderer.info.reset();
-    renderPipeline(this.pipeline, 0);
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
+    renderPipeline(this.pipeline, 0);
     await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
     this.ready = true;
     this.snapshot.ready = true;
@@ -275,6 +394,8 @@ export class Engine {
     this.cameraRig.dispose();
     this.pipeline.dispose();
     this.lighting.dispose();
+    for (const light of this.portal.lights) light.dispose();
+    for (const light of this.fortress.lights) light.dispose();
     disposeBundles(this.disposableBundles);
     disposeBundles([{ geometries: [this.sandGeometry], materials: [this.sandMaterial] }]);
     this.library.dispose();
@@ -283,6 +404,23 @@ export class Engine {
     this.scene.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+  }
+
+  private syncDynamicEntities(elapsedSeconds: number): void {
+    const activeAnim = resolveActiveAnimState(this.snapshot.animSelection, elapsedSeconds);
+    const activeDamage = resolveActiveDamageState(this.snapshot.damageSelection, elapsedSeconds);
+    const portalState = resolvePortalState(activeDamage);
+
+    this.snapshot.activeAnimState = activeAnim;
+    this.snapshot.activeDamageState = activeDamage;
+    this.snapshot.portalState = portalState;
+
+    this.props.update(elapsedSeconds);
+    this.portal.update(elapsedSeconds, portalState);
+    this.monsters.update(elapsedSeconds, activeAnim);
+    this.paladins.update(elapsedSeconds, activeAnim);
+    this.towers.update(elapsedSeconds, activeDamage);
+    this.fortress.update(elapsedSeconds, activeDamage);
   }
 
   private frame = (timestamp: number): void => {
@@ -294,13 +432,23 @@ export class Engine {
     const delta = Math.min(rawDelta, 0.08);
     this.lastFrameTime = timestamp;
     this.elapsed += delta;
+    this.shadowElapsed += rawDelta;
+
     this.cameraRig.update(rawDelta, (mode) => {
       this.snapshot.cameraMode = mode;
       this.options.onCameraMode?.(mode);
     });
     this.snapshot.cameraTime = this.cameraRig.currentTime;
-    this.props.update(this.elapsed);
-    this.fortress.update(this.elapsed);
+    this.snapshot.focus = this.cameraRig.currentFocus;
+
+    this.syncDynamicEntities(this.elapsed);
+
+    const shadowInterval = this.options.quality === "low" ? 0.45 : 0.22;
+    if (this.shadowElapsed >= shadowInterval) {
+      this.shadowElapsed = 0;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     this.renderer.info.reset();
     renderPipeline(this.pipeline, delta);
 
@@ -343,11 +491,9 @@ export class Engine {
     this.terrain.mesh.traverse(freeze);
     this.terrain.road.traverse(freeze);
     this.props.group.traverse(freeze);
-    this.fortress.group.traverse(freeze);
     freeze(this.terrain.mesh);
     freeze(this.terrain.road);
     freeze(this.props.group);
-    freeze(this.fortress.group);
   }
 }
 

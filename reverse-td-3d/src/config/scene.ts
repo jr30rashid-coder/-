@@ -1,3 +1,5 @@
+import type { FocusPreset } from "../entities/poseMath";
+
 export type QualityLevel = "low" | "medium" | "high";
 export type QualityChoice = QualityLevel | "auto";
 
@@ -18,6 +20,11 @@ export interface CameraShot {
   duration: number;
 }
 
+export interface CameraViewpoint {
+  position: readonly [number, number, number];
+  target: readonly [number, number, number];
+}
+
 export const sceneConfig = {
   seed: 741_932,
   background: 0xb7cad0,
@@ -34,13 +41,21 @@ export const sceneConfig = {
     near: 0.1,
     far: 620,
     gameplayPosition: [-46, 38, 68] as const,
-    gameplayTarget: [26, 6, -2] as const,
+    gameplayTarget: [14, 6, -2] as const,
     shots: [
-      { position: [42, 22, 32], target: [72, 9, -2], duration: 1.25 },
-      { position: [8, 17, 42], target: [-14, 3, -4], duration: 1.25 },
-      { position: [-58, 15, 26], target: [-80, 6, 4], duration: 1.15 },
-      { position: [-46, 38, 68], target: [26, 6, -2], duration: 1.35 }
-    ] satisfies readonly CameraShot[]
+      { position: [38, 22, 34], target: [70, 10, -2], duration: 1.25 },
+      { position: [4, 17, 38], target: [16, 6, -2], duration: 1.25 },
+      { position: [-54, 14, 28], target: [-68, 6, 4], duration: 1.15 },
+      { position: [-46, 38, 68], target: [14, 6, -2], duration: 1.35 }
+    ] satisfies readonly CameraShot[],
+    focusPresets: {
+      overview: { position: [-42, 36, 64], target: [12, 6, -2] },
+      portal: { position: [-57, 10.5, 13], target: [-80, 7.2, 4] },
+      monsters: { position: [-24, 7.8, 7.5], target: [-43, 3.2, -3.5] },
+      towers: { position: [-10, 21, 36], target: [8, 6.2, -3] },
+      paladins: { position: [19, 7.8, 8.5], target: [35, 3.0, -2.5] },
+      castle: { position: [33, 22, 32], target: [68, 10.5, -2] }
+    } satisfies Record<FocusPreset, CameraViewpoint>
   },
   sun: {
     color: 0xffe2b5,

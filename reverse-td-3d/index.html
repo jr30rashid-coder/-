@@ -6,37 +6,42 @@
     <meta name="theme-color" content="#0b1014" />
     <meta
       name="description"
-      content="الهجوم المعاكس: سادة الظلام — مشهد تأسيسي ثلاثي الأبعاد للعبة Reverse Tower Defense"
+      content="الهجوم المعاكس: سادة الظلام — المرحلة الثانية: النماذج المفصلية والأبراج القابلة للتدمير ومعرض الحالات البصرية"
     />
     <title>الهجوم المعاكس: سادة الظلام</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
     <main id="app">
-      <div id="scene" role="img" aria-label="مشهد ثلاثي الأبعاد لغابة الفجر المحصنة" data-i18n-aria="scene.label"></div>
+      <div
+        id="scene"
+        role="img"
+        aria-label="معرض ثلاثي الأبعاد للنماذج المفصلية والأبراج القابلة للتدمير في غابة الفجر"
+        data-i18n-aria="scene.label"
+      ></div>
       <header class="topbar">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">♜</span>
           <div>
             <strong data-i18n="app.title">الهجوم المعاكس: سادة الظلام</strong>
-            <small data-i18n="stage.badge">المرحلة ١ · نواة العالم والخامات</small>
+            <small data-i18n="stage.badge">المرحلة 2 · النماذج والحالات البصرية</small>
           </div>
         </div>
         <div class="actions">
           <label class="quality-control"
-            ><span data-i18n="quality.label">الجودة</span>
+            ><span data-i18n="quality.label">جودة الرسوم</span>
             <select id="quality" aria-label="جودة الرسوم" data-i18n-aria="quality.label">
               <option value="auto" data-i18n="quality.auto">تلقائي</option>
               <option value="low" data-i18n="quality.low">منخفض</option>
               <option value="medium" data-i18n="quality.medium">متوسط</option>
-              <option value="high" data-i18n="quality.high">عالٍ</option>
+              <option value="high" data-i18n="quality.high">مرتفع</option>
             </select>
           </label>
           <button
             id="language"
             class="icon-button"
             type="button"
-            aria-label="Switch to English"
+            aria-label="التبديل إلى الإنجليزية"
             data-i18n-aria="language.switch"
           >
             EN
@@ -52,27 +57,67 @@
           </button>
         </div>
       </header>
+
       <aside class="scene-card" aria-live="polite">
-        <span class="eyebrow" data-i18n="scene.chapter">الفصل الأول · غابة الفجر المحصنة</span>
-        <h1 data-i18n="scene.name">الطريق إلى آخر معقل</h1>
-        <p data-i18n="scene.description">
-          مشهد تأسيسي ثلاثي الأبعاد بإضاءة فيزيائية وخامات إجرائية محلية يمهّد لمسار الهجوم المعاكس نحو القلعة البشرية.
+        <span class="eyebrow" data-i18n="scene.chapter">المرحلة الثانية · معرض النماذج والحالات</span>
+        <h1 id="scene-heading" data-i18n="scene.name">جحافل الصدع في مواجهة حصن الفجر</h1>
+        <p id="scene-body" data-i18n="scene.description">
+          استعرض 5 وحوش مفصلية، 4 أبراج قابلة للتدمير بأربع حالات ضرر، حرس الفرسان، بوابة الصدع، والقلعة.
         </p>
         <div class="hint">
           <span aria-hidden="true">↔</span>
-          <span data-i18n="scene.controls">اسحب للدوران · قرّب باللمس أو العجلة · F ملء الشاشة · P إيقاف</span>
+          <span data-i18n="scene.controls">1–6 للتنقل بين المعروضات · اسحب للتدوير · F ملء الشاشة · P إيقاف</span>
         </div>
       </aside>
-      <div class="stage-chip" data-i18n="stage.goal">بوابة الجودة ١ · استعراض الكاميرا والخامات</div>
+
+      <section class="showcase-dock" aria-label="معرض الحالات البصرية">
+        <label class="dock-field">
+          <span data-i18n="showcase.focus.label">منظور المعاينة</span>
+          <select id="focus-select" aria-label="منظور المعاينة" data-i18n-aria="showcase.focus.label">
+            <option value="overview" data-i18n="showcase.focus.overview">الميدان الكامل</option>
+            <option value="portal" data-i18n="showcase.focus.portal">بوابة الصدع المظلم</option>
+            <option value="monsters" data-i18n="showcase.focus.monsters">الوحوش المفصلية (5)</option>
+            <option value="towers" data-i18n="showcase.focus.towers">الأبراج القابلة للتدمير (4)</option>
+            <option value="paladins" data-i18n="showcase.focus.paladins">حرس الفرسان (6)</option>
+            <option value="castle" data-i18n="showcase.focus.castle">قلعة الفجر</option>
+          </select>
+        </label>
+        <label class="dock-field">
+          <span data-i18n="showcase.anim.label">حركة الوحدات</span>
+          <select id="anim-select" aria-label="حركة الوحدات" data-i18n-aria="showcase.anim.label">
+            <option value="march" data-i18n="showcase.anim.march">زحف</option>
+            <option value="idle" data-i18n="showcase.anim.idle">تأهب</option>
+            <option value="attack" data-i18n="showcase.anim.attack">هجوم</option>
+            <option value="hit" data-i18n="showcase.anim.hit">إصابة وترنح</option>
+            <option value="cycle" data-i18n="showcase.anim.cycle">تناوب الحركات</option>
+          </select>
+        </label>
+        <label class="dock-field">
+          <span data-i18n="showcase.damage.label">حالة الأبراج والقلعة</span>
+          <select id="damage-select" aria-label="حالة الأبراج والقلعة" data-i18n-aria="showcase.damage.label">
+            <option value="intact" data-i18n="showcase.damage.intact">سليم 100%</option>
+            <option value="damaged" data-i18n="showcase.damage.damaged">متضرر 65%</option>
+            <option value="critical" data-i18n="showcase.damage.critical">حرج 25%</option>
+            <option value="destroyed" data-i18n="showcase.damage.destroyed">مدمّر 0%</option>
+            <option value="cycle" data-i18n="showcase.damage.cycle">تناوب التدمير</option>
+          </select>
+        </label>
+      </section>
+
+      <div class="stage-chip" data-i18n="stage.goal">
+        بوابة المرحلة 2: نماذج مفصلية، أبراج قابلة للتدمير، بوابة صدع، ومعرض حالات
+      </div>
+
       <div id="loading" class="loading" role="status" aria-live="polite">
         <div class="loading-sigil" aria-hidden="true"></div>
-        <strong data-i18n="loading.title">جارٍ بناء غابة الفجر...</strong>
-        <span id="loading-detail" data-i18n="loading.detail">توليد خرائط الخامات الإجرائية (٢٧ خريطة)</span>
+        <strong data-i18n="loading.title">نحشد الجيوش ونبني التحصينات</strong>
+        <span id="loading-detail" data-i18n="loading.detail">توليد الخامات والنماذج المفصلية المحلية…</span>
         <div class="loading-track"><span id="loading-progress"></span></div>
       </div>
+
       <div id="error" class="error" role="alert" hidden>
-        <strong data-i18n="error.title">تعذر تشغيل WebGL</strong>
-        <p data-i18n="error.body">يتطلب المشهد متصفحًا يدعم WebGL2 لعرض التضاريس والإضاءة.</p>
+        <strong data-i18n="error.title">تعذر تشغيل المشهد ثلاثي الأبعاد</strong>
+        <p data-i18n="error.body">تأكد من تفعيل WebGL2 أو أعد تحميل الصفحة. لم يتم إرسال أي بيانات.</p>
         <button id="retry" type="button" data-i18n="error.retry">إعادة المحاولة</button>
       </div>
     </main>

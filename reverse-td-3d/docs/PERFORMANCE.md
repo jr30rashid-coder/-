@@ -1,54 +1,47 @@
-# Performance — Stage 1
+# Performance — Stage 2
 
 ## Budget status
 
-| المؤشر                          | الهدف النهائي | قياس المرحلة 1                     | الحالة                                |
-| ------------------------------- | ------------- | ---------------------------------- | ------------------------------------- |
-| Draw calls                      | < 150         | 48 سطح مكتب / 38 جوال              | ضمن الحد في مشهد المرحلة              |
-| Initial runtime payload         | < 15MB        | 778,354 bytes تقريبًا دون sourcemap | ضمن الحد                              |
-| Full `dist` including sourcemap | < 15MB        | 4,079,117 bytes                    | ضمن الحد                              |
-| Procedural maps                 | 27 × 512px    | 27 × 512px                         | مكتمل                                 |
-| Shadow map                      | 2048          | 2048                               | مكتمل                                 |
-| Cinematic                       | 3–5 ثوانٍ      | 5.069s سطح مكتب / 4.495s جوال      | ضمن النطاق، مع فرق frame quantization |
-| 60 FPS هاتف متوسط/منخفض         | Stage 5       | 11 FPS في Chromium/SwiftShader     | ليس دليل جهاز؛ مؤجل للقياس الحقيقي    |
-| 45 FPS مكتبي/متوسط              | Stage 5       | 9 FPS في Chromium/SwiftShader عالي | ليس دليل جهاز؛ مؤجل للقياس الحقيقي    |
+| المؤشر                              | الهدف النهائي (Stage 5) | قياس المرحلة 2                                          | الحالة                                     |
+| ----------------------------------- | ----------------------- | ------------------------------------------------------- | ------------------------------------------ |
+| Draw calls (الإطار العادي / الجوال) | < 150                   | 53 جوال (`medium`) / ~108 سطح مكتب (213 عند تحديث الظل) | ضمن الميزانية على الجوال؛ راجع الخطة أدناه |
+| Initial runtime payload (دون خريطة) | < 15MB                  | ~830 KB غير مضغوط (~222 KB gzip مع الخطوط)              | ممتاز (أقل من 6% من الحد)                  |
+| Full `dist` including sourcemap     | < 15MB                  | 4,327,282 bytes (~4.13 MiB)                             | ضمن الحد                                   |
+| Procedural PBR maps                 | 27 × 512px              | 27 × 512px (`Stage2Palette` لا تضيف أي خريطة إضافية)    | مكتمل                                      |
+| Shadow map                          | 2048                    | 2048 (`medium` / `high`)، 1024 (`low`)                  | مكتمل                                      |
+| Cinematic                           | 3–5 ثوانٍ                | 5.0 ثوانٍ زمن مشهد                                       | مكتمل                                      |
+| 60 FPS هاتف متوسط / 45 FPS مكتبي    | Stage 5                 | 7 FPS في Chromium/SwiftShader البرمجي                   | ليس دليل جهاز؛ مؤجل للقياس الحقيقي         |
 
-**تنبيه:** أرقام FPS وframe time أعلاه من SwiftShader داخل Chromium في بيئة sandbox/CI، وليست من GPU حقيقي. لا نقدمها كدليل على تحقيق أهداف Stage 5. كما لا يجوز استخدام أهداف Stage 5 لرفض مشهد المرحلة 1، لكن يجب عدم إخفاء الفارق.
+**تنبيه شفاف:** أرقام FPS وزمن الإطار أعلاه مقيسة على معالج برمجي (`ANGLE SwiftShader`) داخل بيئة CI/الحاوية بدون وحدة معالجة رسوميات حقيقية (GPU)، ولا تُعدّ دليل أداء لجهاز فعلي.
 
 ## Captured metrics
 
-المصدر: `docs/reports/stage-1-metrics.json` و`stage-1-metrics-mobile.json`، وتولدهما اختبارات Playwright من `window.__RTD3D__`.
+المصدر: `docs/reports/stage-2-metrics.json` و`docs/reports/stage-2-metrics-mobile.json` المولدة آليًا عبر Playwright.
 
-| القياس         | Desktop Chromium | Mobile Chromium |
-| -------------- | ---------------- | --------------- |
-| Quality        | high             | medium          |
-| CSS viewport   | 1440×900         | 412×915         |
-| WebGL          | WebGL2           | WebGL2          |
-| Load to ready  | 11,136ms         | 8,214ms         |
-| FPS            | 9                | 11              |
-| Frame time     | 107.6ms          | 94.1ms          |
-| Draw calls     | 48               | 38              |
-| Triangles      | 120,638          | 64,042          |
-| Textures       | 27               | 27              |
-| Shadow map     | 2048             | 2048            |
-| PNG evidence   | 622,884 bytes    | 325,096 bytes   |
-| Console errors | 0                | 0               |
+| القياس            | Desktop Chromium (`high`) | Mobile Chromium (`medium`) |
+| ----------------- | ------------------------- | -------------------------- |
+| CSS viewport      | 1440×900                  | 412×915                    |
+| WebGL             | WebGL2                    | WebGL2                     |
+| Load to ready     | 12,746 ms                 | 10,959 ms                  |
+| FPS (SwiftShader) | 7                         | 7                          |
+| Frame time        | 137.2 ms                  | 144.9 ms                   |
+| Draw calls        | 213 (شاملاً تمريرة الظل)   | 53                         |
+| Triangles         | 130,510                   | 63,452                     |
+| Procedural maps   | 27                        | 27                         |
+| Shadow map        | 2048                      | 2048                       |
+| Scene entities    | 5 وحوش، 6 فرسان، 4 أبراج  | 5 وحوش، 6 فرسان، 4 أبراج   |
+| Tactical props    | 26 + 12 شظية بوابة        | 26 + 12 شظية بوابة         |
+| Console errors    | 0                         | 0                          |
 
-## Optimizations already applied
+## Optimizations applied in Stage 2
 
-- Instancing for grass, trees, rocks, mountains, fences and cobbles.
-- Merged citadel meshes by material; four draw calls for the large stone/wood/metal backdrop.
-- Static matrix freezing after scene graph setup.
-- Shadow map auto-update disabled after the initial render because the sun and environment are static.
-- Quality presets cap pixel ratio, terrain tessellation and instance counts.
-- Procedural maps generated in a single pixel pass per material, avoiding triple noise evaluation.
-- No per-frame allocation in camera, prop animation, lava pulse, input or stats paths.
-- Composer render targets are disposed explicitly on pagehide.
+- دمج الأجزاء الهندسية لكل مفصل صلب عبر `fuseParts` وتصريف الهندسيات المؤقتة فور الإنشاء.
+- مشاركة خامات `Stage2Palette` بين جميع الوحوش والفرسان والأبراج والبوابة مع الحفاظ على عدد الخرائط عند 27 خريطة فقط.
+- استخدام `InstancedMesh` لشظايا بوابة الصدع الـ 12 وعناصر الميدان التكتيكية الـ 26 (4 استدعاءات رسم فقط لـ 26 عنصرًا).
+- تعطيل `castShadow` على الزخارف الدقيقة التي يقل حجمها عن دقة تكسل خريطة الظل وعلى الجبال البعيدة خارج مخروط الظل.
+- جدولة تحديث خريطة الظل (`shadowInterval = 0.22s` للـ medium/high و`0.45s` للـ low) بدلاً من إعادة رسمها في كل إطار.
+- انعدام التخصيص (`zero allocations`) في دوال `computeMonsterPose` و`computePaladinPose` و`Portal.update` و`Towers.update`.
 
-## Stage 5 plan for unmet real-device targets
+## Stage 5 draw-call consolidation plan
 
-1. Measure on a physical mid-range Android and a mid-range desktop with the production build.
-2. Capture CPU/GPU profiles and separate fill-rate, shadow, postprocessing and JavaScript costs.
-3. Reduce high/medium pixel ratio, bloom mips, shadow distance and instance density before touching gameplay readability.
-4. Consider baked lighting or texture arrays if material/texture switches dominate.
-5. Keep the numeric targets unchanged; if hardware still misses them, report the shortfall and the remediation plan rather than silently lowering the target.
+في إطارات تحديث خريطة الظل على الجودة العالية بزاوية الميدان الشامل يبلغ مجموع تمريرتي الظل والكاميرا `213` استدعاءً (نحو `~106` لكل تمريرة). في المرحلة 3 و5 وعند تعدد الوحوش في الموجات النشطة، سيتم تطبيق `InstancedMesh` / `BatchedMesh` للأطراف المتماثلة بحسب الرتبة أو الفصيلة لإبقاء مجموع التمريرتين دون `150` حتى في ذروة الموجات.

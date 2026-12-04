@@ -7,9 +7,9 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
-  Group,
   DoubleSide,
   DynamicDrawUsage,
+  Group,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
@@ -20,21 +20,40 @@ import {
   Vector3,
   type Material
 } from "three";
+import { bakeGeometry, fuseParts } from "../entities/meshBuilder";
 import type { MaterialLibrary } from "../materials/textures";
 import { SeededRng } from "../utils/rng";
 import { distanceToPath, pathCenterZ, sampleTerrainHeight, WORLD_HALF } from "./heightfield";
 
 export interface PropBundle {
-  group: import("three").Group;
+  group: Group;
   grass: InstancedMesh;
   trees: readonly InstancedMesh[];
   rocks: readonly InstancedMesh[];
   mountains: readonly InstancedMesh[];
   fences: readonly InstancedMesh[];
+  tactical: readonly InstancedMesh[];
+  tacticalCount: number;
   motes: Points;
   geometries: readonly BufferGeometry[];
   materials: readonly Material[];
   update(elapsedSeconds: number): void;
+}
+
+const TOWER_PADS: readonly { x: number; zOffset: number }[] = [
+  { x: -16, zOffset: -11.4 },
+  { x: 0, zOffset: 11.4 },
+  { x: 15, zOffset: -11.4 },
+  { x: 26, zOffset: 11.4 }
+];
+
+function isNearTowerPad(x: number, z: number): boolean {
+  for (const pad of TOWER_PADS) {
+    if (Math.hypot(x - pad.x, z - (pathCenterZ(pad.x) + pad.zOffset)) < 7.2) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function composeMatrix(
@@ -50,15 +69,20 @@ function composeMatrix(
 
 const Y_AXIS = new Vector3(0, 1, 0);
 
-function findClearing(rng: SeededRng, seed: number, attempts = 40): { x: number; z: number; y: number } {
+function findClearing(
+  rng: SeededRng,
+  seed: number,
+  attempts = 40,
+  roadCorridor = 9.5
+): { x: number; z: number; y: number } {
   for (let attempt = 0; attempt < attempts; attempt++) {
     const x = rng.range(-WORLD_HALF + 9, WORLD_HALF - 9);
     const z = rng.range(-WORLD_HALF + 9, WORLD_HALF - 9);
-    const nearRoad = distanceToPath(x, z) < 9;
-    const nearKeep = Math.hypot(x - 72, z) < 29;
-    const nearGate = Math.hypot(x + 80, z - pathCenterZ(-80)) < 17;
+    const nearRoad = distanceToPath(x, z) < roadCorridor;
+    const nearKeep = Math.hypot(x - 68, z - pathCenterZ(68)) < 31;
+    const nearPortal = Math.hypot(x + 80, z - pathCenterZ(-80)) < 19;
     const nearSand = Math.hypot(x + 22, z + 32) < 17;
-    if (!nearRoad && !nearKeep && !nearGate && !nearSand) {
+    if (!nearRoad && !nearKeep && !nearPortal && !nearSand && !isNearTowerPad(x, z)) {
       return { x, z, y: sampleTerrainHeight(x, z, seed) };
     }
   }
@@ -124,7 +148,8 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
   const stoneEntry = library.entries.get("stone");
   const volcanicEntry = library.entries.get("volcanic");
   const snowEntry = library.entries.get("snow");
-  if (!grassEntry || !woodEntry || !stoneEntry || !volcanicEntry || !snowEntry) {
+  const metalEntry = library.entries.get("metal");
+  if (!grassEntry || !woodEntry || !stoneEntry || !volcanicEntry || !snowEntry || !metalEntry) {
     throw new Error("خامات البيئة الأساسية غير مكتملة");
   }
 
@@ -188,7 +213,7 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
   let pineIndex = 0;
   let crownIndex = 0;
   for (let index = 0; index < treeCount; index++) {
-    const point = findClearing(rng, seed);
+    const point = findClearing(rng, seed, 45, 17.5);
     treePosition.set(point.x, point.y, point.z);
     const scale = rng.range(0.7, 1.35);
     treeScale.set(scale * rng.range(0.85, 1.12), scale * rng.range(0.88, 1.2), scale * rng.range(0.85, 1.12));
@@ -254,7 +279,9 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
     mountainCount,
     "distant-mountains-instanced"
   );
+  mountains.castShadow = false;
   const caps = makeInstances(capGeometry, snowEntry.material, mountainCount, "snow-caps-instanced");
+  caps.castShadow = false;
   const mountainPosition = new Vector3();
   const mountainScale = new Vector3();
   for (let index = 0; index < mountainCount; index++) {
@@ -281,14 +308,14 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
   const fenceMaterial = woodEntry.material.clone();
   fenceMaterial.color = new Color(0x9b8561);
   materials.push(fenceMaterial);
-  const fenceSegments = 24;
+  const fenceSegments = 20;
   const posts = makeInstances(postGeometry, fenceMaterial, fenceSegments * 2, "fence-posts-instanced");
   const rails = makeInstances(railGeometry, fenceMaterial, fenceSegments * 2, "fence-rails-instanced");
   const fencePosition = new Vector3();
   const fenceScale = new Vector3(1, 1, 1);
   let fenceIndex = 0;
   for (let segment = 0; segment < fenceSegments; segment++) {
-    const x = -58 + segment * 4.85;
+    const x = -56 + segment * 5.0;
     for (const side of [-1, 1]) {
       const z = pathCenterZ(x) + side * 7.3;
       const y = sampleTerrainHeight(x, z, seed);
@@ -306,6 +333,94 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
   rails.computeBoundingSphere();
   group.add(posts, rails);
 
+  // عناصر الميدان التكتيكية للمرحلة الثانية: متاريس شائكة، رايات حرب، صناديق إمداد، ومعالم حجرية
+  const barricadeGeometry = fuseParts([
+    bakeGeometry(new CylinderGeometry(0.12, 0.12, 3.2, 6), { position: [0, 0.9, 0], rotation: [0, 0, Math.PI / 2] }),
+    bakeGeometry(new ConeGeometry(0.11, 2.1, 5), { position: [-0.9, 0.95, 0], rotation: [0.68, 0, 0] }),
+    bakeGeometry(new ConeGeometry(0.11, 2.1, 5), { position: [-0.9, 0.95, 0], rotation: [-0.68, 0, 0] }),
+    bakeGeometry(new ConeGeometry(0.11, 2.1, 5), { position: [0, 0.95, 0], rotation: [0.68, 0, 0] }),
+    bakeGeometry(new ConeGeometry(0.11, 2.1, 5), { position: [0, 0.95, 0], rotation: [-0.68, 0, 0] }),
+    bakeGeometry(new ConeGeometry(0.11, 2.1, 5), { position: [0.9, 0.95, 0], rotation: [0.68, 0, 0] }),
+    bakeGeometry(new ConeGeometry(0.11, 2.1, 5), { position: [0.9, 0.95, 0], rotation: [-0.68, 0, 0] })
+  ]);
+
+  const warStandardGeometry = fuseParts([
+    bakeGeometry(new CylinderGeometry(0.07, 0.1, 4.8, 6), { position: [0, 2.4, 0] }),
+    bakeGeometry(new BoxGeometry(1.3, 0.1, 0.1), { position: [0, 4.45, 0] }),
+    bakeGeometry(new BoxGeometry(1.12, 1.85, 0.06), { position: [0, 3.45, 0] }),
+    bakeGeometry(new SphereGeometry(0.16, 6, 5), { position: [0, 4.9, 0] })
+  ]);
+
+  const crateGeometry = fuseParts([
+    bakeGeometry(new BoxGeometry(1.15, 1.05, 1.15), { position: [0, 0.52, 0] }),
+    bakeGeometry(new BoxGeometry(0.85, 0.82, 0.85), { position: [0.78, 0.41, 0.35], rotation: [0, 0.4, 0] })
+  ]);
+
+  const waystoneGeometry = fuseParts([
+    bakeGeometry(new CylinderGeometry(0.65, 0.82, 0.45, 6), { position: [0, 0.22, 0] }),
+    bakeGeometry(new ConeGeometry(0.52, 2.45, 5), { position: [0, 1.55, 0] })
+  ]);
+
+  geometries.push(barricadeGeometry, warStandardGeometry, crateGeometry, waystoneGeometry);
+
+  const standardMaterial = snowEntry.material.clone();
+  standardMaterial.color = new Color(0x1f4e70);
+  standardMaterial.roughness = 0.85;
+  materials.push(standardMaterial);
+
+  const barricadeCount = 8;
+  const standardCount = 6;
+  const crateCount = 6;
+  const waystoneCount = 6;
+
+  const barricades = makeInstances(barricadeGeometry, fenceMaterial, barricadeCount, "road-barricades-instanced");
+  const standards = makeInstances(warStandardGeometry, standardMaterial, standardCount, "war-standards-instanced");
+  const crates = makeInstances(crateGeometry, barkMaterial, crateCount, "supply-crates-instanced");
+  const waystones = makeInstances(waystoneGeometry, volcanicEntry.material, waystoneCount, "runic-waystones-instanced");
+
+  const propPos = new Vector3();
+  const unitScale = new Vector3(1, 1, 1);
+
+  for (let i = 0; i < barricadeCount; i++) {
+    const x = -24 + i * 7.8;
+    const side = i % 2 === 0 ? -1 : 1;
+    const z = pathCenterZ(x) + side * 5.6;
+    propPos.set(x, sampleTerrainHeight(x, z, seed), z);
+    barricades.setMatrixAt(i, composeMatrix(propPos, side * 0.38, unitScale, scratch));
+  }
+
+  for (let i = 0; i < standardCount; i++) {
+    const x = 6 + i * 7.6;
+    const side = i % 2 === 0 ? 1 : -1;
+    const z = pathCenterZ(x) + side * 6.5;
+    propPos.set(x, sampleTerrainHeight(x, z, seed), z);
+    standards.setMatrixAt(i, composeMatrix(propPos, Math.PI / 2, unitScale, scratch));
+  }
+
+  for (let i = 0; i < crateCount; i++) {
+    const x = -12 + i * 9.5;
+    const side = i % 2 === 0 ? 1 : -1;
+    const z = pathCenterZ(x) + side * 8.4;
+    propPos.set(x, sampleTerrainHeight(x, z, seed), z);
+    crates.setMatrixAt(i, composeMatrix(propPos, i * 0.7, unitScale, scratch));
+  }
+
+  for (let i = 0; i < waystoneCount; i++) {
+    const x = -70 + i * 7.2;
+    const side = i % 2 === 0 ? -1 : 1;
+    const z = pathCenterZ(x) + side * 8.2;
+    propPos.set(x, sampleTerrainHeight(x, z, seed), z);
+    waystones.setMatrixAt(i, composeMatrix(propPos, i * 0.9, unitScale, scratch));
+  }
+
+  const tactical = [barricades, standards, crates, waystones] as const;
+  for (const mesh of tactical) {
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  const tacticalCount = barricadeCount + standardCount + crateCount + waystoneCount;
+
   const motes = createMotes(seed);
   geometries.push(motes.geometry);
   materials.push(motes.material as ShaderMaterial);
@@ -318,6 +433,8 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
     rocks: [stoneRocks, volcanicRocks],
     mountains: [mountains, caps],
     fences: [posts, rails],
+    tactical,
+    tacticalCount,
     motes,
     geometries,
     materials,
