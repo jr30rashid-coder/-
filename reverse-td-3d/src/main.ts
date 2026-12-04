@@ -1,8 +1,16 @@
 import "./styles/main.css";
-import { Engine, type EngineSnapshot } from "./engine/Engine";
 import type { CameraMode } from "./camera/CameraRig";
 import { resolveQuality, type QualityChoice, type QualityLevel } from "./config/scene";
-import { applyTokens } from "./ui/tokens";
+import { Engine, type EngineSnapshot } from "./engine/Engine";
+import {
+  FOCUS_PRESETS,
+  isAnimSelection,
+  isDamageSelection,
+  isFocusPreset,
+  type AnimSelection,
+  type DamageSelection,
+  type FocusPreset
+} from "./entities/poseMath";
 import {
   applyTranslations,
   readStoredLocale,
@@ -11,8 +19,16 @@ import {
   type Locale,
   type TranslationKey
 } from "./i18n/translations";
+import {
+  buildShowcaseSearch,
+  cycleAnimSelection,
+  cycleDamageSelection,
+  cycleFocusPreset,
+  parseShowcaseQuery
+} from "./ui/showcaseUrl";
+import { applyTokens } from "./ui/tokens";
 
-const VERSION = "1.0.0-stage1";
+const VERSION = "2.0.0-stage2";
 const QUALITY_KEY = "rtd3d.quality";
 const root = document.documentElement;
 const loading = document.querySelector<HTMLElement>("#loading");
@@ -23,10 +39,18 @@ const qualitySelect = document.querySelector<HTMLSelectElement>("#quality");
 const languageButton = document.querySelector<HTMLButtonElement>("#language");
 const replayButton = document.querySelector<HTMLButtonElement>("#replay");
 const retryButton = document.querySelector<HTMLButtonElement>("#retry");
+const focusSelect = document.querySelector<HTMLSelectElement>("#focus-select");
+const animSelect = document.querySelector<HTMLSelectElement>("#anim-select");
+const damageSelect = document.querySelector<HTMLSelectElement>("#damage-select");
+const sceneHeading = document.querySelector<HTMLElement>("#scene-heading");
+const sceneBody = document.querySelector<HTMLElement>("#scene-body");
 const sceneElement = document.querySelector<HTMLElement>("#scene");
 const stageChip = document.querySelector<HTMLElement>(".stage-chip");
 
 let locale: Locale = readStoredLocale(safeStorage());
+let currentFocus: FocusPreset = "overview";
+let currentAnim: AnimSelection = "march";
+let currentDamage: DamageSelection = "intact";
 let engine: Engine | null = null;
 let debugPanel: HTMLDivElement | null = null;
 
@@ -59,6 +83,47 @@ function persistQuality(choice: QualityChoice): void {
   }
 }
 
+function syncShowcaseUrl(): void {
+  try {
+    const nextSearch = buildShowcaseSearch(window.location.search, {
+      focus: currentFocus,
+      anim: currentAnim,
+      damage: currentDamage
+    });
+    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  } catch {
+    // تجاهل بيئات العرض المقيدة التي لا تسمح بتعديل سجل التصفح.
+  }
+}
+
+function updateFocusCard(focus: FocusPreset): void {
+  const titleKey: Record<FocusPreset, TranslationKey> = {
+    overview: "focus.overview.title",
+    portal: "focus.portal.title",
+    monsters: "focus.monsters.title",
+    towers: "focus.towers.title",
+    paladins: "focus.paladins.title",
+    castle: "focus.castle.title"
+  };
+  const bodyKey: Record<FocusPreset, TranslationKey> = {
+    overview: "focus.overview.body",
+    portal: "focus.portal.body",
+    monsters: "focus.monsters.body",
+    towers: "focus.towers.body",
+    paladins: "focus.paladins.body",
+    castle: "focus.castle.body"
+  };
+  if (sceneHeading) {
+    delete sceneHeading.dataset.i18n;
+    sceneHeading.textContent = translate(locale, titleKey[focus]);
+  }
+  if (sceneBody) {
+    delete sceneBody.dataset.i18n;
+    sceneBody.textContent = translate(locale, bodyKey[focus]);
+  }
+}
+
 function updateLocale(next: Locale): void {
   locale = next;
   root.lang = next;
@@ -67,6 +132,7 @@ function updateLocale(next: Locale): void {
   applyTranslations(document, next);
   if (languageButton) languageButton.textContent = translate(next, "language.code");
   if (qualitySelect) qualitySelect.value = readQualityChoice();
+  updateFocusCard(currentFocus);
 }
 
 function updateLoading(completed: number, total: number, materialId: string): void {
@@ -96,9 +162,10 @@ function updateDebug(snapshot: EngineSnapshot): void {
   const lines = [
     `${translate(locale, "debug.title")} · ${snapshot.quality}`,
     `FPS ${snapshot.fps} · ${snapshot.frameMs.toFixed(1)} ms`,
-    `Draw calls ${snapshot.drawCalls}`,
-    `Triangles ${snapshot.triangles.toLocaleString("en-US")}`,
+    `Draw calls ${snapshot.drawCalls} · Tris ${snapshot.triangles.toLocaleString("en-US")}`,
     `Textures ${snapshot.textureCount} · Shadow ${snapshot.shadowMapSize}`,
+    `Focus ${snapshot.focus} · Anim ${snapshot.activeAnimState}`,
+    `Damage ${snapshot.activeDamageState} · Portal ${snapshot.portalState}`,
     `Camera ${snapshot.cameraMode}${snapshot.paused ? " · paused" : ""}`
   ];
   debugPanel.textContent = lines.join("\n");
@@ -112,6 +179,32 @@ function updateCameraState(mode: CameraMode): void {
   stageChip.textContent = translate(locale, key);
 }
 
+function selectFocus(focus: FocusPreset): void {
+  currentFocus = focus;
+  if (focusSelect) focusSelect.value = focus;
+  document.body.dataset.focus = focus;
+  updateFocusCard(focus);
+  syncShowcaseUrl();
+  engine?.setFocus(focus);
+  if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+}
+
+function selectAnim(anim: AnimSelection): void {
+  currentAnim = anim;
+  if (animSelect) animSelect.value = anim;
+  syncShowcaseUrl();
+  engine?.setAnimSelection(anim);
+  if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+}
+
+function selectDamage(damage: DamageSelection): void {
+  currentDamage = damage;
+  if (damageSelect) damageSelect.value = damage;
+  syncShowcaseUrl();
+  engine?.setDamageSelection(damage);
+  if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+}
+
 function toggleFullscreen(): void {
   if (document.fullscreenElement) {
     void document.exitFullscreen();
@@ -121,11 +214,21 @@ function toggleFullscreen(): void {
 }
 
 async function bootstrap(): Promise<void> {
-  if (!sceneElement || !qualitySelect) throw new Error("عناصر واجهة المرحلة الأولى غير مكتملة");
+  if (!sceneElement || !qualitySelect) throw new Error("عناصر واجهة المرحلة الثانية غير مكتملة");
   applyTokens();
   const choice = readQualityChoice();
+  const initialQuery = parseShowcaseQuery(window.location.search);
+  currentFocus = initialQuery.focus;
+  currentAnim = initialQuery.anim;
+  currentDamage = initialQuery.damage;
+
   qualitySelect.value = choice;
+  if (focusSelect) focusSelect.value = currentFocus;
+  if (animSelect) animSelect.value = currentAnim;
+  if (damageSelect) damageSelect.value = currentDamage;
+  document.body.dataset.focus = currentFocus;
   updateLocale(locale);
+
   const quality: QualityLevel = resolveQuality(choice, {
     hardwareConcurrency: navigator.hardwareConcurrency,
     deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory
@@ -147,6 +250,9 @@ async function bootstrap(): Promise<void> {
     quality,
     version: VERSION,
     reducedMotion,
+    initialFocus: currentFocus,
+    initialAnim: currentAnim,
+    initialDamage: currentDamage,
     onProgress: updateLoading,
     onReady: (snapshot) => {
       window.__RTD3D__ = snapshot;
@@ -171,6 +277,24 @@ qualitySelect?.addEventListener("change", () => {
   window.location.reload();
 });
 
+focusSelect?.addEventListener("change", () => {
+  if (isFocusPreset(focusSelect.value)) {
+    selectFocus(focusSelect.value);
+  }
+});
+
+animSelect?.addEventListener("change", () => {
+  if (isAnimSelection(animSelect.value)) {
+    selectAnim(animSelect.value);
+  }
+});
+
+damageSelect?.addEventListener("change", () => {
+  if (isDamageSelection(damageSelect.value)) {
+    selectDamage(damageSelect.value);
+  }
+});
+
 languageButton?.addEventListener("click", () => {
   const next: Locale = locale === "ar" ? "en" : "ar";
   storeLocale(safeStorage(), next);
@@ -178,14 +302,45 @@ languageButton?.addEventListener("click", () => {
   if (window.__RTD3D__) updateDebug(window.__RTD3D__);
 });
 
-replayButton?.addEventListener("click", () => engine?.replayCamera());
+replayButton?.addEventListener("click", () => {
+  currentFocus = "overview";
+  if (focusSelect) focusSelect.value = "overview";
+  document.body.dataset.focus = "overview";
+  updateFocusCard("overview");
+  syncShowcaseUrl();
+  engine?.replayCamera();
+});
+
 retryButton?.addEventListener("click", () => window.location.reload());
 
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const target = event.target as HTMLElement | null;
   if (target?.matches("input, textarea, select")) return;
-  if (event.code === "KeyF") {
+
+  if (event.code.startsWith("Digit")) {
+    const index = Number(event.code.slice(5)) - 1;
+    const preset = FOCUS_PRESETS[index];
+    if (preset) {
+      event.preventDefault();
+      selectFocus(preset);
+    }
+    return;
+  }
+
+  if (event.code === "BracketRight") {
+    event.preventDefault();
+    selectFocus(cycleFocusPreset(currentFocus, 1));
+  } else if (event.code === "BracketLeft") {
+    event.preventDefault();
+    selectFocus(cycleFocusPreset(currentFocus, -1));
+  } else if (event.code === "KeyM") {
+    event.preventDefault();
+    selectAnim(cycleAnimSelection(currentAnim));
+  } else if (event.code === "KeyB") {
+    event.preventDefault();
+    selectDamage(cycleDamageSelection(currentDamage));
+  } else if (event.code === "KeyF") {
     event.preventDefault();
     toggleFullscreen();
   } else if (event.code === "KeyP" && engine) {

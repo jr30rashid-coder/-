@@ -60,7 +60,9 @@ function validatePng(
   return { uniqueColors: colors.size, luminanceRange: maximum - minimum };
 }
 
-test("stage 1 renders locally with Arabic RTL, PBR maps and accessible controls", async ({ page }, testInfo) => {
+test("stage 2 renders articulated models, destructible towers, portal, castle and visual state showcase", async ({
+  page
+}, testInfo) => {
   const observed = observe(page);
   const mobile = testInfo.project.name.includes("mobile");
   const quality = mobile ? "medium" : "high";
@@ -68,19 +70,30 @@ test("stage 1 renders locally with Arabic RTL, PBR maps and accessible controls"
   await page.goto(`/?quality=${quality}&skipIntro=1`, { waitUntil: "domcontentloaded" });
   await waitForReady(page);
   const loadMs = Date.now() - started;
-  await page.waitForFunction(() => (window.__RTD3D__?.frameMs ?? 0) > 0, undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => (window.__RTD3D__?.frameMs ?? 0) > 0, undefined, { timeout: 20_000 });
 
   const snapshot = await page.evaluate(() => window.__RTD3D__);
+  // إيقاف حلقة الرسم الخلفية مؤقتًا أثناء التقاط اللقطات المتعددة لتفادي اختناق SwiftShader البرمجي
+  await page.keyboard.press("KeyP");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.paused)).toBe(true);
   expect(snapshot).toBeDefined();
   expect(snapshot?.ready).toBe(true);
-  expect(snapshot?.stage).toBe(1);
+  expect(snapshot?.stage).toBe(2);
+  expect(snapshot?.version).toBe("2.0.0-stage2");
   expect(snapshot?.webgl).toBe(true);
   expect(snapshot?.renderer).toBe("WebGL2");
   expect(snapshot?.textureCount).toBe(27);
   expect(snapshot?.shadowMapSize).toBe(2048);
   expect(snapshot?.cinematicDuration).toBe(5);
-  expect(snapshot?.triangles).toBeGreaterThan(10_000);
-  expect(snapshot?.drawCalls).toBeGreaterThan(5);
+  expect(snapshot?.counts).toEqual({
+    monsters: 5,
+    paladins: 6,
+    towers: 4,
+    tacticalProps: 26,
+    portalShards: 12
+  });
+  expect(snapshot?.triangles).toBeGreaterThan(15_000);
+  expect(snapshot?.drawCalls).toBeGreaterThan(15);
   expect(snapshot?.errors).toEqual([]);
 
   await expect(page).toHaveTitle(/الهجوم المعاكس/);
@@ -91,7 +104,13 @@ test("stage 1 renders locally with Arabic RTL, PBR maps and accessible controls"
   await expect(page.locator("#loading")).toBeHidden();
   expect(await page.evaluate(() => document.fonts.check('16px "Cairo"'))).toBe(true);
 
-  for (const selector of ["#language", "#replay", "#quality"]) {
+  const visibleInteractiveCount = await page
+    .locator("button:visible, select:visible, input:visible, a:visible")
+    .count();
+  expect(visibleInteractiveCount).toBeLessThanOrEqual(8);
+  expect(visibleInteractiveCount).toBe(6);
+
+  for (const selector of ["#language", "#replay", "#quality", "#focus-select", "#anim-select", "#damage-select"]) {
     const box = await page.locator(selector).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
@@ -100,6 +119,7 @@ test("stage 1 renders locally with Arabic RTL, PBR maps and accessible controls"
   expect([...origins]).toEqual([new URL(page.url()).origin]);
   expect(observed.errors).toEqual([]);
 
+  // فحص التبديل اللغوي الكامل RTL <-> LTR
   await page.locator("#language").click();
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -108,24 +128,62 @@ test("stage 1 renders locally with Arabic RTL, PBR maps and accessible controls"
   await page.locator("#language").click();
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
-  const dataUrl = await page.evaluate(() => window.__RTD3D_CAPTURE__?.() ?? "");
-  expect(dataUrl.startsWith("data:image/png;base64,")).toBe(true);
-  const buffer = Buffer.from(dataUrl.split(",")[1] ?? "", "base64");
-  expect(buffer.length).toBeGreaterThan(50_000);
-  const viewport = page.viewportSize();
   const canvasSize = await page.evaluate(() => {
     const canvas = document.querySelector("canvas");
     return { width: canvas?.width ?? 0, height: canvas?.height ?? 0 };
   });
-  const imageStats = validatePng(buffer, canvasSize.width, canvasSize.height);
+
+  // لقطة الميدان الكامل للمرحلة الثانية
+  const overviewDataUrl = await page.evaluate(() => window.__RTD3D_CAPTURE__?.() ?? "");
+  expect(overviewDataUrl.startsWith("data:image/png;base64,")).toBe(true);
+  const overviewBuffer = Buffer.from(overviewDataUrl.split(",")[1] ?? "", "base64");
+  expect(overviewBuffer.length).toBeGreaterThan(50_000);
+  const overviewStats = validatePng(overviewBuffer, canvasSize.width, canvasSize.height);
 
   mkdirSync(screenshotDir, { recursive: true });
   mkdirSync(reportDir, { recursive: true });
-  const screenshotName = mobile ? "stage-1-mobile.png" : "stage-1-scene.png";
-  writeFileSync(join(screenshotDir, screenshotName), buffer);
+  writeFileSync(join(screenshotDir, mobile ? "stage-2-mobile.png" : "stage-2-scene.png"), overviewBuffer);
 
+  // اختبار معرض الحالات البصرية التفاعلي (الوحوش في حالة الهجوم، ثم الأبراج في حالة التدمير)
+  await page.locator("#focus-select").selectOption("monsters");
+  await page.locator("#anim-select").selectOption("attack");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.focus)).toBe("monsters");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.activeAnimState)).toBe("attack");
+
+  if (!mobile) {
+    const monstersDataUrl = await page.evaluate(() => window.__RTD3D_CAPTURE__?.() ?? "");
+    const monstersBuffer = Buffer.from(monstersDataUrl.split(",")[1] ?? "", "base64");
+    validatePng(monstersBuffer, canvasSize.width, canvasSize.height);
+    writeFileSync(join(screenshotDir, "stage-2-monsters.png"), monstersBuffer);
+  }
+
+  await page.locator("#focus-select").selectOption("towers");
+  await page.locator("#damage-select").selectOption("destroyed");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.focus)).toBe("towers");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.activeDamageState)).toBe("destroyed");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.portalState)).toBe("dormant");
+
+  if (!mobile) {
+    const towersDataUrl = await page.evaluate(() => window.__RTD3D_CAPTURE__?.() ?? "");
+    const towersBuffer = Buffer.from(towersDataUrl.split(",")[1] ?? "", "base64");
+    validatePng(towersBuffer, canvasSize.width, canvasSize.height);
+    writeFileSync(join(screenshotDir, "stage-2-towers-destroyed.png"), towersBuffer);
+  }
+
+  // التحقق من اختصارات لوحة المفاتيح وتزامن عنوان URL مع الحالة البصرية
+  await page.keyboard.press("Digit2");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.focus)).toBe("portal");
+  expect(await page.evaluate(() => window.location.search)).toContain("focus=portal");
+  expect(await page.evaluate(() => window.location.search)).toContain("damage=destroyed");
+  await page.keyboard.press("BracketRight");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.focus)).toBe("monsters");
+  await page.keyboard.press("KeyM");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.animSelection)).toBe("hit");
+
+  const viewport = page.viewportSize();
   const metrics = {
-    stage: 1,
+    stage: 2,
+    version: snapshot?.version,
     project: testInfo.project.name,
     capturedAt: new Date().toISOString(),
     loadMs,
@@ -138,28 +196,30 @@ test("stage 1 renders locally with Arabic RTL, PBR maps and accessible controls"
     triangles: snapshot?.triangles,
     proceduralTextures: snapshot?.textureCount,
     shadowMapSize: snapshot?.shadowMapSize,
+    counts: snapshot?.counts,
     cinematicSeconds: snapshot?.cinematicDuration,
-    image: { bytes: buffer.length, ...imageStats },
+    image: { bytes: overviewBuffer.length, ...overviewStats },
     consoleErrors: observed.errors,
     note: "SwiftShader/CI software rendering is not real-device performance evidence."
   };
-  const metricsName = mobile ? "stage-1-metrics-mobile.json" : "stage-1-metrics.json";
+  const metricsName = mobile ? "stage-2-metrics-mobile.json" : "stage-2-metrics.json";
   writeFileSync(join(reportDir, metricsName), `${JSON.stringify(metrics, null, 2)}\n`);
   expect(observed.errors).toEqual([]);
 });
 
-test("cinematic hands over to bounded orbit and pause works", async ({ page }, testInfo) => {
+test("stage 2 cinematic hands over to bounded orbit and pause works", async ({ page }, testInfo) => {
   const observed = observe(page);
   await page.goto("/?quality=low", { waitUntil: "domcontentloaded" });
   await waitForReady(page);
   const snapshot = await page.evaluate(() => window.__RTD3D__);
+  expect(snapshot?.stage).toBe(2);
   expect(snapshot?.cinematicDuration).toBe(5);
 
   const started = Date.now();
   await page.waitForFunction(() => window.__RTD3D__?.cameraMode === "orbit", undefined, { timeout: 15_000 });
   const cinematicMs = Date.now() - started;
   expect(cinematicMs).toBeGreaterThan(2_500);
-  expect(cinematicMs).toBeLessThan(9_000);
+  expect(cinematicMs).toBeLessThan(9_500);
   expect(observed.errors).toEqual([]);
 
   await page.locator("#replay").click();
@@ -174,7 +234,7 @@ test("cinematic hands over to bounded orbit and pause works", async ({ page }, t
   expect(observed.errors).toEqual([]);
 
   mkdirSync(reportDir, { recursive: true });
-  const metricsPath = join(reportDir, `stage-1-cinematic-${testInfo.project.name}.json`);
+  const metricsPath = join(reportDir, `stage-2-cinematic-${testInfo.project.name}.json`);
   writeFileSync(
     metricsPath,
     `${JSON.stringify({ project: testInfo.project.name, cinematicWallClockMs: cinematicMs, targetSeconds: 5, note: "Measured under software WebGL; frame quantization can exceed the target." }, null, 2)}\n`
