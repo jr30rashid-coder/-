@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1014" />
+    <meta
+      name="description"
+      content="الهجوم المعاكس: سادة الظلام — مشهد تأسيسي ثلاثي الأبعاد للعبة Reverse Tower Defense"
+    />
+    <title>الهجوم المعاكس: سادة الظلام</title>
+  </head>
+  <body>
+    <main id="app">
+      <div id="scene" role="img" aria-label="مشهد ثلاثي الأبعاد لغابة الفجر المحصنة" data-i18n-aria="scene.label"></div>
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">♜</span>
+          <div><strong data-i18n="app.title"></strong><small data-i18n="stage.badge"></small></div>
+        </div>
+        <div class="actions">
+          <label class="quality-control"
+            ><span data-i18n="quality.label"></span>
+            <select id="quality" aria-label="جودة الرسوم" data-i18n-aria="quality.label">
+              <option value="auto" data-i18n="quality.auto"></option>
+              <option value="low" data-i18n="quality.low"></option>
+              <option value="medium" data-i18n="quality.medium"></option>
+              <option value="high" data-i18n="quality.high"></option>
+            </select>
+          </label>
+          <button id="language" class="icon-button" type="button" data-i18n-aria="language.switch"></button>
+          <button id="replay" class="icon-button" type="button" data-i18n-aria="camera.replay"></button>
+        </div>
+      </header>
+      <aside class="scene-card" aria-live="polite">
+        <span class="eyebrow" data-i18n="scene.chapter"></span>
+        <h1 data-i18n="scene.name"></h1>
+        <p data-i18n="scene.description"></p>
+        <div class="hint"><span aria-hidden="true">↔</span><span data-i18n="scene.controls"></span></div>
+      </aside>
+      <div class="stage-chip" data-i18n="stage.goal"></div>
+      <div id="loading" class="loading" role="status" aria-live="polite">
+        <div class="loading-sigil" aria-hidden="true"></div>
+        <strong data-i18n="loading.title"></strong>
+        <span id="loading-detail" data-i18n="loading.detail"></span>
+        <div class="loading-track"><span id="loading-progress"></span></div>
+      </div>
+      <div id="error" class="error" role="alert" hidden>
+        <strong data-i18n="error.title"></strong>
+        <p data-i18n="error.body"></p>
+        <button id="retry" type="button" data-i18n="error.retry"></button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
