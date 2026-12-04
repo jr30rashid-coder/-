@@ -169,11 +169,11 @@ export function createProps(seed: number, library: MaterialLibrary, grassCount: 
   const barkMaterial = woodEntry.material.clone();
   barkMaterial.color = new Color(0x8a7557);
   const pineMaterial = grassEntry.material.clone();
-  pineMaterial.color = new Color(0x355540);
-  pineMaterial.bumpScale = 0.1;
+  pineMaterial.color = new Color(0x3a6445);
+  pineMaterial.normalScale.set(0.28, 0.28);
   const crownMaterial = grassEntry.material.clone();
-  crownMaterial.color = new Color(0x52704a);
-  crownMaterial.bumpScale = 0.08;
+  crownMaterial.color = new Color(0x587e4c);
+  crownMaterial.normalScale.set(0.24, 0.24);
   materials.push(barkMaterial, pineMaterial, crownMaterial);
 
   const pineCount = Math.floor(treeCount * 0.62);

@@ -26,9 +26,10 @@ export default defineConfig({
     { name: "mobile-chromium", use: { ...devices["Pixel 7"], viewport: { width: 412, height: 915 } } }
   ],
   webServer: {
-    command: `npm run preview -- --host 0.0.0.0 --port ${port}`,
+    command: `./node_modules/.bin/vite preview --host 0.0.0.0 --port ${port}`,
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000
+    timeout: 60_000,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 }
   }
 });

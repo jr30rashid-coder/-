@@ -7,23 +7,23 @@
 - عند تعذر أصل خارجي، يولّد بديل إجرائي متماسك ويسجل هنا.
 - الأصول المولدة حتمية وقابلة لإعادة البناء، ولا تحتاج إلى تنزيل وقت التشغيل.
 
-## procedural PBR materials
+## procedural PBR materials (`ProceduralTextureFactory`)
 
-تُنشأ الخرائط التالية محليًا في المتصفح عند التهيئة، بدقة **512×512 لكل خريطة**، وبذرة ثابتة من `src/materials/proceduralPixels.ts`.
+تُنشأ الخرائط التالية محليًا في المتصفح عند التهيئة عبر `src/materials/ProceduralTextureFactory.ts` بدقة **512×512 لكل خريطة**، وبذرة ثابتة من `src/materials/proceduralPixels.ts`، وتُدمج مباشرة في `MeshStandardMaterial` مع `map` (sRGB) و`normalMap` (Tangent-Space Sobel، خطي) و`roughnessMap` (خطي) وتتبع كامل للتخلص (`dispose`) لمنع تسرب الذاكرة.
 
-| المعرف   | Albedo                   | Height/Bump   | Roughness     | الاستخدام في المشهد                   |
-| -------- | ------------------------ | ------------- | ------------- | ------------------------------------- |
-| stone    | CanvasTexture            | CanvasTexture | CanvasTexture | القلعة، البوابة، الحجارة              |
-| volcanic | CanvasTexture            | CanvasTexture | CanvasTexture | الجبال والصخور الداكنة                |
-| grass    | CanvasTexture            | CanvasTexture | CanvasTexture | الأرض والأعشاب                        |
-| snow     | CanvasTexture            | CanvasTexture | CanvasTexture | قمم الجبال، Physical material         |
-| sand     | CanvasTexture            | CanvasTexture | CanvasTexture | الضفة الرملية                         |
-| metal    | CanvasTexture            | CanvasTexture | CanvasTexture | البوابات والمباخر، Physical/metalness |
-| wood     | CanvasTexture            | CanvasTexture | CanvasTexture | جذوع الأشجار والأسوار والبوابة        |
-| dirt     | CanvasTexture            | CanvasTexture | CanvasTexture | الطريق الترابي                        |
-| lava     | CanvasTexture + emissive | CanvasTexture | CanvasTexture | جمر المباخر                           |
+| المعرف   | Albedo                   | Normal (Tangent-Space) | Roughness     | الاستخدام في المشهد               |
+| -------- | ------------------------ | ---------------------- | ------------- | --------------------------------- |
+| stone    | CanvasTexture            | CanvasTexture          | CanvasTexture | القلعة، البوابة، الحجارة          |
+| volcanic | CanvasTexture            | CanvasTexture          | CanvasTexture | الجبال والصخور البركانية الداكنة  |
+| grass    | CanvasTexture            | CanvasTexture          | CanvasTexture | الأرض والأعشاب                    |
+| snow     | CanvasTexture            | CanvasTexture          | CanvasTexture | قمم الجبال الثلجية                |
+| sand     | CanvasTexture            | CanvasTexture          | CanvasTexture | الضفة الرملية                     |
+| metal    | CanvasTexture            | CanvasTexture          | CanvasTexture | البوابات والمباخر (metalness عالٍ) |
+| wood     | CanvasTexture            | CanvasTexture          | CanvasTexture | جذوع الأشجار والأسوار والبوابة    |
+| dirt     | CanvasTexture            | CanvasTexture          | CanvasTexture | الطريق الترابي                    |
+| lava     | CanvasTexture + emissive | CanvasTexture          | CanvasTexture | جمر المباخر المتوهج               |
 
-المجموع: **9 خامات × 3 خرائط = 27 خريطة**، مع color space مناسب: sRGB للألوان وlinear للheight/roughness. التغليف `RepeatWrapping` وanisotropy ‏4.
+المجموع: **9 خامات × 3 خرائط = 27 خريطة**، مع color space مناسب: sRGB للألوان وlinear للـ normal/roughness. التغليف `RepeatWrapping` وanisotropy ‏4.
 
 ## procedural models and textures
 

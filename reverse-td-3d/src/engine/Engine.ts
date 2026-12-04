@@ -255,7 +255,7 @@ export class Engine {
     renderPipeline(this.pipeline, 0);
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
     this.ready = true;
     this.snapshot.ready = true;
     this.snapshot.drawCalls = this.renderer.info.render.calls;

@@ -32,8 +32,8 @@ varying vec3 vWorldDirection;
 void main() {
   vec3 direction = normalize(vWorldDirection);
   float elevation = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 color = mix(uGround, uHorizon, smoothstep(0.16, 0.47, elevation));
-  color = mix(color, uZenith, smoothstep(0.46, 0.95, elevation));
+  vec3 color = mix(uGround, uHorizon, smoothstep(0.22, 0.49, elevation));
+  color = mix(color, uZenith, smoothstep(0.49, 0.68, elevation));
   float sunAmount = max(dot(direction, normalize(uSunDirection)), 0.0);
   color += uSunColor * pow(sunAmount, 720.0) * 4.0;
   color += uSunColor * pow(sunAmount, 18.0) * 0.22;
@@ -70,14 +70,14 @@ export function createLighting(scene: Scene, shadowMapSize: number): LightingRig
     depthWrite: false,
     fog: false,
     uniforms: {
-      uZenith: { value: new Color(0x3f6f89) },
-      uHorizon: { value: new Color(0xd6c49f) },
-      uGround: { value: new Color(0x647463) },
+      uZenith: { value: new Color(0x2f658e) },
+      uHorizon: { value: new Color(0xe4c79c) },
+      uGround: { value: new Color(0x5e705c) },
       uSunDirection: { value: new Vector3(...sceneConfig.sun.position).normalize() },
-      uSunColor: { value: new Color(0xffd39a) }
+      uSunColor: { value: new Color(0xffd79e) }
     }
   });
-  const sky = new Mesh(new SphereGeometry(260, 32, 18), skyMaterial);
+  const sky = new Mesh(new SphereGeometry(360, 32, 18), skyMaterial);
   sky.name = "sky-dome";
   sky.frustumCulled = false;
   scene.add(sky);

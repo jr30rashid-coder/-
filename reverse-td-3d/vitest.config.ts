@@ -13,6 +13,8 @@ export default defineConfig({
         "src/utils/**/*.ts",
         "src/world/heightfield.ts",
         "src/materials/proceduralPixels.ts",
+        "src/materials/ProceduralTextureFactory.ts",
+        "src/materials/textures.ts",
         "src/i18n/**/*.ts",
         "src/config/**/*.ts"
       ],

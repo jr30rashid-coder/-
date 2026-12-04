@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   fbmTiled,
+  generateMaterialBuffers,
   getMaterialDefinition,
   luminance,
   MATERIAL_DEFINITIONS,
@@ -13,7 +14,7 @@ import {
 } from "../../src/materials/proceduralPixels";
 
 const ids = MATERIAL_DEFINITIONS.map((definition) => definition.id);
-const kinds: readonly MapKind[] = ["albedo", "height", "roughness"];
+const kinds: readonly MapKind[] = ["albedo", "height", "roughness", "normal"];
 
 describe("procedural material pixels", () => {
   it("registers all nine requested materials", () => {
@@ -50,8 +51,13 @@ describe("procedural material pixels", () => {
           expect(channel).toBeLessThanOrEqual(255);
           expect(Number.isInteger(channel)).toBe(true);
         }
-        if (kind !== "albedo") expect(first[0]).toBe(first[1]);
-        if (kind !== "albedo") expect(first[1]).toBe(first[2]);
+        if (kind === "height" || kind === "roughness") {
+          expect(first[0]).toBe(first[1]);
+          expect(first[1]).toBe(first[2]);
+        }
+        if (kind === "normal") {
+          expect(first[2]).toBeGreaterThan(128);
+        }
       }
     }
   });
@@ -65,6 +71,7 @@ describe("procedural material pixels", () => {
     expect(sampleMaterial("lava", "albedo", 100, 100, 512)).not.toEqual(
       sampleMaterial("stone", "albedo", 100, 100, 512)
     );
+    expect(() => generateMaterialBuffers("stone", 2)).toThrow(/غير صالح/);
   });
 
   it("computes luminance and mean absolute difference", () => {

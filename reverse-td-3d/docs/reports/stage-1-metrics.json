@@ -1,8 +1,8 @@
 {
   "stage": 1,
   "project": "desktop-chromium",
-  "capturedAt": "2026-12-04T00:40:09.486Z",
-  "loadMs": 11136,
+  "capturedAt": "2026-12-04T03:14:59.543Z",
+  "loadMs": 10469,
   "quality": "high",
   "viewport": {
     "width": 1440,
@@ -10,16 +10,16 @@
   },
   "webgl": "WebGL2",
   "fps": 9,
-  "frameMs": 107.6,
-  "drawCalls": 48,
-  "triangles": 120638,
+  "frameMs": 109,
+  "drawCalls": 40,
+  "triangles": 120054,
   "proceduralTextures": 27,
   "shadowMapSize": 2048,
   "cinematicSeconds": 5,
   "image": {
-    "bytes": 622884,
-    "uniqueColors": 40,
-    "luminanceRange": 92
+    "bytes": 1815584,
+    "uniqueColors": 180,
+    "luminanceRange": 204
   },
   "consoleErrors": [],
   "note": "SwiftShader/CI software rendering is not real-device performance evidence."

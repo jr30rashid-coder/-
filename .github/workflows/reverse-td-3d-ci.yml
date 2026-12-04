@@ -1,0 +1,119 @@
+name: Reverse TD 3D CI
+
+on:
+  push:
+    branches: [main, "arena/**", "feature/**"]
+    paths:
+      - "reverse-td-3d/**"
+      - ".github/workflows/reverse-td-3d-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "reverse-td-3d/**"
+      - ".github/workflows/reverse-td-3d-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reverse-td-3d-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Reverse TD 3D stage gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: reverse-td-3d
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js from .nvmrc
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: reverse-td-3d/.nvmrc
+          cache: npm
+          cache-dependency-path: reverse-td-3d/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Validate assets and budgets
+        run: npm run validate:assets
+
+      - name: Unit tests with coverage
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+        env:
+          VITE_AD_PROVIDER: ${{ vars.AD_PROVIDER || 'none' }}
+          VITE_GD_GAME_ID: ${{ vars.GD_GAME_ID || '' }}
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+        env:
+          CI: "true"
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report-${{ github.run_id }}
+          path: reverse-td-3d/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Playwright traces and results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-${{ github.run_id }}
+          path: reverse-td-3d/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-${{ github.run_id }}
+          path: reverse-td-3d/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload stage screenshots and metrics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: stage-1-evidence-${{ github.run_id }}
+          path: |
+            reverse-td-3d/docs/screenshots/
+            reverse-td-3d/docs/reports/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload production bundle
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dist-${{ github.run_id }}
+          path: reverse-td-3d/dist/
+          if-no-files-found: error
+          retention-days: 14

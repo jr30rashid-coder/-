@@ -59,8 +59,8 @@ export function createTerrain(seed: number, segments: number, library: MaterialL
   const material = grassEntry.material.clone();
   material.name = "terrain-layered-grass";
   material.vertexColors = true;
-  material.roughness = 1;
-  material.bumpScale = 0.34;
+  material.roughness = 0.94;
+  material.normalScale.set(0.55, 0.55);
 
   const mesh = new Mesh(geometry, material);
   mesh.name = "terrain-dawn-forest";
@@ -95,7 +95,7 @@ export function createRoadGeometry(seed: number): BufferGeometry {
     const width = 4.3 + Math.sin(t * Math.PI * 8) * 0.28;
     for (const side of [0, 1]) {
       const z = center + (side === 0 ? -width : width);
-      const y = sampleTerrainHeight(x, z, seed) + 0.09;
+      const y = sampleTerrainHeight(x, z, seed) + 0.24;
       const vertex = index * 2 + side;
       positions[vertex * 3] = x;
       positions[vertex * 3 + 1] = y;
@@ -105,7 +105,7 @@ export function createRoadGeometry(seed: number): BufferGeometry {
     }
     if (index < samples) {
       const a = index * 2;
-      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
   }
   const geometry = new BufferGeometry();
