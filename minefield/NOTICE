@@ -1,0 +1,16 @@
+Minefield (حقل الألغام)
+=======================
+
+This application is a modified build of Antimine.
+
+    Upstream:  https://github.com/lucasnlm/antimine-android
+    Copyright: Lucas NLM and the Antimine contributors
+    License:   GNU General Public License v3.0 (see LICENSE)
+
+The changes made for this build are listed in MODIFICATIONS.md. The complete
+source code of this build is this repository (directory `minefield/`); the
+corresponding source of the upstream project is the repository above.
+
+Because this build is distributed under the GPL-3.0, it comes with ABSOLUTELY
+NO WARRANTY, and anyone who redistributes it must also make the source
+available under the same license.

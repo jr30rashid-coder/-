@@ -1,0 +1,85 @@
+# barons-of-sol
+A web-based multiplayer solar system property trading game. Ues a scale-to-zero serverless architecture optimized for AWS.
+
+Turn-based, Monopoly-style property trading across a fictional solar system.
+Multiplayer, with all game state stored in DynamoDB.
+
+## Plays on a phone
+
+`frontend/` is a phone-first installable web app: the 1986 rules run in the
+browser, so a table can be played with no server and no signal after the
+first load. Saves are local, the UI is bilingual (English/العربية) with RTL,
+and the whole game fits a portrait phone. See [MOBILE.md](MOBILE.md) for the
+port, the phone behaviours, and the known limits.
+
+## Stack
+
+| Path | Contents |
+|---|---|
+| `backend/` | Python 3.14 Lambda: `api.py` (routing), `config.py` (deployment-time config), `auth.py` (player identity) |
+| `frontend/` | Svelte 5 + TypeScript front end, built by Vite |
+| `py-tests/` | Python unit tests; JS tests live in `frontend/tests/` |
+| `aws-template.yaml` | SAM template: HTTP API, Lambda, DynamoDB game-state table, S3 bucket + CloudFront distribution |
+| `.github/workflows/` | `ci.yaml` (tests on every PR), `deploy.yaml` (deploy on push to `prod`) |
+
+**Want to run your own copy?** See [DEPLOYMENT.md](DEPLOYMENT.md) for
+step-by-step instructions for your AWS account, the authentication model
+(player tokens by default, Cognito optional), and CI-based deploys.
+
+## Design notes
+
+- **Scale to zero.** No warmers, no always-on compute. The static front end
+  is served from S3 through CloudFront; `/api/*` routes through the same
+  CloudFront domain to a Lambda. A small instance typically costs $0–1/month.
+- **Identity, not accounts.** Players join with a game code and hold a
+  player token; that token decides whose turn it is. Cognito is an optional
+  upgrade for persistent accounts.
+- **Turn updates.** The front end polls a version-stamped state endpoint;
+  only a real turn change returns the full state. See DEPLOYMENT.md for the
+  configuration model.
+
+## Board and movement
+
+The flight map is [`backend/data/board.json`](backend/data/board.json). That
+file is the only copy: the Lambda package includes it with the rest of
+`backend/`, and the front end imports the same file. Names in the file use
+this game's words — Credits, Fusion pellets, Trader Stations, and The
+Syndicate. [`frontend/src/game/board.ts`](frontend/src/game/board.ts) is the
+TypeScript shape; the Python loader is `backend/board.py`.
+
+Where a roll lands, including orbit exits, gravity wells, and the pellet
+cost of leaving a planet or moon, is `backend/movement.py`. It is a pure
+function of the map, a distance, and (when the caller knows it) the pellet
+tank. There is one rule set, the 1986 printing. Nothing in this layer
+switches rules.
+
+`backend/turn.py` plays one turn on top of that. Pass the two dice in;
+the result is a new `GameState` (Credits, pellets, position, who owns each
+deed). It applies Earth and Trader Station bonuses, rent, and the offer to
+buy an unowned deed. Doubles stop for a Solar Flare card, which is not drawn yet. A rent the
+player cannot pay is a debt: sell unplaced fuel-station tokens, then sell
+deeds back to The Syndicate from any space, and pay the creditor. If that
+still is not enough, bankruptcy gives whatever is left to the creditor and
+the player is out. A stranded ship is removed; its deeds and Credits go
+back to The Syndicate. The last player left wins.
+
+`backend/fuel.py` prices Fusion pellets. Docks sell them, and so does a
+planet or moon with a fuel station. Earth is a flat price. The owner draws
+free; another player is paid the deed's tier; The Syndicate sells the
+lowest tier. A tank of 11 or fewer on someone else's bare planet or moon
+may take that deed instead of paying rent. Before the roll, a ship on a
+body with fewer than 2 pellets is stranded only when this space cannot
+sell enough pellets to get the tank there. Otherwise it refuels first.
+
+Graph checks and movement tests run with the Python suite. The front end
+checks that the JSON still matches its types.
+
+```bash
+PYTHONPATH=backend python3 -m unittest discover py-tests -b
+cd frontend && npm test && npm run check
+```
+
+## Local development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, the dev loop, and code
+conventions.
