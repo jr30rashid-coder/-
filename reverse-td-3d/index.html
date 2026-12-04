@@ -9,6 +9,7 @@
       content="الهجوم المعاكس: سادة الظلام — مشهد تأسيسي ثلاثي الأبعاد للعبة Reverse Tower Defense"
     />
     <title>الهجوم المعاكس: سادة الظلام</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
     <main id="app">
@@ -16,39 +17,63 @@
       <header class="topbar">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">♜</span>
-          <div><strong data-i18n="app.title"></strong><small data-i18n="stage.badge"></small></div>
+          <div>
+            <strong data-i18n="app.title">الهجوم المعاكس: سادة الظلام</strong>
+            <small data-i18n="stage.badge">المرحلة ١ · نواة العالم والخامات</small>
+          </div>
         </div>
         <div class="actions">
           <label class="quality-control"
-            ><span data-i18n="quality.label"></span>
+            ><span data-i18n="quality.label">الجودة</span>
             <select id="quality" aria-label="جودة الرسوم" data-i18n-aria="quality.label">
-              <option value="auto" data-i18n="quality.auto"></option>
-              <option value="low" data-i18n="quality.low"></option>
-              <option value="medium" data-i18n="quality.medium"></option>
-              <option value="high" data-i18n="quality.high"></option>
+              <option value="auto" data-i18n="quality.auto">تلقائي</option>
+              <option value="low" data-i18n="quality.low">منخفض</option>
+              <option value="medium" data-i18n="quality.medium">متوسط</option>
+              <option value="high" data-i18n="quality.high">عالٍ</option>
             </select>
           </label>
-          <button id="language" class="icon-button" type="button" data-i18n-aria="language.switch"></button>
-          <button id="replay" class="icon-button" type="button" data-i18n-aria="camera.replay"></button>
+          <button
+            id="language"
+            class="icon-button"
+            type="button"
+            aria-label="Switch to English"
+            data-i18n-aria="language.switch"
+          >
+            EN
+          </button>
+          <button
+            id="replay"
+            class="icon-button"
+            type="button"
+            aria-label="إعادة الجولة السينمائية"
+            data-i18n-aria="camera.replay"
+          >
+            ⟳
+          </button>
         </div>
       </header>
       <aside class="scene-card" aria-live="polite">
-        <span class="eyebrow" data-i18n="scene.chapter"></span>
-        <h1 data-i18n="scene.name"></h1>
-        <p data-i18n="scene.description"></p>
-        <div class="hint"><span aria-hidden="true">↔</span><span data-i18n="scene.controls"></span></div>
+        <span class="eyebrow" data-i18n="scene.chapter">الفصل الأول · غابة الفجر المحصنة</span>
+        <h1 data-i18n="scene.name">الطريق إلى آخر معقل</h1>
+        <p data-i18n="scene.description">
+          مشهد تأسيسي ثلاثي الأبعاد بإضاءة فيزيائية وخامات إجرائية محلية يمهّد لمسار الهجوم المعاكس نحو القلعة البشرية.
+        </p>
+        <div class="hint">
+          <span aria-hidden="true">↔</span>
+          <span data-i18n="scene.controls">اسحب للدوران · قرّب باللمس أو العجلة · F ملء الشاشة · P إيقاف</span>
+        </div>
       </aside>
-      <div class="stage-chip" data-i18n="stage.goal"></div>
+      <div class="stage-chip" data-i18n="stage.goal">بوابة الجودة ١ · استعراض الكاميرا والخامات</div>
       <div id="loading" class="loading" role="status" aria-live="polite">
         <div class="loading-sigil" aria-hidden="true"></div>
-        <strong data-i18n="loading.title"></strong>
-        <span id="loading-detail" data-i18n="loading.detail"></span>
+        <strong data-i18n="loading.title">جارٍ بناء غابة الفجر...</strong>
+        <span id="loading-detail" data-i18n="loading.detail">توليد خرائط الخامات الإجرائية (٢٧ خريطة)</span>
         <div class="loading-track"><span id="loading-progress"></span></div>
       </div>
       <div id="error" class="error" role="alert" hidden>
-        <strong data-i18n="error.title"></strong>
-        <p data-i18n="error.body"></p>
-        <button id="retry" type="button" data-i18n="error.retry"></button>
+        <strong data-i18n="error.title">تعذر تشغيل WebGL</strong>
+        <p data-i18n="error.body">يتطلب المشهد متصفحًا يدعم WebGL2 لعرض التضاريس والإضاءة.</p>
+        <button id="retry" type="button" data-i18n="error.retry">إعادة المحاولة</button>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

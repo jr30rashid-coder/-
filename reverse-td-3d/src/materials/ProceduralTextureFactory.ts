@@ -215,7 +215,7 @@ export class ProceduralTextureFactory {
 
     for (const definition of MATERIAL_DEFINITIONS) {
       if (yieldBetweenMaterials) {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0));
       }
       const repeat = definition.id === "grass" ? ([14, 14] as const) : ([2, 2] as const);
       const textures = this.getTextureSet(definition.id, { repeat });
