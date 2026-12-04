@@ -19,6 +19,13 @@ import {
   type Locale,
   type TranslationKey
 } from "./i18n/translations";
+import {
+  buildShowcaseSearch,
+  cycleAnimSelection,
+  cycleDamageSelection,
+  cycleFocusPreset,
+  parseShowcaseQuery
+} from "./ui/showcaseUrl";
 import { applyTokens } from "./ui/tokens";
 
 const VERSION = "2.0.0-stage2";
@@ -42,6 +49,8 @@ const stageChip = document.querySelector<HTMLElement>(".stage-chip");
 
 let locale: Locale = readStoredLocale(safeStorage());
 let currentFocus: FocusPreset = "overview";
+let currentAnim: AnimSelection = "march";
+let currentDamage: DamageSelection = "intact";
 let engine: Engine | null = null;
 let debugPanel: HTMLDivElement | null = null;
 
@@ -66,26 +75,25 @@ function readQualityChoice(): QualityChoice {
   return "auto";
 }
 
-function readInitialFocus(): FocusPreset {
-  const value = new URL(window.location.href).searchParams.get("focus");
-  return isFocusPreset(value) ? value : "overview";
-}
-
-function readInitialAnim(): AnimSelection {
-  const value = new URL(window.location.href).searchParams.get("anim");
-  return isAnimSelection(value) ? value : "march";
-}
-
-function readInitialDamage(): DamageSelection {
-  const value = new URL(window.location.href).searchParams.get("damage");
-  return isDamageSelection(value) ? value : "intact";
-}
-
 function persistQuality(choice: QualityChoice): void {
   try {
     safeStorage()?.setItem(QUALITY_KEY, choice);
   } catch {
     // يبقى الاختيار للجلسة الحالية فقط.
+  }
+}
+
+function syncShowcaseUrl(): void {
+  try {
+    const nextSearch = buildShowcaseSearch(window.location.search, {
+      focus: currentFocus,
+      anim: currentAnim,
+      damage: currentDamage
+    });
+    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  } catch {
+    // تجاهل بيئات العرض المقيدة التي لا تسمح بتعديل سجل التصفح.
   }
 }
 
@@ -176,7 +184,24 @@ function selectFocus(focus: FocusPreset): void {
   if (focusSelect) focusSelect.value = focus;
   document.body.dataset.focus = focus;
   updateFocusCard(focus);
+  syncShowcaseUrl();
   engine?.setFocus(focus);
+  if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+}
+
+function selectAnim(anim: AnimSelection): void {
+  currentAnim = anim;
+  if (animSelect) animSelect.value = anim;
+  syncShowcaseUrl();
+  engine?.setAnimSelection(anim);
+  if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+}
+
+function selectDamage(damage: DamageSelection): void {
+  currentDamage = damage;
+  if (damageSelect) damageSelect.value = damage;
+  syncShowcaseUrl();
+  engine?.setDamageSelection(damage);
   if (window.__RTD3D__) updateDebug(window.__RTD3D__);
 }
 
@@ -192,16 +217,16 @@ async function bootstrap(): Promise<void> {
   if (!sceneElement || !qualitySelect) throw new Error("عناصر واجهة المرحلة الثانية غير مكتملة");
   applyTokens();
   const choice = readQualityChoice();
-  const initialFocus = readInitialFocus();
-  const initialAnim = readInitialAnim();
-  const initialDamage = readInitialDamage();
-  currentFocus = initialFocus;
+  const initialQuery = parseShowcaseQuery(window.location.search);
+  currentFocus = initialQuery.focus;
+  currentAnim = initialQuery.anim;
+  currentDamage = initialQuery.damage;
 
   qualitySelect.value = choice;
-  if (focusSelect) focusSelect.value = initialFocus;
-  if (animSelect) animSelect.value = initialAnim;
-  if (damageSelect) damageSelect.value = initialDamage;
-  document.body.dataset.focus = initialFocus;
+  if (focusSelect) focusSelect.value = currentFocus;
+  if (animSelect) animSelect.value = currentAnim;
+  if (damageSelect) damageSelect.value = currentDamage;
+  document.body.dataset.focus = currentFocus;
   updateLocale(locale);
 
   const quality: QualityLevel = resolveQuality(choice, {
@@ -225,9 +250,9 @@ async function bootstrap(): Promise<void> {
     quality,
     version: VERSION,
     reducedMotion,
-    initialFocus,
-    initialAnim,
-    initialDamage,
+    initialFocus: currentFocus,
+    initialAnim: currentAnim,
+    initialDamage: currentDamage,
     onProgress: updateLoading,
     onReady: (snapshot) => {
       window.__RTD3D__ = snapshot;
@@ -260,15 +285,13 @@ focusSelect?.addEventListener("change", () => {
 
 animSelect?.addEventListener("change", () => {
   if (isAnimSelection(animSelect.value)) {
-    engine?.setAnimSelection(animSelect.value);
-    if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+    selectAnim(animSelect.value);
   }
 });
 
 damageSelect?.addEventListener("change", () => {
   if (isDamageSelection(damageSelect.value)) {
-    engine?.setDamageSelection(damageSelect.value);
-    if (window.__RTD3D__) updateDebug(window.__RTD3D__);
+    selectDamage(damageSelect.value);
   }
 });
 
@@ -284,6 +307,7 @@ replayButton?.addEventListener("click", () => {
   if (focusSelect) focusSelect.value = "overview";
   document.body.dataset.focus = "overview";
   updateFocusCard("overview");
+  syncShowcaseUrl();
   engine?.replayCamera();
 });
 
@@ -304,7 +328,19 @@ window.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (event.code === "KeyF") {
+  if (event.code === "BracketRight") {
+    event.preventDefault();
+    selectFocus(cycleFocusPreset(currentFocus, 1));
+  } else if (event.code === "BracketLeft") {
+    event.preventDefault();
+    selectFocus(cycleFocusPreset(currentFocus, -1));
+  } else if (event.code === "KeyM") {
+    event.preventDefault();
+    selectAnim(cycleAnimSelection(currentAnim));
+  } else if (event.code === "KeyB") {
+    event.preventDefault();
+    selectDamage(cycleDamageSelection(currentDamage));
+  } else if (event.code === "KeyF") {
     event.preventDefault();
     toggleFullscreen();
   } else if (event.code === "KeyP" && engine) {

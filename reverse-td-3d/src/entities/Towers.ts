@@ -26,6 +26,7 @@ export interface DestructibleTowerInstance {
   crown: Group;
   turret: Group;
   breachGroup: Group;
+  emberCoreMesh: Mesh;
   rubbleLight: Mesh;
   rubbleHeavy: Mesh;
   wreckedTurret: Mesh;
@@ -46,10 +47,16 @@ export interface TowersBundle {
 const CLEAN_STONE = new Color(0xb7b9ad);
 const SCORCHED_STONE = new Color(0x524e49);
 
-function addShadowMesh(parent: Group, geometry: BufferGeometry, material: Material, name: string): Mesh {
+function addShadowMesh(
+  parent: Group,
+  geometry: BufferGeometry,
+  material: Material,
+  name: string,
+  castShadow = true
+): Mesh {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
-  mesh.castShadow = true;
+  mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
   parent.add(mesh);
   return mesh;
@@ -267,19 +274,26 @@ function buildTowerInstance(
   const charredBeamsGeo = fuseParts([
     bakeGeometry(new BoxGeometry(0.28, 2.6, 0.28), { position: [-0.6, 0.4, 0.3], rotation: [0.38, 0.2, -0.45] }),
     bakeGeometry(new BoxGeometry(0.28, 2.4, 0.28), { position: [0.65, 0.3, -0.25], rotation: [-0.42, -0.1, 0.48] }),
-    bakeGeometry(new BoxGeometry(0.24, 2.1, 0.24), { position: [0.1, 0.5, 0.68], rotation: [0.52, 0.4, 0.15] })
+    bakeGeometry(new BoxGeometry(0.24, 2.1, 0.24), { position: [0.1, 0.5, 0.68], rotation: [0.52, 0.4, 0.15] }),
+    bakeGeometry(new ConeGeometry(0.46, 1.35, 5), { position: [-1.15, 0.28, -0.55], rotation: [-0.22, 0.4, 0.28] }),
+    bakeGeometry(new ConeGeometry(0.44, 1.25, 5), { position: [1.18, 0.24, 0.62], rotation: [0.24, -0.3, -0.3] })
   ]);
-  const emberCoreGeo = bakeGeometry(new DodecahedronGeometry(1.18, 0), {
-    position: [0, 0.15, 0],
-    scale: [1, 0.68, 1]
-  });
+  const emberCoreGeo = fuseParts([
+    bakeGeometry(new DodecahedronGeometry(1.18, 0), {
+      position: [0, 0.18, 0],
+      scale: [1.04, 0.72, 1.04]
+    }),
+    bakeGeometry(new OctahedronGeometry(0.32, 0), { position: [-0.48, 1.05, 0.28], scale: [0.8, 1.35, 0.8] }),
+    bakeGeometry(new OctahedronGeometry(0.28, 0), { position: [0.52, 1.28, -0.32], scale: [0.75, 1.4, 0.75] }),
+    bakeGeometry(new OctahedronGeometry(0.24, 0), { position: [0.06, 1.58, 0.14], scale: [0.7, 1.45, 0.7] })
+  ]);
   geometries.push(charredBeamsGeo, emberCoreGeo);
   addShadowMesh(breachGroup, charredBeamsGeo, palette.charredWood, `${archetype}-charred-beams`);
   const emberCoreMesh = new Mesh(emberCoreGeo, palette.magmaCore);
   emberCoreMesh.name = `${archetype}-breach-embers`;
   breachGroup.add(emberCoreMesh);
 
-  // أنقاض متدرجة وحطام السلاح الساقط على الأرض (مسبقة التوليد بالكامل)
+  // أنقاض متدرجة وحطام السلاح الساقط على الأرض (مسبقة التوليد بالكامل مع استقبال الظلال دون عبء إلقائها)
   const lightRubbleGeo = createRubbleCluster(seed ^ 0x111, 10, 3.4, 4.9);
   const heavyRubbleGeo = createRubbleCluster(seed ^ 0x222, 16, 2.6, 5.8);
   const wreckedGeo = fuseParts([
@@ -294,9 +308,9 @@ function buildTowerInstance(
   ]);
   geometries.push(lightRubbleGeo, heavyRubbleGeo, wreckedGeo);
 
-  const rubbleLight = addShadowMesh(root, lightRubbleGeo, palette.scorchedStone, `${archetype}-rubble-light`);
-  const rubbleHeavy = addShadowMesh(root, heavyRubbleGeo, palette.scorchedStone, `${archetype}-rubble-heavy`);
-  const wreckedTurret = addShadowMesh(root, wreckedGeo, palette.ironBound, `${archetype}-wrecked-turret`);
+  const rubbleLight = addShadowMesh(root, lightRubbleGeo, palette.scorchedStone, `${archetype}-rubble-light`, false);
+  const rubbleHeavy = addShadowMesh(root, heavyRubbleGeo, palette.scorchedStone, `${archetype}-rubble-heavy`, false);
+  const wreckedTurret = addShadowMesh(root, wreckedGeo, palette.ironBound, `${archetype}-wrecked-turret`, false);
   rubbleLight.visible = false;
   rubbleHeavy.visible = false;
   wreckedTurret.visible = false;
@@ -308,6 +322,7 @@ function buildTowerInstance(
     crown,
     turret,
     breachGroup,
+    emberCoreMesh,
     rubbleLight,
     rubbleHeavy,
     wreckedTurret,
@@ -394,6 +409,14 @@ export function createTowers(seed: number, library: MaterialLibrary, palette: St
           } else {
             tower.turret.rotation.y = Math.sin(phase) * 0.55;
           }
+        }
+
+        if (tower.breachGroup.visible) {
+          const emberPhase = elapsedSeconds * 3.1 + tower.phaseOffset;
+          const emberScale = state === "destroyed" ? 1.08 : 0.92;
+          tower.emberCoreMesh.position.y = Math.sin(emberPhase) * 0.12;
+          tower.emberCoreMesh.rotation.y = emberPhase * 0.35;
+          tower.emberCoreMesh.scale.setScalar(emberScale + Math.sin(emberPhase * 1.9) * 0.06);
         }
 
         if (tower.glowMaterial) {

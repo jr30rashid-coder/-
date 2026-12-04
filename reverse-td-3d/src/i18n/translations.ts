@@ -51,7 +51,7 @@ export const translations = {
       "6 مدافعين مفصليين عبر ثلاث رتب: طليعة الدرع، فرسان الهيكل، وقادة الحصن بالدروع والرماح والمطارق.",
     "focus.castle.title": "قلعة الفجر والبوابة المحصنة",
     "focus.castle.body": "أسوار ستائرية، بوابة حديدية منزلقة، أبراج مخروطية، ومشاعل لهب مع حالات تصدع وحطام حصار كامل.",
-    "scene.controls": "1–6 للتنقل بين المعروضات · اسحب للتدوير · F ملء الشاشة · P إيقاف",
+    "scene.controls": "1–6 أو [ ] للمناظير · M للحركة · B للضرر · اسحب للتدوير · F ملء الشاشة · P إيقاف",
     "scene.label": "معرض ثلاثي الأبعاد للنماذج المفصلية والأبراج القابلة للتدمير في غابة الفجر",
     "stage.goal": "بوابة المرحلة 2: نماذج مفصلية، أبراج قابلة للتدمير، بوابة صدع، ومعرض حالات",
     "loading.title": "نحشد الجيوش ونبني التحصينات",
@@ -117,7 +117,7 @@ export const translations = {
     "focus.castle.title": "Dawn Citadel & Barbican Gate",
     "focus.castle.body":
       "Curtain walls, sliding iron portcullis, conical watchtowers, braziers, and full siege breach damage states.",
-    "scene.controls": "1–6 inspect presets · Drag to orbit · F fullscreen · P pause",
+    "scene.controls": "1–6 or [ ] presets · M anim · B damage · Drag orbit · F fullscreen · P pause",
     "scene.label": "A 3D showcase of articulated units and destructible towers in Dawnwood",
     "stage.goal": "Stage 2 gate: articulated models, destructible towers, rift portal & state showcase",
     "loading.title": "Mustering the dark host",

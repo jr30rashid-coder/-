@@ -2,18 +2,18 @@
   "stage": 2,
   "version": "2.0.0-stage2",
   "project": "mobile-chromium",
-  "capturedAt": "2026-12-04T05:59:28.938Z",
-  "loadMs": 10269,
+  "capturedAt": "2026-12-04T17:25:34.858Z",
+  "loadMs": 18683,
   "quality": "medium",
   "viewport": {
     "width": 412,
     "height": 915
   },
   "webgl": "WebGL2",
-  "fps": 10,
-  "frameMs": 102.4,
-  "drawCalls": 53,
-  "triangles": 63452,
+  "fps": 1,
+  "frameMs": 965,
+  "drawCalls": 54,
+  "triangles": 63672,
   "proceduralTextures": 27,
   "shadowMapSize": 2048,
   "counts": {
@@ -25,8 +25,8 @@
   },
   "cinematicSeconds": 5,
   "image": {
-    "bytes": 1338492,
-    "uniqueColors": 150,
+    "bytes": 1077117,
+    "uniqueColors": 155,
     "luminanceRange": 202
   },
   "consoleErrors": [],

@@ -1,5 +1,7 @@
+import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import { disposeBundles } from "../../src/engine/dispose";
+import { createContactShadows } from "../../src/entities/ContactShadows";
 import { createMonsters } from "../../src/entities/Monsters";
 import { createPaladins } from "../../src/entities/Paladins";
 import { ACTOR_ANIM_STATES, DAMAGE_STATES, PORTAL_STATES } from "../../src/entities/poseMath";
@@ -33,6 +35,25 @@ describe("Stage 2 3D entity bundles, damage states, and clean disposal", () => {
     for (const state of ACTOR_ANIM_STATES) {
       paladins.update(0.95, state);
     }
+
+    const contactShadows = createContactShadows([
+      ...monsters.rigs.map((rig) => ({
+        root: rig.root,
+        pelvis: rig.pelvis,
+        basePelvisY: rig.basePelvisY,
+        baseRadius: 1.4,
+        tint: new Color(0x0b0614)
+      })),
+      ...paladins.rigs.map((rig) => ({
+        root: rig.root,
+        pelvis: rig.pelvis,
+        basePelvisY: rig.basePelvisY,
+        baseRadius: 1.15,
+        tint: new Color(0x0d1118)
+      }))
+    ]);
+    expect(contactShadows.mesh.count).toBe(11);
+    contactShadows.update();
 
     const towers = createTowers(seed, library, palette);
     expect(towers.towers).toHaveLength(4);
@@ -89,6 +110,7 @@ describe("Stage 2 3D entity bundles, damage states, and clean disposal", () => {
       { materials: palette.materials },
       { geometries: monsters.geometries },
       { geometries: paladins.geometries },
+      { geometries: contactShadows.geometries, materials: contactShadows.materials },
       { geometries: towers.geometries, materials: towers.materials },
       { geometries: portal.geometries, materials: portal.materials },
       { geometries: fortress.geometries, materials: fortress.materials, textures: fortress.textures },

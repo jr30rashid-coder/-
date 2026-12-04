@@ -170,9 +170,15 @@ test("stage 2 renders articulated models, destructible towers, portal, castle an
     writeFileSync(join(screenshotDir, "stage-2-towers-destroyed.png"), towersBuffer);
   }
 
-  // التحقق من اختصار لوحة المفاتيح للانتقال إلى البوابة (Digit2)
+  // التحقق من اختصارات لوحة المفاتيح وتزامن عنوان URL مع الحالة البصرية
   await page.keyboard.press("Digit2");
   await expect.poll(() => page.evaluate(() => window.__RTD3D__?.focus)).toBe("portal");
+  expect(await page.evaluate(() => window.location.search)).toContain("focus=portal");
+  expect(await page.evaluate(() => window.location.search)).toContain("damage=destroyed");
+  await page.keyboard.press("BracketRight");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.focus)).toBe("monsters");
+  await page.keyboard.press("KeyM");
+  await expect.poll(() => page.evaluate(() => window.__RTD3D__?.animSelection)).toBe("hit");
 
   const viewport = page.viewportSize();
   const metrics = {

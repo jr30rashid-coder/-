@@ -100,22 +100,38 @@ export function createPortal(seed: number, palette: Stage2Palette, lowQuality: b
   monolithMesh.receiveShadow = true;
   group.add(monolithMesh);
 
-  // حلقات الرون المشتعلة على الأرض وحول البوابة
-  const runesGeo = fuseParts([
+  // حلقات الرون المشتعلة وعروق الطاقة المحفورة على المسلتين (مدمجة في شبكة واحدة)
+  const runesParts: BufferGeometry[] = [
     bakeGeometry(new TorusGeometry(6.6, 0.12, 6, 28), {
       position: [0, 1.32, 0],
       rotation: [Math.PI / 2, 0, 0]
     }),
+    bakeGeometry(new TorusGeometry(5.2, 0.08, 6, 24), {
+      position: [0, 1.4, 0],
+      rotation: [Math.PI / 2, 0, Math.PI / 6]
+    }),
     bakeGeometry(new TorusGeometry(4.65, 0.14, 6, 28), { position: [0, 7.2, 0] }),
+    bakeGeometry(new TorusGeometry(3.85, 0.09, 6, 24), { position: [0, 7.2, 0.18], rotation: [0.14, -0.14, 0] }),
     bakeGeometry(new BoxGeometry(0.24, 7.8, 0.28), { position: [-5.55, 7.6, 1.18] }),
-    bakeGeometry(new BoxGeometry(0.24, 7.8, 0.28), { position: [5.55, 7.6, 1.18] })
-  ]);
+    bakeGeometry(new BoxGeometry(0.24, 7.8, 0.28), { position: [5.55, 7.6, 1.18] }),
+    bakeGeometry(new BoxGeometry(0.24, 7.8, 0.28), { position: [-5.55, 7.6, -1.18] }),
+    bakeGeometry(new BoxGeometry(0.24, 7.8, 0.28), { position: [5.55, 7.6, -1.18] })
+  ];
+  for (let glyph = 0; glyph < 6; glyph++) {
+    const angle = (glyph / 6) * Math.PI * 2;
+    runesParts.push(
+      bakeGeometry(new ConeGeometry(0.22, 0.95, 4), {
+        position: [Math.cos(angle) * 6.55, 1.48, Math.sin(angle) * 6.55]
+      })
+    );
+  }
+  const runesGeo = fuseParts(runesParts);
   geometries.push(runesGeo);
   const runesMesh = new Mesh(runesGeo, palette.soulFlame);
   runesMesh.name = "portal-arcane-runes";
   group.add(runesMesh);
 
-  // دوامة الصدع المظلم بـ ShaderMaterial مخصص
+  // دوامة الصدع المظلم بـ ShaderMaterial مخصص مع خيوط برق أبعادية
   const vortexGeometry = new CircleGeometry(4.55, 40);
   geometries.push(vortexGeometry);
   const vortexMaterial = new ShaderMaterial({
@@ -145,16 +161,18 @@ export function createPortal(seed: number, palette: Stage2Palette, lowQuality: b
         float theta = atan(vUv.y, vUv.x);
         float spiralA = sin(theta * 5.0 - r * 11.0 + uTime * 2.8);
         float spiralB = cos(theta * 3.0 + r * 8.5 - uTime * 1.9);
+        float filamentWave = sin(theta * 8.0 + sin(r * 13.0 - uTime * 4.1) * 2.2 + uTime * 1.7);
+        float lightning = pow(clamp(filamentWave, 0.0, 1.0), 6.0) * smoothstep(0.12, 0.88, r);
         float rings = 0.5 + 0.5 * sin(r * 18.0 - uTime * 3.4);
-        float energy = clamp(0.48 + 0.32 * spiralA + 0.24 * spiralB + 0.18 * rings, 0.0, 1.4);
+        float energy = clamp(0.46 + 0.31 * spiralA + 0.23 * spiralB + 0.18 * rings + lightning * 0.55, 0.0, 1.5);
         float rim = smoothstep(0.68, 0.96, r) * (1.0 - smoothstep(0.96, 1.0, r));
-        float core = smoothstep(0.55, 0.04, r);
-        vec3 deepViolet = vec3(0.26, 0.08, 0.58);
-        vec3 arcaneMagenta = vec3(0.76, 0.24, 0.98);
-        vec3 emberGold = vec3(1.0, 0.58, 0.22);
-        vec3 col = mix(deepViolet, arcaneMagenta, energy);
-        col = mix(col, emberGold, core * 0.65 + rim * 0.85);
-        float alpha = smoothstep(1.0, 0.84, r) * clamp(0.55 + energy * 0.4, 0.0, 1.0);
+        float core = smoothstep(0.54, 0.03, r);
+        vec3 deepViolet = vec3(0.24, 0.07, 0.56);
+        vec3 arcaneMagenta = vec3(0.78, 0.25, 0.99);
+        vec3 emberGold = vec3(1.0, 0.62, 0.24);
+        vec3 col = mix(deepViolet, arcaneMagenta, clamp(energy, 0.0, 1.0));
+        col = mix(col, emberGold, clamp(core * 0.65 + rim * 0.85 + lightning * 0.45, 0.0, 1.0));
+        float alpha = smoothstep(1.0, 0.84, r) * clamp(0.56 + energy * 0.4, 0.0, 1.0);
         gl_FragColor = vec4(col * uIntensity * 1.55, alpha);
       }
     `

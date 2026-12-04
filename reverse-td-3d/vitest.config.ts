@@ -17,6 +17,8 @@ export default defineConfig({
         "src/materials/textures.ts",
         "src/entities/poseMath.ts",
         "src/entities/meshBuilder.ts",
+        "src/entities/ContactShadows.ts",
+        "src/ui/showcaseUrl.ts",
         "src/i18n/**/*.ts",
         "src/config/**/*.ts"
       ],

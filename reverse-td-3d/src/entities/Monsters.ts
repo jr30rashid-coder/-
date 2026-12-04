@@ -65,10 +65,16 @@ interface MonsterBlueprint {
   glowMaterial: Material;
 }
 
-function addShadowMesh(parent: Group, geometry: BufferGeometry, material: Material, name: string): Mesh {
+function addShadowMesh(
+  parent: Group,
+  geometry: BufferGeometry,
+  material: Material,
+  name: string,
+  castShadow = true
+): Mesh {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
-  mesh.castShadow = true;
+  mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
   parent.add(mesh);
   return mesh;
@@ -177,7 +183,7 @@ function buildMonsterRig(
   }
   const pelvisGeo = fuseParts(pelvisParts);
   geometries.push(pelvisGeo);
-  addShadowMesh(pelvis, pelvisGeo, spec.accentMaterial, `${archetype}-pelvis-mesh`);
+  addShadowMesh(pelvis, pelvisGeo, spec.accentMaterial, `${archetype}-pelvis-mesh`, false);
 
   // الجذع والصفائح الصدرية
   const torso = new Group();
@@ -210,19 +216,30 @@ function buildMonsterRig(
   geometries.push(torsoGeo);
   addShadowMesh(torso, torsoGeo, spec.bodyMaterial, `${archetype}-torso-mesh`);
 
-  // نواة متوهجة في الصدر للمدمّر والبهيموث وسيد الأرواح
+  // نواة متوهجة وشقوق طاقة كتفية مدمجة في شبكة واحدة بلا عبء استدعاء رسم إضافي
   if (archetype === "juggernaut" || archetype === "behemoth" || archetype === "necromancer") {
-    const coreGeo = bakeGeometry(new OctahedronGeometry(0.22, 0), {
-      position: [0, spec.torsoHeight * 0.62, chestWidth * 0.34],
-      scale: [1, 1.25, 0.55]
-    });
+    const coreParts: BufferGeometry[] = [
+      bakeGeometry(new OctahedronGeometry(0.24, 0), {
+        position: [0, spec.torsoHeight * 0.62, chestWidth * 0.35],
+        scale: [1.05, 1.32, 0.58]
+      }),
+      bakeGeometry(new ConeGeometry(0.085, 0.42, 5), {
+        position: [-spec.shoulderWidth * 0.88, spec.torsoHeight * 0.92, 0.06],
+        rotation: [0.18, 0, 0.52]
+      }),
+      bakeGeometry(new ConeGeometry(0.085, 0.42, 5), {
+        position: [spec.shoulderWidth * 0.88, spec.torsoHeight * 0.92, 0.06],
+        rotation: [0.18, 0, -0.52]
+      })
+    ];
+    const coreGeo = fuseParts(coreParts);
     geometries.push(coreGeo);
     const coreMesh = new Mesh(coreGeo, spec.glowMaterial);
     coreMesh.name = `${archetype}-core-glow`;
     torso.add(coreMesh);
   }
 
-  // الرأس والقرون والعيون المشتعلة
+  // الرأس والفك السفلي المسنن والقرون والعيون المشتعلة
   const head = new Group();
   head.name = `${archetype}-head`;
   head.position.set(0, spec.torsoHeight + 0.08, 0.06);
@@ -233,7 +250,9 @@ function buildMonsterRig(
       position: [0, 0.22, 0.04],
       scale: [0.95, 1.08, 1.12]
     }),
-    bakeGeometry(new BoxGeometry(0.32, 0.16, 0.28), { position: [0, 0.06, 0.12] })
+    bakeGeometry(new BoxGeometry(0.32, 0.15, 0.3), { position: [0, 0.05, 0.13] }),
+    bakeGeometry(new ConeGeometry(0.042, 0.14, 4), { position: [-0.09, 0.12, 0.27] }),
+    bakeGeometry(new ConeGeometry(0.042, 0.14, 4), { position: [0.09, 0.12, 0.27] })
   ]);
   geometries.push(skullGeo);
   addShadowMesh(head, skullGeo, spec.bodyMaterial, `${archetype}-skull`);
@@ -251,7 +270,7 @@ function buildMonsterRig(
     })
   ]);
   geometries.push(hornsGeo);
-  addShadowMesh(head, hornsGeo, spec.accentMaterial, `${archetype}-horns`);
+  addShadowMesh(head, hornsGeo, spec.accentMaterial, `${archetype}-horns`, false);
 
   const eyesGeo = fuseParts([
     bakeGeometry(new SphereGeometry(0.055, 6, 5), { position: [-0.1, 0.24, 0.28] }),
@@ -337,7 +356,7 @@ function buildMonsterRig(
     const arm = new Group();
     arm.name = `${archetype}-${side < 0 ? "left" : "right"}-arm`;
     arm.position.set(side * spec.shoulderWidth, spec.torsoHeight * 0.84, 0);
-    addShadowMesh(arm, upperArmGeo, spec.accentMaterial, `${arm.name}-upper`);
+    addShadowMesh(arm, upperArmGeo, spec.accentMaterial, `${arm.name}-upper`, false);
 
     const forearm = new Group();
     forearm.name = `${archetype}-${side < 0 ? "left" : "right"}-forearm`;
@@ -353,7 +372,7 @@ function buildMonsterRig(
       })
     ];
 
-    // مخالب أو قبضات مدرعة
+    // مخالب أو قبضات حصار مدرعة مدمجة لتقليل استدعاءات الرسم
     if (archetype === "imp" || archetype === "gargoyle") {
       for (const clawOffset of [-0.07, 0, 0.07]) {
         forearmParts.push(
@@ -363,11 +382,26 @@ function buildMonsterRig(
           })
         );
       }
+    } else if (archetype === "behemoth") {
+      forearmParts.push(
+        bakeGeometry(new BoxGeometry(0.42, 0.44, 0.48), {
+          position: [0, -spec.forearmLength - 0.06, 0.08]
+        }),
+        bakeGeometry(new ConeGeometry(0.09, 0.32, 5), {
+          position: [0, -spec.forearmLength - 0.06, 0.42],
+          rotation: [Math.PI / 2, 0, 0]
+        })
+      );
     }
 
     const forearmGeo = fuseParts(forearmParts);
     geometries.push(forearmGeo);
-    addShadowMesh(forearm, forearmGeo, spec.bodyMaterial, `${forearm.name}-mesh`);
+    addShadowMesh(
+      forearm,
+      forearmGeo,
+      archetype === "behemoth" ? palette.ironBound : spec.bodyMaterial,
+      `${forearm.name}-mesh`
+    );
 
     // أسلحة مميزة في اليد اليمنى
     if (side === 1 && archetype === "juggernaut") {
@@ -404,18 +438,6 @@ function buildMonsterRig(
       const orbMesh = new Mesh(orbGeo, palette.soulFlame);
       orbMesh.name = "necromancer-soul-orb";
       forearm.add(orbMesh);
-    } else if (archetype === "behemoth") {
-      const gauntletGeo = fuseParts([
-        bakeGeometry(new BoxGeometry(0.42, 0.44, 0.48), {
-          position: [0, -spec.forearmLength - 0.06, 0.08]
-        }),
-        bakeGeometry(new ConeGeometry(0.09, 0.32, 5), {
-          position: [0, -spec.forearmLength - 0.06, 0.42],
-          rotation: [Math.PI / 2, 0, 0]
-        })
-      ]);
-      geometries.push(gauntletGeo);
-      addShadowMesh(forearm, gauntletGeo, palette.ironBound, `behemoth-siege-fist-${side}`);
     }
 
     torso.add(arm);
@@ -443,7 +465,7 @@ function buildMonsterRig(
     const leg = new Group();
     leg.name = `${archetype}-${side < 0 ? "left" : "right"}-leg`;
     leg.position.set(side * spec.hipWidth, -0.06, 0);
-    addShadowMesh(leg, thighGeo, spec.bodyMaterial, `${leg.name}-thigh`);
+    addShadowMesh(leg, thighGeo, spec.bodyMaterial, `${leg.name}-thigh`, false);
 
     const shin = new Group();
     shin.name = `${archetype}-${side < 0 ? "left" : "right"}-shin`;
@@ -543,6 +565,10 @@ export function createMonsters(seed: number, palette: Stage2Palette): MonstersBu
     rigs,
     geometries,
     update(elapsedSeconds: number, state: ActorAnimState): void {
+      const surge = state === "attack" ? 1.24 : state === "hit" ? 0.78 : 1;
+      const pulse = 0.92 + Math.sin(elapsedSeconds * 3.8) * 0.14;
+      palette.abyssalEye.emissiveIntensity = 2.8 * surge * pulse;
+      palette.magmaCore.emissiveIntensity = 3.2 * surge * pulse;
       for (const rig of rigs) {
         computeMonsterPose(rig.archetype, state, elapsedSeconds, rig.phaseOffset, scratchPose);
         applyMonsterPose(rig, scratchPose);

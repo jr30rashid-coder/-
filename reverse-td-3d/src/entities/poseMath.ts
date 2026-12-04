@@ -9,11 +9,13 @@ export type TowerArchetype = (typeof TOWER_ARCHETYPES)[number];
 
 export const ACTOR_ANIM_STATES = ["idle", "march", "attack", "hit"] as const;
 export type ActorAnimState = (typeof ACTOR_ANIM_STATES)[number];
-export type AnimSelection = ActorAnimState | "cycle";
+export const ANIM_SELECTIONS = ["idle", "march", "attack", "hit", "cycle"] as const;
+export type AnimSelection = (typeof ANIM_SELECTIONS)[number];
 
 export const DAMAGE_STATES = ["intact", "damaged", "critical", "destroyed"] as const;
 export type DamageState = (typeof DAMAGE_STATES)[number];
-export type DamageSelection = DamageState | "cycle";
+export const DAMAGE_SELECTIONS = ["intact", "damaged", "critical", "destroyed", "cycle"] as const;
+export type DamageSelection = (typeof DAMAGE_SELECTIONS)[number];
 
 export const PORTAL_STATES = ["surging", "awakening", "unstable", "dormant"] as const;
 export type PortalState = (typeof PORTAL_STATES)[number];

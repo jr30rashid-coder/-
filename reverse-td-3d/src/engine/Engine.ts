@@ -1,4 +1,5 @@
 import {
+  Color,
   FogExp2,
   PerspectiveCamera,
   PMREMGenerator,
@@ -14,6 +15,7 @@ import {
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { CameraRig, type CameraMode } from "../camera/CameraRig";
 import { getQualitySettings, sceneConfig, type QualityLevel, type QualitySettings } from "../config/scene";
+import { createContactShadows, type ContactShadowAnchor, type ContactShadowsBundle } from "../entities/ContactShadows";
 import { createMonsters, type MonstersBundle } from "../entities/Monsters";
 import { createPaladins, type PaladinsBundle } from "../entities/Paladins";
 import {
@@ -109,6 +111,7 @@ export class Engine {
   private readonly portal: PortalBundle;
   private readonly monsters: MonstersBundle;
   private readonly paladins: PaladinsBundle;
+  private readonly contactShadows: ContactShadowsBundle;
   private readonly towers: TowersBundle;
   private readonly sandGeometry: BufferGeometry;
   private readonly sandMaterial: Material;
@@ -139,6 +142,7 @@ export class Engine {
     portal: PortalBundle,
     monsters: MonstersBundle,
     paladins: PaladinsBundle,
+    contactShadows: ContactShadowsBundle,
     towers: TowersBundle,
     sandGeometry: BufferGeometry,
     sandMaterial: Material,
@@ -157,6 +161,7 @@ export class Engine {
     this.portal = portal;
     this.monsters = monsters;
     this.paladins = paladins;
+    this.contactShadows = contactShadows;
     this.towers = towers;
     this.sandGeometry = sandGeometry;
     this.sandMaterial = sandMaterial;
@@ -269,8 +274,32 @@ export class Engine {
     const portal = createPortal(sceneConfig.seed, palette, lowQuality);
     const monsters = createMonsters(sceneConfig.seed, palette);
     const paladins = createPaladins(sceneConfig.seed, palette);
+    const shadowAnchors: ContactShadowAnchor[] = [
+      ...monsters.rigs.map((rig) => ({
+        root: rig.root,
+        pelvis: rig.pelvis,
+        basePelvisY: rig.basePelvisY,
+        baseRadius:
+          rig.archetype === "behemoth"
+            ? 1.95
+            : rig.archetype === "juggernaut"
+              ? 1.55
+              : rig.archetype === "gargoyle"
+                ? 1.35
+                : 1.15,
+        tint: new Color(0x0b0614)
+      })),
+      ...paladins.rigs.map((rig) => ({
+        root: rig.root,
+        pelvis: rig.pelvis,
+        basePelvisY: rig.basePelvisY,
+        baseRadius: rig.rank === "archmarshal" ? 1.25 : 1.12,
+        tint: new Color(0x0d1118)
+      }))
+    ];
+    const contactShadows = createContactShadows(shadowAnchors);
     const towers = createTowers(sceneConfig.seed, library, palette);
-    scene.add(fortress.group, portal.group, monsters.group, paladins.group, towers.group);
+    scene.add(fortress.group, portal.group, monsters.group, paladins.group, contactShadows.mesh, towers.group);
 
     const engine = new Engine(
       options,
@@ -286,6 +315,7 @@ export class Engine {
       portal,
       monsters,
       paladins,
+      contactShadows,
       towers,
       sand.geometry,
       sand.material as Material,
@@ -298,6 +328,7 @@ export class Engine {
       { geometries: portal.geometries, materials: portal.materials },
       { geometries: monsters.geometries },
       { geometries: paladins.geometries },
+      { geometries: contactShadows.geometries, materials: contactShadows.materials },
       { geometries: towers.geometries, materials: towers.materials },
       {
         geometries: [terrain.geometry, terrain.roadGeometry],
@@ -419,6 +450,7 @@ export class Engine {
     this.portal.update(elapsedSeconds, portalState);
     this.monsters.update(elapsedSeconds, activeAnim);
     this.paladins.update(elapsedSeconds, activeAnim);
+    this.contactShadows.update();
     this.towers.update(elapsedSeconds, activeDamage);
     this.fortress.update(elapsedSeconds, activeDamage);
   }

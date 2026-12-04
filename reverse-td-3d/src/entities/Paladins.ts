@@ -47,18 +47,15 @@ export interface PaladinsBundle {
 
 interface RankGeometries {
   pelvis: BufferGeometry;
-  tabard: BufferGeometry;
   cuirass: BufferGeometry;
-  trim: BufferGeometry;
+  trim: BufferGeometry | null;
   helm: BufferGeometry;
-  crest: BufferGeometry;
   cape: BufferGeometry;
   upperArm: BufferGeometry;
-  leftForearm: BufferGeometry;
+  leftForearmWithBoss: BufferGeometry;
   rightForearmArmed: BufferGeometry;
   shieldBody: BufferGeometry;
-  shieldBoss: BufferGeometry;
-  weaponGold: BufferGeometry;
+  weaponGold: BufferGeometry | null;
   thigh: BufferGeometry;
   shin: BufferGeometry;
 }
@@ -79,44 +76,43 @@ function addPartMesh(
 }
 
 function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): RankGeometries {
-  const pelvis = bakeGeometry(new BoxGeometry(0.56, 0.28, 0.36), { position: [0, 0, 0] });
-  const tabard = fuseParts([
+  const pelvis = fuseParts([
+    bakeGeometry(new BoxGeometry(0.56, 0.28, 0.36), { position: [0, 0, 0] }),
     bakeGeometry(new BoxGeometry(0.46, 0.62, 0.08), { position: [0, -0.34, 0.2], rotation: [-0.08, 0, 0] }),
     bakeGeometry(new BoxGeometry(0.46, 0.56, 0.08), { position: [0, -0.32, -0.2], rotation: [0.08, 0, 0] })
   ]);
 
-  const cuirass = fuseParts([
+  const cuirassParts: BufferGeometry[] = [
     bakeGeometry(new CylinderGeometry(0.38, 0.31, 0.92, 8), { position: [0, 0.48, 0], scale: [1.18, 1, 0.85] }),
     bakeGeometry(new SphereGeometry(0.24, 8, 6), { position: [-0.48, 0.84, 0], scale: [1.1, 0.85, 1.05] }),
-    bakeGeometry(new SphereGeometry(0.24, 8, 6), { position: [0.48, 0.84, 0], scale: [1.1, 0.85, 1.05] })
-  ]);
-
-  const trim = fuseParts([
-    bakeGeometry(new BoxGeometry(0.34, 0.34, 0.08), {
-      position: [0, 0.56, 0.31],
-      rotation: [0, 0, Math.PI / 4]
-    }),
+    bakeGeometry(new SphereGeometry(0.24, 8, 6), { position: [0.48, 0.84, 0], scale: [1.1, 0.85, 1.05] }),
     bakeGeometry(new BoxGeometry(1.06, 0.1, 0.42), { position: [0, 0.88, 0] })
-  ]);
+  ];
+  const cuirass = fuseParts(cuirassParts);
 
-  const helm = fuseParts([
+  const trim =
+    rank === "archmarshal"
+      ? bakeGeometry(new BoxGeometry(0.36, 0.36, 0.09), {
+          position: [0, 0.56, 0.31],
+          rotation: [0, 0, Math.PI / 4]
+        })
+      : null;
+
+  const helmParts: BufferGeometry[] = [
     bakeGeometry(new CylinderGeometry(0.21, 0.23, 0.38, 8), { position: [0, 0.2, 0] }),
     bakeGeometry(new SphereGeometry(0.22, 8, 6), { position: [0, 0.34, 0] }),
-    bakeGeometry(new BoxGeometry(0.28, 0.14, 0.14), { position: [0, 0.18, 0.18] })
-  ]);
-
-  const crestParts: BufferGeometry[] = [
+    bakeGeometry(new BoxGeometry(0.28, 0.14, 0.14), { position: [0, 0.18, 0.18] }),
     bakeGeometry(new BoxGeometry(0.08, 0.18, 0.42), { position: [0, 0.48, -0.02] })
   ];
   if (rank === "archmarshal" || rank === "templar") {
-    crestParts.push(
+    helmParts.push(
       bakeGeometry(new ConeGeometry(0.12, rank === "archmarshal" ? 0.52 : 0.34, 6), {
         position: [0, 0.58, -0.14],
         rotation: [-0.55, 0, 0]
       })
     );
   }
-  const crest = fuseParts(crestParts);
+  const helm = fuseParts(helmParts);
 
   const capeHeight = rank === "archmarshal" ? 1.48 : rank === "templar" ? 1.32 : 1.05;
   const cape = bakeGeometry(new BoxGeometry(0.84, capeHeight, 0.06), {
@@ -125,10 +121,6 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
   });
 
   const upperArm = bakeGeometry(new CylinderGeometry(0.12, 0.1, 0.52, 7), { position: [0, -0.26, 0] });
-  const leftForearm = fuseParts([
-    bakeGeometry(new CylinderGeometry(0.11, 0.12, 0.5, 7), { position: [0, -0.25, 0] }),
-    bakeGeometry(new BoxGeometry(0.18, 0.18, 0.2), { position: [0, -0.5, 0.03] })
-  ]);
 
   // الدرع بحسب الرتبة: درع برجي لفرسان الهيكل، ودرع الفرسان للطليعة، وترس شمسي للقائد
   const shieldWidth = rank === "templar" ? 0.72 : rank === "vanguard" ? 0.64 : 0.54;
@@ -143,7 +135,11 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
       scale: [1, 1, 0.22]
     })
   ]);
-  const shieldBoss = fuseParts([
+
+  // دمج الساعد الأيسر مع قبة الدرع وحافته المعدنية لتقليص استدعاءات الرسم
+  const leftForearmWithBoss = fuseParts([
+    bakeGeometry(new CylinderGeometry(0.11, 0.12, 0.5, 7), { position: [0, -0.25, 0] }),
+    bakeGeometry(new BoxGeometry(0.18, 0.18, 0.2), { position: [0, -0.5, 0.03] }),
     bakeGeometry(new SphereGeometry(0.13, 8, 6), {
       position: [-0.14, -0.32, 0.28],
       scale: [1, 1, 0.45]
@@ -155,7 +151,7 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
 
   // السلاح بحسب الرتبة: سيف عريض، أو مطرد طويل، أو مطرقة حرب مذهبة
   let weaponSteel: BufferGeometry;
-  let weaponGold: BufferGeometry;
+  let weaponGold: BufferGeometry | null = null;
   if (rank === "templar") {
     weaponSteel = fuseParts([
       bakeGeometry(new CylinderGeometry(0.035, 0.04, 2.05, 6), {
@@ -168,12 +164,12 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
       }),
       bakeGeometry(new BoxGeometry(0.06, 0.38, 0.26), {
         position: [0, -0.28, 1.38]
+      }),
+      bakeGeometry(new CylinderGeometry(0.065, 0.065, 0.22, 6), {
+        position: [0, -0.46, 1.38],
+        rotation: [Math.PI / 2, 0, 0]
       })
     ]);
-    weaponGold = bakeGeometry(new CylinderGeometry(0.065, 0.065, 0.22, 6), {
-      position: [0, -0.46, 1.38],
-      rotation: [Math.PI / 2, 0, 0]
-    });
   } else if (rank === "archmarshal") {
     weaponSteel = fuseParts([
       bakeGeometry(new CylinderGeometry(0.04, 0.045, 1.42, 6), {
@@ -198,9 +194,7 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
         position: [0, -0.48, 1.38],
         rotation: [Math.PI / 2, Math.PI / 4, 0],
         scale: [0.45, 1, 1]
-      })
-    ]);
-    weaponGold = fuseParts([
+      }),
       bakeGeometry(new BoxGeometry(0.32, 0.08, 0.09), { position: [0, -0.48, 0.16] }),
       bakeGeometry(new SphereGeometry(0.065, 6, 5), { position: [0, -0.48, -0.08] })
     ]);
@@ -218,38 +212,32 @@ function createRankGeometries(rank: PaladinRank, geometries: BufferGeometry[]): 
     bakeGeometry(new BoxGeometry(0.2, 0.13, 0.34), { position: [0, -0.52, 0.07] })
   ]);
 
-  const created = [
+  const created: BufferGeometry[] = [
     pelvis,
-    tabard,
     cuirass,
-    trim,
     helm,
-    crest,
     cape,
     upperArm,
-    leftForearm,
+    leftForearmWithBoss,
     rightForearmArmed,
     shieldBody,
-    shieldBoss,
-    weaponGold,
     thigh,
     shin
   ];
+  if (trim) created.push(trim);
+  if (weaponGold) created.push(weaponGold);
   geometries.push(...created);
 
   return {
     pelvis,
-    tabard,
     cuirass,
     trim,
     helm,
-    crest,
     cape,
     upperArm,
-    leftForearm,
+    leftForearmWithBoss,
     rightForearmArmed,
     shieldBody,
-    shieldBoss,
     weaponGold,
     thigh,
     shin
@@ -270,20 +258,20 @@ function instantiatePaladin(
   const basePelvisY = 1.14;
   const pelvis = new Group();
   pelvis.position.set(0, basePelvisY, 0);
-  addPartMesh(pelvis, geo.pelvis, palette.steelPlate, `${rank}-pelvis`, false);
-  addPartMesh(pelvis, geo.tabard, palette.sunTabard, `${rank}-tabard`, false);
+  addPartMesh(pelvis, geo.pelvis, palette.sunTabard, `${rank}-pelvis-tabard`, false);
   root.add(pelvis);
 
   const torso = new Group();
   torso.position.set(0, 0.12, 0);
   addPartMesh(torso, geo.cuirass, palette.steelPlate, `${rank}-cuirass`, true);
-  addPartMesh(torso, geo.trim, palette.gildedTrim, `${rank}-trim`, false);
+  if (geo.trim) {
+    addPartMesh(torso, geo.trim, palette.gildedTrim, `${rank}-trim`, false);
+  }
   pelvis.add(torso);
 
   const head = new Group();
   head.position.set(0, 0.96, 0);
-  addPartMesh(head, geo.helm, palette.steelPlate, `${rank}-helm`, true);
-  addPartMesh(head, geo.crest, palette.gildedTrim, `${rank}-crest`, false);
+  addPartMesh(head, geo.helm, rank === "archmarshal" ? palette.gildedTrim : palette.steelPlate, `${rank}-helm`, true);
   torso.add(head);
 
   const cape = new Group();
@@ -296,9 +284,8 @@ function instantiatePaladin(
   addPartMesh(leftArm, geo.upperArm, palette.steelPlate, `${rank}-left-arm`, false);
   const leftForearm = new Group();
   leftForearm.position.set(0, -0.52, 0);
-  addPartMesh(leftForearm, geo.leftForearm, palette.steelPlate, `${rank}-left-forearm`, false);
+  addPartMesh(leftForearm, geo.leftForearmWithBoss, palette.steelPlate, `${rank}-left-forearm`, false);
   addPartMesh(leftForearm, geo.shieldBody, palette.sunTabard, `${rank}-shield`, true);
-  addPartMesh(leftForearm, geo.shieldBoss, palette.gildedTrim, `${rank}-shield-boss`, false);
   leftArm.add(leftForearm);
   torso.add(leftArm);
 
@@ -308,25 +295,27 @@ function instantiatePaladin(
   const rightForearm = new Group();
   rightForearm.position.set(0, -0.52, 0);
   addPartMesh(rightForearm, geo.rightForearmArmed, palette.steelPlate, `${rank}-right-forearm-armed`, true);
-  addPartMesh(rightForearm, geo.weaponGold, palette.gildedTrim, `${rank}-weapon-hilt`, false);
+  if (geo.weaponGold) {
+    addPartMesh(rightForearm, geo.weaponGold, palette.gildedTrim, `${rank}-weapon-hilt`, false);
+  }
   rightArm.add(rightForearm);
   torso.add(rightArm);
 
   const leftLeg = new Group();
   leftLeg.position.set(-0.22, -0.06, 0);
-  addPartMesh(leftLeg, geo.thigh, palette.steelPlate, `${rank}-left-thigh`, true);
+  addPartMesh(leftLeg, geo.thigh, palette.steelPlate, `${rank}-left-thigh`, false);
   const leftShin = new Group();
   leftShin.position.set(0, -0.58, 0);
-  addPartMesh(leftShin, geo.shin, palette.steelPlate, `${rank}-left-shin`, false);
+  addPartMesh(leftShin, geo.shin, palette.steelPlate, `${rank}-left-shin`, true);
   leftLeg.add(leftShin);
   pelvis.add(leftLeg);
 
   const rightLeg = new Group();
   rightLeg.position.set(0.22, -0.06, 0);
-  addPartMesh(rightLeg, geo.thigh, palette.steelPlate, `${rank}-right-thigh`, true);
+  addPartMesh(rightLeg, geo.thigh, palette.steelPlate, `${rank}-right-thigh`, false);
   const rightShin = new Group();
   rightShin.position.set(0, -0.58, 0);
-  addPartMesh(rightShin, geo.shin, palette.steelPlate, `${rank}-right-shin`, false);
+  addPartMesh(rightShin, geo.shin, palette.steelPlate, `${rank}-right-shin`, true);
   rightLeg.add(rightShin);
   pelvis.add(rightLeg);
 
