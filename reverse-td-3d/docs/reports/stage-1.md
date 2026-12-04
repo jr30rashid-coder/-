@@ -3,7 +3,7 @@
 **Project:** الهجوم المعاكس: سادة الظلام / Reverse Assault: Lords of Darkness
 **Date:** 2026-12-04
 **Version:** `1.0.0-stage1`
-**Status:** awaiting user approval; Stage 2 has not started
+**Status:** blocked by GitHub repository-creation permission; Stage 2 has not started
 
 ## Scope delivered
 
@@ -23,8 +23,8 @@
 - Desktop metrics: [stage-1-metrics.json](stage-1-metrics.json)
 - Mobile metrics: [stage-1-metrics-mobile.json](stage-1-metrics-mobile.json)
 - Cinematic timing: [desktop](stage-1-cinematic-desktop-chromium.json) / [mobile](stage-1-cinematic-mobile-chromium.json)
-- CI run: pending repository synchronization
-- Codespaces validation: pending repository synchronization
+- CI run: blocked because the connected GitHub token cannot create the requested private repository
+- Codespaces validation: blocked for the same reason
 
 ![Stage 1 scene](../screenshots/stage-1-scene.png)
 
@@ -76,6 +76,12 @@ These FPS values are software-rendered sandbox measurements, not real-device evi
 - Stage 4: complete UI, procedural spatial audio, versioned saves, 6×5 upgrades, achievements and fail-safe ad abstraction.
 - Stage 5: real-device optimization, Lighthouse, deployment and approved enhancements.
 
+## GitHub permission blocker
+
+`gh repo create reverse-td-3d --private` failed with `GraphQL: Resource not accessible by integration (createRepository)`. The current token can push to the existing session repository but cannot create a new repository. Therefore a real CI run and Codespaces validation cannot be produced honestly.
+
+**Required user action:** create an empty private repository named `reverse-td-3d` under `jr30rashid-coder` with no initial README/gitignore, then grant this Arena GitHub connection access to it, or reconnect GitHub with repository-creation permission. After that, the existing local project can be pushed to that repository and the required CI/Codespaces evidence can be run.
+
 ## Gate decision
 
-Local implementation and browser evidence are complete. After green CI and Codespaces validation are attached, the project is ready for the user's Stage 1 approval decision. Stage 2 will not begin without that approval.
+Local implementation and browser evidence are complete, but the required remote repository, CI and Codespaces evidence are blocked by the permission above. Stage 1 is not presented as fully closed, and Stage 2 will not begin without the required repository access and the user's approval.
