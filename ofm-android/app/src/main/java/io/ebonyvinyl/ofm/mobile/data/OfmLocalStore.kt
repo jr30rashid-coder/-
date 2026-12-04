@@ -42,6 +42,25 @@ class OfmLocalStore(private val context: Context) {
     private val rng = SecureRandom()
     private val ioLock = Any()
 
+    /**
+     * Number of stored secrets that carried an `enc:v1:` envelope but could not be decrypted
+     * (e.g. the AndroidKeyStore master key was invalidated after a lock-screen change or a
+     * cross-device restore). The ViewModel surfaces this so the user can re-enter keys instead
+     * of silently losing them.
+     */
+    @Volatile
+    var lastSecretDecryptFailures: Int = 0
+        private set
+
+    private fun decryptSecret(stored: String): String {
+        if (stored.isBlank()) return ""
+        val plain = OfmSecretVault.decrypt(stored)
+        if (plain.isEmpty() && OfmSecretVault.isEncryptedEnvelope(stored)) {
+            lastSecretDecryptFailures += 1
+        }
+        return plain
+    }
+
     fun mintKey(prefix: String = "ofm"): String {
         val bytes = ByteArray(24).also { rng.nextBytes(it) }
         val encoded = Base64.encodeToString(
@@ -88,8 +107,8 @@ class OfmLocalStore(private val context: Context) {
         val raw = readJsonObject(settingsFile)
         val storedGw = raw?.optString("gatewayKey", "").orEmpty()
         val storedLan = raw?.optString("lanKey", "").orEmpty()
-        val gwKey = OfmSecretVault.decrypt(storedGw).takeIf { it.isNotBlank() } ?: mintKey("ofm")
-        val lanKey = OfmSecretVault.decrypt(storedLan).takeIf { it.isNotBlank() } ?: mintKey("ofm-lan")
+        val gwKey = decryptSecret(storedGw).takeIf { it.isNotBlank() } ?: mintKey("ofm")
+        val lanKey = decryptSecret(storedLan).takeIf { it.isNotBlank() } ?: mintKey("ofm-lan")
         val needsSecretMigration = raw != null && (
             !OfmSecretVault.isEncryptedEnvelope(storedGw) ||
                 !OfmSecretVault.isEncryptedEnvelope(storedLan)
@@ -179,7 +198,7 @@ class OfmLocalStore(private val context: Context) {
             }
             base.copy(
                 customBaseUrl = override.optString("customBaseUrl", ""),
-                apiKey = OfmSecretVault.decrypt(rawKey),
+                apiKey = decryptSecret(rawKey),
                 enabled = override.optBoolean("enabled", false),
                 discoveredModelIds = disc
             )
@@ -211,7 +230,7 @@ class OfmLocalStore(private val context: Context) {
                         name = c.optString("name", id),
                         baseUrl = c.optString("baseUrl", ""),
                         customBaseUrl = c.optString("customBaseUrl", ""),
-                        apiKey = OfmSecretVault.decrypt(rawKey),
+                        apiKey = decryptSecret(rawKey),
                         enabled = c.optBoolean("enabled", true),
                         format = c.optString("format", "openai-chat"),
                         notes = "Custom OpenAI/Anthropic provider",
@@ -477,7 +496,7 @@ class OfmLocalStore(private val context: Context) {
                     if (rawVal.isNotBlank() && !OfmSecretVault.isEncryptedEnvelope(rawVal)) {
                         migratedSecrets = true
                     }
-                    secMap[k] = OfmSecretVault.decrypt(rawVal)
+                    secMap[k] = decryptSecret(rawVal)
                 }
             }
             base.copy(
@@ -517,7 +536,7 @@ class OfmLocalStore(private val context: Context) {
                         if (rawVal.isNotBlank() && !OfmSecretVault.isEncryptedEnvelope(rawVal)) {
                             migratedSecrets = true
                         }
-                        secMap[k] = OfmSecretVault.decrypt(rawVal)
+                        secMap[k] = decryptSecret(rawVal)
                     }
                 }
                 val secKeysArr = c.optJSONArray("secretKeys") ?: JSONArray()

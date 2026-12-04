@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "**"
+    tags:
+      - "ofm-mobile-v*"
     paths:
       - "ofm-android/**"
       - ".github/workflows/build-ofm-android.yml"
@@ -16,7 +18,7 @@ jobs:
   build-apk:
     name: Build, Launcher-Verify & Release OFM APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -33,19 +35,56 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Verify Persistent PKCS12 Keystore
+      - name: Determine publish policy
+        run: |
+          # Only a release TAG or a manual run on a tag may publish an official release.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "CAN_PUBLISH=true" >> "$GITHUB_ENV"
+          else
+            echo "CAN_PUBLISH=false" >> "$GITHUB_ENV"
+          fi
+          echo "Publish allowed: $(cat "$GITHUB_ENV" | grep CAN_PUBLISH)"
+
+      - name: Restore release keystore from GitHub secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.OFM_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.OFM_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.OFM_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OFM_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64}" ] || [ -z "${STORE_PASSWORD}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::warning title=UnsignedBuild::Release signing secrets are not configured. The APK will be signed with an ephemeral CI key and NOT published."
+            echo "HAS_RELEASE_KEY=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "::add-mask::${STORE_PASSWORD}"
+          echo "::add-mask::${KEY_PASSWORD}"
+          KS_PATH="${RUNNER_TEMP}/ofm-release.p12"
+          printf '%s' "${KEYSTORE_B64}" | base64 --decode > "${KS_PATH}"
+          chmod 600 "${KS_PATH}"
+          {
+            echo "HAS_RELEASE_KEY=true"
+            echo "OFM_KEYSTORE_PATH=${KS_PATH}"
+            echo "OFM_STORE_PASSWORD=${STORE_PASSWORD}"
+            echo "OFM_KEY_PASSWORD=${KEY_PASSWORD}"
+            echo "OFM_KEY_ALIAS=${KEY_ALIAS:-ofmkey}"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify release keystore
+        if: env.HAS_RELEASE_KEY == 'true'
         run: |
           keytool -list -v \
-            -keystore ofm-android/keystore/ofm-release.p12 \
+            -keystore "$OFM_KEYSTORE_PATH" \
             -storetype PKCS12 \
-            -storepass ofmandroid123
+            -storepass "$OFM_STORE_PASSWORD" | grep -E "Alias name|Valid from|SHA256:" | head -5
 
-      - name: Run Unit Tests & Assemble Release APK
+      - name: Run Unit Tests & Assemble Release APK (R8 enabled)
         run: |
           set +e
           gradle -p ofm-android testDebugUnitTest assembleRelease --no-daemon > /tmp/gradle-build.log 2>&1
           RC=$?
-          cat /tmp/gradle-build.log
+          tail -n 120 /tmp/gradle-build.log
           if [ $RC -ne 0 ]; then
             ERR_SUMMARY=$(grep -E "(^e: |FAILED|AssertionError|Exception:|Error:)" /tmp/gradle-build.log | head -n 12 | tr '\n' ' | ')
             echo "::error title=GradleBuildError::$ERR_SUMMARY"
@@ -54,55 +93,82 @@ jobs:
 
       - name: Sign (V1+V2+V3) & Verify Launchable Activity Badging
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p dist-apk
           APK_SRC=$(find ofm-android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Found built APK: $APK_SRC"
-
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
 
+          if [ "${HAS_RELEASE_KEY}" = "true" ]; then
+            KS_PATH="$OFM_KEYSTORE_PATH"
+            KS_PASS="$OFM_STORE_PASSWORD"
+            KEY_PASS="$OFM_KEY_PASSWORD"
+            KEY_ALIAS="${OFM_KEY_ALIAS:-ofmkey}"
+          else
+            # Ephemeral CI-only signing key so the emulator can install the APK.
+            KS_PATH="${RUNNER_TEMP}/ci-ephemeral.p12"
+            KS_PASS=$(openssl rand -hex 16)
+            KEY_PASS="$KS_PASS"
+            KEY_ALIAS="cikey"
+            keytool -genkeypair -keystore "$KS_PATH" -storetype PKCS12 \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 30 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=OFM CI Ephemeral,O=Ebony Vinyl,C=QA"
+          fi
+
           "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks ofm-android/keystore/ofm-release.p12 \
+            --ks "$KS_PATH" \
             --ks-type PKCS12 \
-            --ks-pass pass:ofmandroid123 \
-            --ks-key-alias ofmkey \
-            --key-pass pass:ofmandroid123 \
+            --ks-pass "pass:${KS_PASS}" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:${KEY_PASS}" \
             --min-sdk-version 21 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out dist-apk/OurFreeModel-Android-v2.9.8.apk \
+            --out dist-apk/OurFreeModel-Android-v2.9.9.apk \
             "$APK_SRC"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.8.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.9.apk
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.8.apk)
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.9.apk)
           echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
+          echo "$SIGN_OUT" | grep -i "Signer #1 certificate SHA-256 digest" || true
+          ls -lh dist-apk/
 
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.8.apk)
+      - name: Verify manifest, package id and version
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.9.apk)
+          echo "$BADGING" | head -3
+          echo "$BADGING" | grep -q "package: name='io.ebonyvinyl.ofm.mobile' versionCode='20909' versionName='2.9.9'"
           LAUNCHABLE_LINE=$(echo "$BADGING" | grep "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'")
           echo "::notice title=LaunchableActivityVerified::$LAUNCHABLE_LINE"
-
-          "$BUILD_TOOLS_DIR/aapt" dump badging dist-apk/OurFreeModel-Android-v2.9.8.apk | grep -q "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'"
-
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.8.apk > dist-apk/SHA256SUMS.txt
-          ls -lh dist-apk/
+          echo "$BADGING" | grep -q "android:allowBackup='false'" || echo "::warning title=BackupFlag::allowBackup flag not visible in badging output"
 
       - name: Unpack Signed APK into Review ZIP
         run: |
-          UNPACK_DIR=dist-apk/unpacked-v2.9.8
+          set -euo pipefail
+          UNPACK_DIR=dist-apk/unpacked-v2.9.9
           rm -rf "$UNPACK_DIR"
           mkdir -p "$UNPACK_DIR"
-          unzip -q -o dist-apk/OurFreeModel-Android-v2.9.8.apk -d "$UNPACK_DIR"
-          ( cd "$UNPACK_DIR" && zip -q -r ../OurFreeModel-Android-v2.9.8-unpacked.zip . )
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip > dist-apk/SHA256SUMS-unpacked.txt
-          echo "=== Unpacked APK review archive (first 25 entries) ==="
-          unzip -l dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip | head -25
-          echo "=== Totals ==="
-          unzip -l dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip | tail -3
+          unzip -q -o dist-apk/OurFreeModel-Android-v2.9.9.apk -d "$UNPACK_DIR"
+          ( cd "$UNPACK_DIR" && zip -q -r ../OurFreeModel-Android-v2.9.9-unpacked.zip . )
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip > dist-apk/SHA256SUMS-unpacked.txt
+          unzip -l dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip | head -20
+          ls -lh dist-apk/
+
+      - name: Package source archive (no keystore, no build output)
+        run: |
+          set -euo pipefail
+          git archive --format=zip --prefix="OurFreeModel-source-v2.9.9/" \
+            -o dist-apk/OurFreeModel-source-v2.9.9.zip HEAD ofm-android
+          sha256sum dist-apk/*.apk dist-apk/*.zip > dist-apk/SHA256SUMS.txt
+          cat dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
 
       - name: Enable KVM for Hardware-Accelerated Android Emulator
@@ -121,51 +187,65 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash ofm-android/ci-emulator-test.sh
 
-      - name: Upload Ready-to-Install APK Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.8-APK
+          name: OurFreeModel-Android-v2.9.9-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.8.apk
-            dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip
+            dist-apk/OurFreeModel-Android-v2.9.9.apk
+            dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip
+            dist-apk/OurFreeModel-source-v2.9.9.zip
             dist-apk/SHA256SUMS.txt
             dist-apk/SHA256SUMS-unpacked.txt
           if-no-files-found: error
 
-      - name: Publish Verified APK Release
+      - name: Publish Verified APK Release (tag / manual only, release key required)
+        if: env.CAN_PUBLISH == 'true' && env.HAS_RELEASE_KEY == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="ofm-mobile-v2.9.8"
-          TITLE="OFM — نماذجنا المجانية v2.9.8 (تصليب أمني شامل: تشفير KeyStore AES-256، حماية البوابة من DNS Rebinding، وتصليب استيراد .tgz)"
+          set -euo pipefail
+          TAG="ofm-mobile-v2.9.9"
+          TITLE="OFM — نماذجنا المجانية v2.9.9 (تصليب سلسلة الإصدار: مفتاح توقيع جديد، R8، نشر بالوسم فقط)"
           NOTES=$(printf '%s\n' \
             "✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` وتوقيع V1+V2+V3 ومحاكي أندرويد 14 الحقيقي." \
             "" \
-            "### 🔐 تصليب الأمان في \`v2.9.8\`:" \
-            "1. **تشفير الأسرار محلياً عبر \`Android KeyStore\` (AES-256-GCM):** مفاتيح \`gatewayKey\` و \`lanKey\` ومفاتيح المزودين وأسرار الملحقات تُخزَّن الآن مغلّفة بصيغة \`enc:v1:<iv>:<ct>\` بدل النص الصريح، مع ترحيل تلقائي للمفاتيح القديمة عند أول تشغيل." \
-            "2. **تعطيل النسخ الاحتياطي:** \`android:allowBackup=\"false\"\` مع قواعد \`backup_rules\` و \`data_extraction_rules\` تستثني مخزن الإعدادات بالكامل." \
-            "3. **تحصين بوابة API المحلية (\`/v1\`):** توثيق fail-closed بمقارنة SHA-256 ثابتة الزمن (لا تجاوز عند مفتاح فارغ)، ورفض هجمات DNS-Rebinding عبر فحص ترويسة \`Host\` (403)، وCORS مقصور على \`localhost\`/\`127.0.0.1\` فقط، وحدود صارمة \`32 KB\` للترويسات و \`4 MB\` للجسم (413)، و\`16\` اتصالاً متزامناً (503)، و\`X-Content-Type-Options: nosniff\`." \
-            "4. **تصليب مستورد \`.tgz\`:** قراءة محدودة (32 MB مضغوط / 96 MB بعد فك الضغط / 16 MB للمدخل)، ورفض مسارات tar المتسللة (\`../\`)، والتحقق من صلاحية معرّف الملحق قبل التثبيت." \
-            "5. **منع SSRF وروابط الخطر:** رفض عناوين المزودين غير الآمنة (\`http\` العامة، \`javascript:\`، \`file://\`، الاعتماد المضمن \`user:pass@\`)، وفحص الوكيل (Proxy) fail-closed دون اتصال مباشر صامت، وقصر فتح روابط المتصفح على \`https\` الموثوقة (Copilot Device OAuth)." \
-            "6. **إخفاء المفاتيح في الواجهة:** مفاتيح البوابة المحلية والشبكة تُعرض مقنّعة افتراضياً مع زر إظهار/إخفاء، وإزالة إذن \`INSTALL_SHORTCUT\` غير المستخدم." \
+            "### 🔐 أمن سلسلة الإصدار في \`v2.9.9\`:" \
+            "1. **مفتاح توقيع جديد (Rotated):** أُزيل مفتاح الإصدار القديم \`ofm-release.p12\` وكلمة مروره من المستودع نهائياً. التوقيع يعتمد الآن على GitHub Secrets فقط (\`OFM_KEYSTORE_BASE64\`, \`OFM_STORE_PASSWORD\`, \`OFM_KEY_PASSWORD\`, \`OFM_KEY_ALIAS\`)، وإذا غابت الأسرار يُبنى APK موقّعاً بمفتاح مؤقت **ولا يُنشر**." \
+            "2. **النشر بالوسم فقط:** لم يبقَ أي دفعة على فرع عادي قادرة على استبدال الـ APK الرسمي؛ النشر يحدث عند دفع وسم \`ofm-mobile-v*\` أو تشغيل يدوي فقط." \
+            "3. **تفعيل R8:** \`isMinifyEnabled\` و\`isShrinkResources\` مع قواعد keep محافظة — تقليص الحجم وإخفاء الأسماء." \
+            "4. **تحقق تكامل باندل الملحقات:** يُتحقق من SHA-256 لملف \`ofm_native_v293_bundle.json\` عند كل تحميل، وأي تلاعب يوقف تحميل الحزم (fail-closed)." \
+            "5. **حدود استيراد \`.tgz\`:** حد أقصى \`20,000\` مدخل tar و\`64\` حزمة داخل الأرشيف." \
+            "6. **كشف فقدان مفاتيح التشفير:** إذا تعذّر فك تشفير مفتاح محفوظ (تغيّر مفتاح AndroidKeyStore) يظهر تنبيه يطلب إعادة إدخال مفاتيح المزوّدين بدل الفقدان الصامت." \
             "" \
-            "### 🛠️ إصلاحات وتحسينات:" \
-            "- بوابة \`/v1\` تحوّل بروتوكولات \`EXTENSION\` و \`anthropic-messages\` و \`v0-private-chat/1\` تلقائياً، وتدعم بث SSE كامل على \`/v1/messages\`." \
-            "- فحص النماذج (Probe) يغطي نماذج الملحقات ويمررها إلى البوابة." \
-            "- قراءة الصور بحد \`20 MB\` مع تقليل الأبعاد مسبقاً (\`inSampleSize\`) وتحرير الذاكرة، والنصوص بحد \`96 KB\`." \
-            "- إلغاء مهام المحادثة وترخيص Copilot عند إغلاق الواجهة، وتزامن كامل لعمليات التخزين." \
-            "- رفع نسخة خدمة البوابة إلى \`2.9.8-mobile\`." \
+            "### 📦 الأصول:" \
+            "- \`OurFreeModel-Android-v2.9.9.apk\` — الحزمة الموقّعة." \
+            "- \`OurFreeModel-Android-v2.9.9-unpacked.zip\` — محتوى الـ APK مفكوكاً للمراجعة." \
+            "- \`OurFreeModel-source-v2.9.9.zip\` — الكود المصدري الكامل (بدون مفاتيح)." \
+            "- \`SHA256SUMS.txt\` — بصمات كل الأصول." \
             "" \
-            "### 📦 للمراجعة الكاملة (أصل جديد في هذا الإصدار):" \
-            "- \`OurFreeModel-Android-v2.9.8-unpacked.zip\`: محتوى الـ APK مفكوكاً بالكامل (\`classes*.dex\`، \`resources.arsc\`، \`res/\`، \`assets/\`، \`META-INF/\`، \`AndroidManifest.xml\`) لمراجعة الكود والموارد دون الحاجة لأدوات فك الحزم." \
+            "> ⚠️ **تنبيه:** بسبب تدوير مفتاح التوقيع تغيّرت شهادة التطبيق، لذا يجب **إزالة الإصدار القديم وتثبيت هذه النسخة تثبيتاً نظيفاً** (لا يمكن التحديث فوق إصدار موقّع بالمفتاح القديم)." \
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.9.apk dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip dist-apk/OurFreeModel-source-v2.9.9.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.8.apk dist-apk/OurFreeModel-Android-v2.9.8-unpacked.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.9.apk dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip dist-apk/OurFreeModel-source-v2.9.9.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \
               --notes "$NOTES"
           fi
+
+      - name: Summarize build policy
+        if: always()
+        run: |
+          {
+            echo "### OFM v2.9.9 build summary"
+            echo ""
+            echo "| item | value |"
+            echo "|---|---|"
+            echo "| ref | \`${GITHUB_REF}\` |"
+            echo "| publish allowed | \`${CAN_PUBLISH:-false}\` |"
+            echo "| release key present | \`${HAS_RELEASE_KEY:-false}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

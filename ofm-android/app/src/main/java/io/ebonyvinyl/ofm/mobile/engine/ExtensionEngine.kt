@@ -17,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 /**
  * Native Android port of the OFM Extension Platform (`src/extensions.js`, `src/plugins.js`,
@@ -34,6 +35,19 @@ import java.net.URLEncoder
 object ExtensionEngine {
 
     const val COPILOT_CLIENT_ID = "Iv1.b507a08c87ecfe98"
+
+    /**
+     * SHA-256 of the bundled `assets/ofm_native_v293_bundle.json` shipped inside this APK.
+     * The asset is verified on every load: a mismatch fails closed (no third-party packages are
+     * installed from a tampered asset).
+     */
+    const val BUNDLED_NATIVE_SHA256 =
+        "570b7a789ae8dfc2879643c46cff5827a5840739bac6487cb9329d441104f50e"
+
+    /** Set to `true` when the bundled native catalog failed its SHA-256 integrity check. */
+    @Volatile
+    var bundledNativeIntegrityFailed: Boolean = false
+        private set
 
     val REGISTRY_URLS = listOf(
         "https://raw.githubusercontent.com/Ebony-Vinyl/ofm-extensions/main/registry.json",
@@ -313,6 +327,14 @@ object ExtensionEngine {
      */
     fun parseNativeV293BundleJson(jsonText: String): List<OfmExtensionEntry> {
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
+        // Integrity gate: only the exact bundle compiled into this release is trusted.
+        val actualSha = sha256Hex(jsonText.toByteArray(Charsets.UTF_8))
+        if (!actualSha.equals(BUNDLED_NATIVE_SHA256, ignoreCase = true)) {
+            bundledNativeIntegrityFailed = true
+            android.util.Log.e("OFM", "Bundled native catalog failed SHA-256 verification (got $actualSha)")
+            return emptyList()
+        }
+        bundledNativeIntegrityFailed = false
         val packages = root.optJSONArray("packages") ?: return emptyList()
         val out = ArrayList<OfmExtensionEntry>(packages.length())
         for (i in 0 until packages.length()) {
@@ -1160,5 +1182,10 @@ object ExtensionEngine {
         return hits.sortedByDescending { it.first }
             .take(3)
             .joinToString("\n") { it.second }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        return MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
     }
 }

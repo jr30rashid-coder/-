@@ -20,3 +20,10 @@ ofm-android/.gradle
 ofm-android/build
 ofm-android/app/build
 
+
+# Signing material must never be committed (v2.9.9+)
+.private/
+*.p12
+*.jks
+*.keystore
+ofm-android/keystore/

@@ -27,6 +27,10 @@ object TgzPackageImporter {
     internal const val MAX_TAR_BYTES = 96 * 1024 * 1024
     internal const val MAX_NATIVE_JSON_BYTES = 24 * 1024 * 1024
     private const val MAX_SINGLE_ENTRY_BYTES = 16L * 1024L * 1024L
+    /** Hard cap on tar headers processed, so a crafted archive cannot spin the reader. */
+    internal const val MAX_TAR_ENTRIES = 20_000
+    /** Hard cap on how many extension packages one archive may install. */
+    internal const val MAX_PACKAGE_ENTRIES = 64
 
     data class ImportResult(
         val receipt: ImportedTgzReceipt,
@@ -152,6 +156,9 @@ object TgzPackageImporter {
     ): List<OfmExtensionEntry> {
         val root = JSONObject(archiveJson)
         val filesArr = root.optJSONArray("files") ?: JSONArray()
+        if (filesArr.length() > MAX_TAR_ENTRIES) {
+            throw IllegalArgumentException("Native bundle declares too many files")
+        }
         val decodedFiles = LinkedHashMap<String, ByteArray>()
         for (i in 0 until filesArr.length()) {
             val item = filesArr.optJSONObject(i) ?: continue
@@ -178,6 +185,9 @@ object TgzPackageImporter {
         val results = mutableListOf<OfmExtensionEntry>()
         for ((path, bytes) in decodedFiles) {
             if (!path.endsWith("/ofm-plugin.json")) continue
+            if (results.size >= MAX_PACKAGE_ENTRIES) {
+                throw IllegalArgumentException("Archive declares more than $MAX_PACKAGE_ENTRIES extensions")
+            }
             val manifest = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: continue
             val id = manifest.optString("id").trim()
             if (!SecurityGuards.isValidExtensionId(id)) continue
@@ -215,10 +225,15 @@ object TgzPackageImporter {
         val header = ByteArray(512)
         var pendingLongName: String? = null
         var pendingPaxPath: String? = null
+        var entryCount = 0
 
         while (true) {
             val read = readFullyOrEof(tarInput, header)
             if (read < 512 || header.all { it == 0.toByte() }) break
+            entryCount += 1
+            if (entryCount > MAX_TAR_ENTRIES) {
+                throw IllegalArgumentException("TAR archive contains too many entries (max $MAX_TAR_ENTRIES)")
+            }
 
             val nameField = readNullTerminatedString(header, 0, 100)
             val sizeOctal = readNullTerminatedString(header, 124, 12).trim()

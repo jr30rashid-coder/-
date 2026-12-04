@@ -14,8 +14,8 @@ android {
         applicationId = "io.ebonyvinyl.ofm.mobile"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20908
-        versionName = "2.9.8"
+        versionCode = 20909
+        versionName = "2.9.9"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -27,22 +27,25 @@ android {
         includeInBundle = false
     }
 
-    val defaultKeystore = file("../keystore/ofm-release.p12")
-    val envKeystore = System.getenv("OFM_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }?.let { file(it) }
-    val activeKeystore = when {
-        envKeystore != null && envKeystore.exists() -> envKeystore
-        defaultKeystore.exists() -> defaultKeystore
-        else -> null
-    }
+    // Release signing material is NEVER stored in this repository.
+    // Provide it through the environment (CI: GitHub secrets) or the build stays debug-signed.
+    val envKeystore = System.getenv("OFM_KEYSTORE_PATH")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { file(it) }
+        ?.takeIf { it.exists() }
+    val envStorePassword = System.getenv("OFM_STORE_PASSWORD").orEmpty()
+    val envKeyPassword = System.getenv("OFM_KEY_PASSWORD").orEmpty()
+    val envKeyAlias = System.getenv("OFM_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "ofmkey"
+    val activeKeystore = envKeystore?.takeIf { envStorePassword.isNotBlank() && envKeyPassword.isNotBlank() }
 
     signingConfigs {
         if (activeKeystore != null) {
             create("release") {
                 storeFile = activeKeystore
                 storeType = "PKCS12"
-                storePassword = System.getenv("OFM_STORE_PASSWORD") ?: "ofmandroid123"
-                keyAlias = System.getenv("OFM_KEY_ALIAS") ?: "ofmkey"
-                keyPassword = System.getenv("OFM_KEY_PASSWORD") ?: "ofmandroid123"
+                storePassword = envStorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
                 enableV1Signing = true
                 enableV2Signing = true
             }
@@ -52,8 +55,8 @@ android {
     buildTypes {
         release {
             isCrunchPngs = false
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

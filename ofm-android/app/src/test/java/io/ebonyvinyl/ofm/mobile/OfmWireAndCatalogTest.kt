@@ -449,6 +449,48 @@ class OfmWireAndCatalogTest {
     }
 
     @Test
+    fun `bundled native catalog matches its pinned SHA_256 and tampering fails closed`() {
+        val asset = File("src/main/assets/ofm_native_v293_bundle.json")
+        assertTrue("Bundled asset missing at ${asset.absolutePath}", asset.isFile)
+        val text = asset.readText()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(
+            "Pinned BUNDLED_NATIVE_SHA256 must match the shipped asset (update the constant with the asset)",
+            ExtensionEngine.BUNDLED_NATIVE_SHA256,
+            digest
+        )
+
+        val parsed = ExtensionEngine.parseNativeV293BundleJson(text)
+        assertEquals(22, parsed.size)
+        assertFalse(ExtensionEngine.bundledNativeIntegrityFailed)
+
+        // Any byte-level tampering must fail closed: no packages are trusted from a modified asset.
+        val tampered = text.replaceFirst("\"format\"", "\"formatX\"")
+        assertTrue(ExtensionEngine.parseNativeV293BundleJson(tampered).isEmpty())
+        assertTrue(ExtensionEngine.bundledNativeIntegrityFailed)
+    }
+
+    @Test
+    fun `tar importer enforces entry and package caps`() {
+        val header = ByteArray(512)
+        val name = "package/ofm-plugin.json".toByteArray(Charsets.UTF_8)
+        name.copyInto(header, 0, 0, name.size)
+        header[156] = '0'.code.toByte() // regular file, zero length
+        val entries = ByteArray((TgzPackageImporter.MAX_TAR_ENTRIES + 2) * 512)
+        for (i in 0 until TgzPackageImporter.MAX_TAR_ENTRIES + 2) {
+            header.copyInto(entries, i * 512, 0, 512)
+        }
+        try {
+            TgzPackageImporter.readTarEntries(ByteArrayInputStream(entries)) { true }
+            fail("Expected tar entry cap to reject an archive with too many headers")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("too many entries"))
+        }
+    }
+
+    @Test
     fun `parseProxySpec accepts valid proxies and rejects malformed ports hosts and schemes`() {
         assertNull(OfmTransportEngine.parseProxySpec(""))
 
