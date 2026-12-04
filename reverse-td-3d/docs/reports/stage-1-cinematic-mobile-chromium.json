@@ -1,6 +1,6 @@
 {
   "project": "mobile-chromium",
-  "cinematicWallClockMs": 4495,
+  "cinematicWallClockMs": 5084,
   "targetSeconds": 5,
   "note": "Measured under software WebGL; frame quantization can exceed the target."
 }

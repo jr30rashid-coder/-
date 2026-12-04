@@ -20,32 +20,32 @@ export interface CameraShot {
 
 export const sceneConfig = {
   seed: 741_932,
-  background: 0x9db5b1,
-  fogColor: 0x91a7a3,
-  fogDensity: 0.0115,
-  exposure: 1.08,
+  background: 0xb7cad0,
+  fogColor: 0xc8d4cc,
+  fogDensity: 0.0026,
+  exposure: 1.06,
   bloom: {
-    strength: 0.58,
-    radius: 0.62,
-    threshold: 0.82
+    strength: 0.45,
+    radius: 0.52,
+    threshold: 1.65
   },
   camera: {
     fov: 44,
     near: 0.1,
-    far: 520,
-    gameplayPosition: [78, 62, 102] as const,
-    gameplayTarget: [0, 2, 0] as const,
+    far: 620,
+    gameplayPosition: [-46, 38, 68] as const,
+    gameplayTarget: [26, 6, -2] as const,
     shots: [
-      { position: [84, 35, 48], target: [72, 5, 0], duration: 1.25 },
-      { position: [30, 19, 62], target: [-8, 2, 0], duration: 1.25 },
-      { position: [-80, 22, 42], target: [-79, 5, 0], duration: 1.15 },
-      { position: [78, 62, 102], target: [0, 2, 0], duration: 1.35 }
+      { position: [42, 22, 32], target: [72, 9, -2], duration: 1.25 },
+      { position: [8, 17, 42], target: [-14, 3, -4], duration: 1.25 },
+      { position: [-58, 15, 26], target: [-80, 6, 4], duration: 1.15 },
+      { position: [-46, 38, 68], target: [26, 6, -2], duration: 1.35 }
     ] satisfies readonly CameraShot[]
   },
   sun: {
-    color: 0xffdfb0,
-    intensity: 3.3,
-    position: [-72, 105, 48] as const
+    color: 0xffe2b5,
+    intensity: 3.4,
+    position: [-65, 96, 68] as const
   }
 } as const;
 

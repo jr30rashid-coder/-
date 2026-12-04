@@ -10,7 +10,7 @@
 - مشهد عربي بعنوان «الطريق إلى آخر معقل» بتضاريس إجرائية حتمية، طريق حجري، غابة، جبال وثلوج، ضفة رملية، قلعة بعيدة، رايات ومشاعل.
 - إضاءة PBR: Hemisphere + Directional، Environment IBL محلي، ACES Filmic، ضباب FogExp2، وPCF shadow map بدقة 2048.
 - خط معالجة: RenderPass ← UnrealBloomPass ← SMAAPass ← OutputPass ← Vignette/Color grade.
-- 27 خريطة CanvasTexture محلية 512px: albedo وheight/bump وroughness لتسع خامات.
+- `ProceduralTextureFactory`: ‏27 خريطة `CanvasTexture` محلية 512px (`albedo` + `normal` مماسية + `roughness`) لتسع خامات مدمجة في `MeshStandardMaterial` مع تتبع وتحرير كامل للذاكرة.
 - OrbitControls بتخميد وحدود، جولة سينمائية 5 ثوانٍ، دعم reduced-motion، جودة auto/low/medium/high، RTL/EN وخط Cairo محلي.
 - لا أي أصول شبكية أو مفاتيح أو تحليلات أو إعلانات في هذه المرحلة.
 

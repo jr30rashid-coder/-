@@ -6,6 +6,8 @@
 
 ### Added
 
+- تنفيذ `ProceduralTextureFactory` خفيف الوزن وعالي الجودة لتوليد خرائط `Albedo` و`Normal` (Tangent-Space Sobel) و`Roughness` عبر `CanvasTexture` ودمجها في `MeshStandardMaterial` مع تتبع كامل لدورة الحياة ومنع تسرب الذاكرة، مدعوماً باختبارات وحدة شاملة (`tests/unit/proceduralTextureFactory.test.ts`).
+- ربط سير عمل GitHub Actions بجذر المستودع (`.github/workflows/reverse-td-3d-ci.yml`) لتشغيل بوابة الجودة آلياً عند كل دفع أو طلب دمج.
 - مشروع Vite + TypeScript strict + Three.js r187 مع `base: './'` وهيكل مرحلة أولى.
 - مشهد غابة فجر منخفض متعدد الأوجه: تضاريس، طريق، غابة instanced، جبال وثلوج، رمل، قلعة خلفية، رايات ومشاعل.
 - 27 خريطة CanvasTexture محلية 512px لتسع خامات PBR، مع MeshStandard/Physical materials.
@@ -18,8 +20,9 @@
 
 ### Changed
 
+- ضبط كثافة الضباب (`FogExp2` من `0.0115` إلى `0.0026`) وزاوية الكاميرا وعتبة `UnrealBloom` وإصلاح اتجاه أوجه هندسة الطريق الحجري ليظهر المشهد والقلعة والطريق بوضوح سينمائي كامل على سطح المكتب والهاتف.
 - استخدام `PCFShadowMap` بدل الاسم `PCFSoftShadowMap` الذي أزيل في Three r187؛ بقي هدف 2048 والفلترة الناعمة دون تحذيرات runtime.
-- توليد خرائط المادة الثلاث في تمريرة بكسل واحدة، ما خفض زمن التهيئة المحلي دون تغيير محتوى الخرائط.
+- توليد خرائط المادة الثلاث عبر جداول ضجيج مسبقة الحساب في `ProceduralTextureFactory` دون تخصيص كائنات لكل بكسل.
 
 ### Deferred
 
