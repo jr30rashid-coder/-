@@ -1737,6 +1737,10 @@ class OfmTransportEngine(
                 }
             }
 
+            // Provider error bodies sometimes echo (part of) the rejected key: never surface or
+            // persist credentials through the error path.
+            errMsg = SecurityGuards.redactSecrets(errMsg)
+
             val flat = "$errType $errMsg".lowercase()
 
             val code = when {

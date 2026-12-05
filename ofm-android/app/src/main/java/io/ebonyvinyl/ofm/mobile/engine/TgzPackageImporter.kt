@@ -32,6 +32,14 @@ object TgzPackageImporter {
     /** Hard cap on how many extension packages one archive may install. */
     internal const val MAX_PACKAGE_ENTRIES = 64
 
+    /**
+     * True when the last import carried a `bundleDigest` inside the archive that did not match the
+     * SHA-256 we computed from the bytes. The computed digest is always the one we store.
+     */
+    @Volatile
+    var lastDigestMismatch: Boolean = false
+        private set
+
     data class ImportResult(
         val receipt: ImportedTgzReceipt,
         val extensions: List<OfmExtensionEntry>
@@ -93,7 +101,18 @@ object TgzPackageImporter {
                 sourceOrigin = "imported-tgz"
             )
             val archiveRoot = JSONObject(archiveJsonText)
-            val bundleDigest = archiveRoot.optString("bundleDigest", fileDigest)
+            // The digest we computed from the bytes is authoritative; a digest declared inside the
+            // archive itself is only an unverified claim, so it can never replace the computed one.
+            val declaredDigest = archiveRoot.optString("bundleDigest", "").trim()
+            lastDigestMismatch = declaredDigest.isNotEmpty() &&
+                !declaredDigest.equals(fileDigest, ignoreCase = true)
+            if (lastDigestMismatch) {
+                android.util.Log.w(
+                    "OFM",
+                    "Archive declares bundleDigest=$declaredDigest but the file hashes to $fileDigest; storing the computed digest"
+                )
+            }
+            val bundleDigest = fileDigest
             val pkgName = pkgJson?.optString("name")?.takeIf { it.isNotBlank() }
                 ?: "@ebony-vinyl/dsh-our-free-model"
             val pkgVer = pkgJson?.optString("version")?.takeIf { it.isNotBlank() } ?: "2.9.3"

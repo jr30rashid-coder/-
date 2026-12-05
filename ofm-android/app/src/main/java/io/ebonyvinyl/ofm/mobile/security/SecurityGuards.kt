@@ -127,6 +127,26 @@ object SecurityGuards {
     }
 
     /**
+     * Removes credential-looking fragments from text that may be shown to the user or persisted
+     * (provider error bodies often echo part of the key that was rejected).
+     */
+    fun redactSecrets(text: String): String {
+        if (text.isEmpty()) return text
+        return text
+            .replace(BEARER_RE, "Bearer ***")
+            .replace(SK_KEY_RE, "sk-***")
+            .replace(URL_KEY_RE) { match -> "${match.groupValues[1]}=***" }
+            .replace(KV_KEY_RE) { match -> "${match.groupValues[1]}=***" }
+    }
+
+    private val BEARER_RE = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}""")
+    private val SK_KEY_RE = Regex("""\bsk-[A-Za-z0-9_-]{8,}""")
+    private val URL_KEY_RE = Regex("""(?i)[?&](key|api_key|apikey|access_token|token|auth)=[^&\s"']{8,}""")
+    private val KV_KEY_RE = Regex(
+        """(?i)\b(api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password)\b["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}"""
+    )
+
+    /**
      * True when [rawUrl] has the same scheme and a host equal to (or a subdomain of) one of the
      * declared [origins]. Used so a remote registry entry cannot point a provider's default
      * endpoint (which receives the user's API key) at a host it never declared.

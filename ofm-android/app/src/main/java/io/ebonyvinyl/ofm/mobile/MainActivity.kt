@@ -75,6 +75,15 @@ private val OfmLightColors = lightColorScheme(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            // Debug-only visibility into main-thread disk/network work and leaked closeables.
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build()
+            )
+            android.os.StrictMode.setVmPolicy(
+                android.os.StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build()
+            )
+        }
         enableEdgeToEdge()
         setContent {
             val vm: OfmViewModel = viewModel()

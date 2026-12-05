@@ -1157,7 +1157,7 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
                         markLiveModelStatus(chosenModel.id, badStatus, null)
                     }
                 }
-                val errMsg = e.message ?: "Request failed"
+                val errMsg = SecurityGuards.redactSecrets(e.message ?: "Request failed")
                 flushStreamingMessage(force = true, done = true, err = errMsg)
                 appendUsageRecord(
                     UsageRecord(

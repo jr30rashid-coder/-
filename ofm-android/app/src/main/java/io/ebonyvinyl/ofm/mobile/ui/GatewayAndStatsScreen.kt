@@ -125,6 +125,7 @@ private fun LocalGatewayPanel(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val localBaseUrl = "http://127.0.0.1:${state.gatewayLocalPort}/v1"
     val lanBaseUrl = "http://${state.deviceLanIp}:${state.gatewayLanPort ?: state.settings.lanPort}/v1"
 
@@ -187,7 +188,7 @@ private fun LocalGatewayPanel(
                     EndpointCopyBox(
                         title = if (isAr) "مفتاح الوصول المحلي (API Key)" else "Gateway API Key",
                         value = state.settings.gatewayKey,
-                        onCopy = { clipboard.setText(AnnotatedString(state.settings.gatewayKey)) },
+                        onCopy = { SensitiveClipboard.copy(context, "OFM gateway key", state.settings.gatewayKey) },
                         onRefresh = { onRegenerateKey(false) },
                         secret = true
                     )
@@ -236,7 +237,7 @@ private fun LocalGatewayPanel(
                         EndpointCopyBox(
                             title = if (isAr) "مفتاح الشبكة المحلية المستقل (LAN Key)" else "LAN API Key",
                             value = state.settings.lanKey,
-                            onCopy = { clipboard.setText(AnnotatedString(state.settings.lanKey)) },
+                            onCopy = { SensitiveClipboard.copy(context, "OFM LAN key", state.settings.lanKey) },
                             onRefresh = { onRegenerateKey(true) },
                             secret = true
                         )
@@ -266,7 +267,7 @@ curl $localBaseUrl/chat/completions \
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { clipboard.setText(AnnotatedString(curlSnippet)) }) {
+                        TextButton(onClick = { SensitiveClipboard.copy(context, "OFM curl", curlSnippet) }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(if (isAr) "نسخ" else "Copy")

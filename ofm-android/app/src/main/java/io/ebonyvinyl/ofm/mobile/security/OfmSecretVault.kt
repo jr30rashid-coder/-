@@ -1,5 +1,7 @@
 package io.ebonyvinyl.ofm.mobile.security
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -100,20 +102,15 @@ object OfmSecretVault {
                 cachedKeyStoreKey = existing
                 return existing
             }
-            // Reflection-free Android KeyGenParameterSpec construction via standard Android API
-            val specClass = Class.forName("android.security.keystore.KeyGenParameterSpec\$Builder")
-            val purposeEncrypt = 1 // KeyProperties.PURPOSE_ENCRYPT
-            val purposeDecrypt = 2 // KeyProperties.PURPOSE_DECRYPT
-            val builder = specClass
-                .getConstructor(String::class.java, Int::class.javaPrimitiveType)
-                .newInstance(KEY_ALIAS, purposeEncrypt or purposeDecrypt)
-            specClass.getMethod("setBlockModes", Array<String>::class.java)
-                .invoke(builder, arrayOf("GCM"))
-            specClass.getMethod("setEncryptionPaddings", Array<String>::class.java)
-                .invoke(builder, arrayOf("NoPadding"))
-            specClass.getMethod("setKeySize", Int::class.javaPrimitiveType)
-                .invoke(builder, 256)
-            val spec = specClass.getMethod("build").invoke(builder) as java.security.spec.AlgorithmParameterSpec
+            // minSdk 24, and KeyGenParameterSpec landed in API 23 — no reflection is needed.
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
 
             val keyGen = KeyGenerator.getInstance("AES", ANDROID_KEYSTORE)
             keyGen.init(spec)

@@ -85,6 +85,10 @@ android {
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // Build/debug metadata that must not ship inside the release APK.
+            excludes += "/DebugProbesKt.bin"
+            excludes += "/kotlin-tooling-metadata.json"
+            excludes += "/version-control-info.textproto"
         }
     }
 
