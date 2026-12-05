@@ -30,3 +30,6 @@ ofm-android/keystore/
 
 # Delivered source archives (built artefacts, not source)
 OurFreeModel-source-*.zip
+
+# Connector downloads (transient)
+google_drive/
