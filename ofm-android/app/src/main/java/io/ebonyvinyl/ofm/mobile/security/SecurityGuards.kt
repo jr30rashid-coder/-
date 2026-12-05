@@ -135,11 +135,22 @@ object SecurityGuards {
         val uri = runCatching { java.net.URI(rawUrl.trim()) }.getOrNull() ?: return false
         val scheme = uri.scheme?.lowercase() ?: return false
         val host = uri.host?.lowercase()?.trim('[', ']') ?: return false
+        val port = effectivePort(uri)
         return origins.any { origin ->
             val declared = runCatching { java.net.URI(origin.trim()) }.getOrNull() ?: return@any false
             val declaredHost = declared.host?.lowercase()?.trim('[', ']') ?: return@any false
-            declared.scheme?.lowercase() == scheme && (host == declaredHost || host.endsWith(".$declaredHost"))
+            declared.scheme?.lowercase() == scheme &&
+                effectivePort(declared) == port &&
+                (host == declaredHost || host.endsWith(".$declaredHost"))
         }
+    }
+
+    /** Explicit port, or the default port of the scheme (-1 when unknown). */
+    private fun effectivePort(uri: java.net.URI): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        else -> -1
     }
 
     /**
