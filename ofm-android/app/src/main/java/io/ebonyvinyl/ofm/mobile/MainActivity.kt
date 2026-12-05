@@ -100,8 +100,10 @@ fun OfmMobileRoot(vm: OfmViewModel) {
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    val isAr = state.settings.language == "ar"
-    val layoutDirection = if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val isAr = io.ebonyvinyl.ofm.mobile.ui.UiLocale.normalize(state.settings.language) == "ar"
+    val layoutDirection =
+        if (io.ebonyvinyl.ofm.mobile.ui.UiLocale.isRtl(state.settings.language)) LayoutDirection.Rtl
+        else LayoutDirection.Ltr
 
     var currentTab by rememberSaveable { mutableIntStateOf(0) }
 
