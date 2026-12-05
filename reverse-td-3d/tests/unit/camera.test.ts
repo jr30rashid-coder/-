@@ -35,6 +35,13 @@ describe("CameraRig", () => {
     rig.replay();
     expect(rig.currentMode).toBe("cinematic");
     expect(rig.currentFocus).toBe("overview");
+
+    rig.resize(412, 915);
+    expect(rig.camera.fov).toBeGreaterThan(sceneConfig.camera.fov);
+    expect(rig.camera.fov).toBeLessThanOrEqual(68);
+
+    rig.resize(915, 412);
+    expect(rig.camera.fov).toBe(sceneConfig.camera.fov);
     rig.dispose();
   });
 });

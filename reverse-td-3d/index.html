@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b1014" />
     <meta
       name="description"
-      content="الهجوم المعاكس: سادة الظلام — المرحلة الثالثة: مسارات A* والقتال والتعاويذ وعشرة مستويات والطور اللانهائي والزعماء"
+      content="الهجوم المعاكس: سادة الظلام — لعبة استراتيجية ثلاثية الأبعاد بواجهة قتالية مصغرة وصوت وترقيات وحفظ محلي"
     />
     <title>الهجوم المعاكس: سادة الظلام</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
@@ -19,147 +19,351 @@
         aria-label="ميدان قتال ثلاثي الأبعاد للهجوم المعاكس في غابة الفجر"
         data-i18n-aria="scene.label"
       ></div>
-      <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">♜</span>
-          <div>
-            <strong data-i18n="app.title">الهجوم المعاكس: سادة الظلام</strong>
-            <small data-i18n="stage.badge">المرحلة 3 · القتال والمسارات والزعماء</small>
+
+      <!-- الشريط الكبسولي العلوي النحيف (<= 38px) — يترك أكثر من 90% من الشاشة مفتوحاً للمعركة -->
+      <header class="hud-top">
+        <div class="top-pill" aria-live="polite">
+          <div class="pill-segment pill-citadel" aria-label="صمود القلعة" data-i18n-aria="hud.citadel">
+            <svg class="pill-icon icon-citadel" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20V8l3-2v3h3V5h4v4h3V6l3 2v12H4zm6-5v5h4v-5h-4z" fill="currentColor" />
+            </svg>
+            <div class="mini-track"><span id="hud-citadel-bar" class="mini-fill fill-citadel"></span></div>
+            <strong id="hud-citadel-val">100%</strong>
+          </div>
+          <span class="pill-sep" aria-hidden="true"></span>
+          <div class="pill-segment pill-mana" aria-label="المانا" data-i18n-aria="hud.mana">
+            <svg class="pill-icon icon-mana" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2L5 11l7 11 7-11L12 2zm0 4.2l3.8 5.2L12 17.6l-3.8-6.2L12 6.2z" fill="currentColor" />
+            </svg>
+            <strong id="hud-mana-val">185</strong>
+          </div>
+          <span class="pill-sep" aria-hidden="true"></span>
+          <div class="pill-segment pill-clock" aria-label="الزمن" data-i18n-aria="hud.timer">
+            <svg class="pill-icon icon-clock" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3a9 9 0 100 18 9 9 0 000-18zm1 4.5v4.8l3.2 1.9-.8 1.3L11.5 13V7.5H13z" fill="currentColor" />
+            </svg>
+            <strong id="hud-timer-val">02:45</strong>
           </div>
         </div>
-        <div class="actions">
-          <label class="quality-control"
-            ><span data-i18n="quality.label">جودة الرسوم</span>
-            <select id="quality" aria-label="جودة الرسوم" data-i18n-aria="quality.label">
-              <option value="auto" data-i18n="quality.auto">تلقائي</option>
-              <option value="low" data-i18n="quality.low">منخفض</option>
-              <option value="medium" data-i18n="quality.medium">متوسط</option>
-              <option value="high" data-i18n="quality.high">مرتفع</option>
-            </select>
-          </label>
-          <button
-            id="bot-toggle"
-            class="pill-button is-active"
-            type="button"
-            aria-label="تبديل القائد الآلي"
-            data-i18n-aria="bot.toggle"
-          >
-            آلي: مفعّل
-          </button>
-          <button
-            id="language"
-            class="icon-button"
-            type="button"
-            aria-label="التبديل إلى الإنجليزية"
-            data-i18n-aria="language.switch"
-          >
-            EN
-          </button>
-        </div>
+        <button
+          id="menu-btn"
+          class="hud-menu-btn"
+          type="button"
+          aria-label="القائمة والمستويات"
+          data-i18n-aria="hud.menu"
+        >
+          <span class="hud-menu-disc" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 7h16v2H4V7zm0 4h16v2H4v-2zm0 4h16v2H4v-2z" fill="currentColor" />
+            </svg>
+          </span>
+        </button>
       </header>
 
-      <aside class="scene-card" aria-live="polite">
-        <span id="scene-eyebrow" class="eyebrow" data-i18n="scene.chapter">
-          المرحلة الثالثة · معركة حية بمسارات A*
-        </span>
-        <h1 id="scene-heading" data-i18n="scene.name">الهجوم على قلعة الفجر</h1>
-        <div class="combat-grid">
-          <div class="stat-pill">
-            <div class="stat-row">
-              <span data-i18n="hud.mana">المانا</span>
-              <strong id="hud-mana-val">185 / 320</strong>
-            </div>
-            <div class="stat-bar"><span id="hud-mana-bar" class="bar-mana"></span></div>
-          </div>
-          <div class="stat-pill">
-            <div class="stat-row">
-              <span id="hud-timer-label" data-i18n="hud.timer">الزمن</span>
-              <strong id="hud-timer-val">02:45</strong>
-            </div>
-            <div class="stat-bar"><span id="hud-timer-bar" class="bar-time"></span></div>
-          </div>
-          <div class="stat-pill">
-            <div class="stat-row">
-              <span data-i18n="hud.gate">البوابة</span>
-              <strong id="hud-gate-val">680</strong>
-            </div>
-            <div class="stat-bar"><span id="hud-gate-bar" class="bar-gate"></span></div>
-          </div>
-          <div class="stat-pill">
-            <div class="stat-row">
-              <span data-i18n="hud.keep">القلعة</span>
-              <strong id="hud-keep-val">1250</strong>
-            </div>
-            <div class="stat-bar"><span id="hud-keep-bar" class="bar-keep"></span></div>
-          </div>
-        </div>
-        <div id="boss-banner" class="boss-banner" hidden>
-          <div class="stat-row">
-            <span id="boss-name">الزعيم</span>
-            <strong id="boss-hp-val">920</strong>
-          </div>
-          <div class="stat-bar"><span id="boss-hp-bar" class="bar-boss"></span></div>
-        </div>
-        <div class="hint">
-          <span aria-hidden="true">⚔</span>
-          <span data-i18n="scene.controls">
-            1–5 استدعاء · Q/W/E أو نقر مزدوج للتعاويذ · [ ] مناظير · B آلي · R إعادة · P إيقاف
-          </span>
-        </div>
-      </aside>
+      <!-- كبسولة الزعيم المصغرة (تظهر فقط عند نزول الزعيم للميدان) -->
+      <div id="boss-pill" class="boss-pill" hidden>
+        <span id="boss-name">★ الزعيم</span>
+        <div class="boss-mini-track"><span id="boss-hp-bar"></span></div>
+        <strong id="boss-hp-val">1850</strong>
+      </div>
 
-      <section class="showcase-dock" aria-label="منصة القيادة الميدانية">
-        <label class="dock-field dock-field-wide">
-          <span data-i18n="mode.label">المستوى / الطور</span>
-          <select id="mode-select" aria-label="المستوى / الطور" data-i18n-aria="mode.label">
-            <option value="1" data-i18n="mode.1">المستوى 1 · ثغرة الغسق</option>
-            <option value="2" data-i18n="mode.2">المستوى 2 · معبر المشاعل</option>
-            <option value="3" data-i18n="mode.3">المستوى 3 · وادي الحواجز</option>
-            <option value="4" data-i18n="mode.4">المستوى 4 · المأمور سولاريس ★</option>
-            <option value="5" data-i18n="mode.5">المستوى 5 · المتراس المزدوج</option>
-            <option value="6" data-i18n="mode.6">المستوى 6 · أبراج الأركانوم</option>
-            <option value="7" data-i18n="mode.7">المستوى 7 · القاضية إيثيل ★</option>
-            <option value="8" data-i18n="mode.8">المستوى 8 · مضيق الحديد</option>
-            <option value="9" data-i18n="mode.9">المستوى 9 · الحصار المحرق ★</option>
-            <option value="10" data-i18n="mode.10">المستوى 10 · الملك الأعلى أوريليوس ★★</option>
-            <option value="endless" data-i18n="mode.endless">الطور اللانهائي · موجات خالدة</option>
-          </select>
-        </label>
-        <div class="dock-pair">
-          <label class="dock-field">
-            <span data-i18n="unit.label">فصيلة الوحش</span>
-            <select id="unit-select" aria-label="فصيلة الوحش" data-i18n-aria="unit.label">
-              <option value="imp" data-i18n="unit.imp">عفريت الجمر (24 مانا)</option>
-              <option value="gargoyle" data-i18n="unit.gargoyle">غرغول مجنّح (38 مانا)</option>
-              <option value="juggernaut" data-i18n="unit.juggernaut">مدمّر بركاني (54 مانا)</option>
-              <option value="necromancer" data-i18n="unit.necromancer">سيد الأرواح (48 مانا)</option>
-              <option value="behemoth" data-i18n="unit.behemoth">بهيموث الحصار (82 مانا)</option>
-            </select>
-          </label>
-          <button id="summon-btn" class="action-button action-summon" type="button" data-i18n="action.summon">
-            استدعاء
-          </button>
-        </div>
-        <div class="dock-pair">
-          <label class="dock-field">
-            <span data-i18n="spell.label">تعويذة الظلام</span>
-            <select id="spell-select" aria-label="تعويذة الظلام" data-i18n-aria="spell.label">
-              <option value="abyssalMeteor" data-i18n="spell.abyssalMeteor">نيزك الهاوية (62 مانا)</option>
-              <option value="darkHaste" data-i18n="spell.darkHaste">تسارع الظلام (46 مانا)</option>
-              <option value="necroticNova" data-i18n="spell.necroticNova">موجة الفساد (54 مانا)</option>
-            </select>
-          </label>
-          <button id="cast-btn" class="action-button action-cast" type="button" data-i18n="action.cast">تعويذة</button>
-        </div>
-      </section>
+      <!-- شريط القيادة السفلي العائم بلمسة واحدة (One-Tap Action Command Dock — صفر قوائم منسدلة) -->
+      <nav class="action-dock" aria-label="شريط الاستدعاء والتعاويذ السريع" data-i18n-aria="hud.dock">
+        <button
+          class="action-card card-unit is-ready"
+          type="button"
+          data-unit="imp"
+          aria-label="عفريت الجمر"
+          data-i18n-aria="unit.imp"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">1</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M9 6l4 6h6l4-6-1 8 3 4-4 2-2 6h-6l-2-6-4-2 3-4-1-8zm4 10a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z"
+              fill="currentColor"
+            />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge">24</span>
+        </button>
 
-      <div class="stage-chip" data-i18n="stage.goal">
-        بوابة المرحلة 3: مسارات A*، قتال، تعاويذ، مانا/نجوم، 10 مستويات، طور لانهائي، وزعماء
+        <button
+          class="action-card card-unit is-ready"
+          type="button"
+          data-unit="gargoyle"
+          aria-label="غرغول مجنّح"
+          data-i18n-aria="unit.gargoyle"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">2</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M3 9l9 4 2-4 2 3 2-3 2 4 9-4-3 10-5-2-3 8h-4l-3-8-5 2L3 9z" fill="currentColor" />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge">38</span>
+        </button>
+
+        <button
+          class="action-card card-unit is-ready"
+          type="button"
+          data-unit="juggernaut"
+          aria-label="مدمّر بركاني"
+          data-i18n-aria="unit.juggernaut"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">3</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M11 5h10l4 6-2 14H9L7 11l4-6zm1 6v3h8v-3h-8zm2 6v5h4v-5h-4z" fill="currentColor" />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge">54</span>
+        </button>
+
+        <button
+          class="action-card card-unit is-ready"
+          type="button"
+          data-unit="necromancer"
+          aria-label="سيد الأرواح"
+          data-i18n-aria="unit.necromancer"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">4</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M16 4l5 5-2 4 5 13H8l5-13-2-4 5-5zm0 4.2L13.8 11h4.4L16 8.2zM24 6l2 2-3 18h-2l3-20z"
+              fill="currentColor"
+            />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge">48</span>
+        </button>
+
+        <button
+          class="action-card card-unit is-ready"
+          type="button"
+          data-unit="behemoth"
+          aria-label="بهيموث الحصار"
+          data-i18n-aria="unit.behemoth"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">5</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M4 8c3-3 7-2 9 2h6c2-4 6-5 9-2-1 5-4 8-7 9l2 9H9l2-9C8 16 5 13 4 8zm9 6v3h6v-3h-6z"
+              fill="currentColor"
+            />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge">82</span>
+        </button>
+
+        <span class="dock-divider" aria-hidden="true"></span>
+
+        <button
+          class="action-card card-spell is-ready"
+          type="button"
+          data-spell="abyssalMeteor"
+          aria-label="نيزك الهاوية"
+          data-i18n-aria="spell.abyssalMeteor"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">Q</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M25 5l-7 4 3-6-9 8 2-5-8 10a7 7 0 109.9 9.9L26 17l-5 2 7-9-6 3 3-8z" fill="currentColor" />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge badge-spell">62</span>
+        </button>
+
+        <button
+          class="action-card card-spell is-ready"
+          type="button"
+          data-spell="darkHaste"
+          aria-label="تسارع الظلام"
+          data-i18n-aria="spell.darkHaste"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">W</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M18 4L8 17h7l-2 11 11-14h-7l1-10z" fill="currentColor" />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge badge-spell">46</span>
+        </button>
+
+        <button
+          class="action-card card-spell is-ready"
+          type="button"
+          data-spell="necroticNova"
+          aria-label="موجة الفساد"
+          data-i18n-aria="spell.necroticNova"
+        >
+          <span class="cd-sweep" aria-hidden="true"></span>
+          <span class="key-hint" aria-hidden="true">E</span>
+          <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M16 3l3 7 7-3-3 7 7 2-7 2 3 7-7-3-3 7-3-7-7 3 3-7-7-2 7-2-3-7 7 3 3-7zm0 9a4 4 0 100 8 4 4 0 000-8z"
+              fill="currentColor"
+            />
+          </svg>
+          <span class="cd-text" aria-hidden="true"></span>
+          <span class="cost-badge badge-spell">54</span>
+        </button>
+      </nav>
+
+      <!-- نافذة القيادة المستقلة (خريطة المستويات · الترقيات · الإنجازات · الإعدادات) -->
+      <div
+        id="command-modal"
+        class="modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        hidden
+      >
+        <div class="modal-sheet">
+          <header class="modal-header">
+            <div class="modal-brand">
+              <strong id="modal-title" data-i18n="app.title">الهجوم المعاكس: سادة الظلام</strong>
+              <span class="essence-chip"><span id="essence-count">120</span> ✦</span>
+            </div>
+            <button id="modal-close" class="modal-close" type="button" data-i18n="modal.resume">عودة للمعركة</button>
+          </header>
+
+          <div class="modal-tabs" role="tablist">
+            <button
+              class="tab-btn is-selected"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-tab="campaign"
+              data-i18n="tab.campaign"
+            >
+              المستويات
+            </button>
+            <button
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-tab="upgrades"
+              data-i18n="tab.upgrades"
+            >
+              الترقيات
+            </button>
+            <button
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-tab="achievements"
+              data-i18n="tab.achievements"
+            >
+              الإنجازات
+            </button>
+            <button
+              class="tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-tab="settings"
+              data-i18n="tab.settings"
+            >
+              الإعدادات
+            </button>
+          </div>
+
+          <section id="panel-campaign" class="tab-panel">
+            <div id="campaign-grid" class="campaign-grid"></div>
+            <button id="endless-card" class="endless-card" type="button">
+              <div>
+                <strong data-i18n="mode.endless">الطور اللانهائي · موجات خالدة</strong>
+                <small id="endless-best-label">أفضل موجة #0 · 0 نقطة</small>
+              </div>
+              <span class="play-badge">▶</span>
+            </button>
+          </section>
+
+          <section id="panel-upgrades" class="tab-panel" hidden>
+            <div id="upgrades-list" class="upgrades-list"></div>
+          </section>
+
+          <section id="panel-achievements" class="tab-panel" hidden>
+            <div id="achievements-list" class="achievements-list"></div>
+          </section>
+
+          <section id="panel-settings" class="tab-panel" hidden>
+            <div class="settings-list">
+              <div class="setting-row">
+                <span data-i18n="bot.label">نمط القيادة</span>
+                <button id="bot-toggle" class="setting-pill is-active" type="button">القائد الآلي: مفعّل</button>
+              </div>
+              <div class="setting-row">
+                <span data-i18n="audio.label">المؤثرات الصوتية</span>
+                <button id="audio-toggle" class="setting-pill is-active" type="button">الصوت: مفعّل</button>
+              </div>
+              <div class="setting-row">
+                <span data-i18n="quality.label">جودة الرسوم</span>
+                <div class="segmented-group" id="quality-group">
+                  <button type="button" class="seg-btn" data-quality="auto" data-i18n="quality.auto">تلقائي</button>
+                  <button type="button" class="seg-btn" data-quality="low" data-i18n="quality.low">منخفض</button>
+                  <button type="button" class="seg-btn" data-quality="medium" data-i18n="quality.medium">متوسط</button>
+                  <button type="button" class="seg-btn" data-quality="high" data-i18n="quality.high">مرتفع</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <span data-i18n="language.switch">اللغة</span>
+                <div class="segmented-group">
+                  <button id="lang-ar" type="button" class="seg-btn" data-i18n="language.ar">العربية</button>
+                  <button id="lang-en" type="button" class="seg-btn" data-i18n="language.en">English</button>
+                </div>
+              </div>
+              <div class="setting-actions">
+                <button id="restart-btn" class="setting-pill" type="button" data-i18n="modal.restart">
+                  إعادة المعركة
+                </button>
+                <button id="camera-replay-btn" class="setting-pill" type="button" data-i18n="camera.replay">
+                  إعادة الجولة السينمائية
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- نافذة نهاية المعركة والنجوم والمكافآت -->
+      <div
+        id="result-modal"
+        class="modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="result-heading"
+        hidden
+      >
+        <div class="result-sheet">
+          <div id="result-stars" class="result-stars" aria-hidden="true">★★★</div>
+          <h2 id="result-heading">انتصار سادة الظلام!</h2>
+          <p id="result-essence" class="result-essence">+120 جوهر ظلام مكتسب</p>
+          <div class="result-actions">
+            <button id="result-double" class="setting-pill is-accent" type="button" data-i18n="result.double" hidden>
+              مضاعفة المكافأة ×2
+            </button>
+            <button id="result-next" class="setting-pill is-active" type="button" data-i18n="result.next">
+              المستوى التالي
+            </button>
+            <button id="result-replay" class="setting-pill" type="button" data-i18n="result.replay">
+              إعادة المعركة
+            </button>
+            <button id="result-levels" class="setting-pill" type="button" data-i18n="result.levels">
+              خريطة المستويات
+            </button>
+          </div>
+        </div>
       </div>
 
       <div id="loading" class="loading" role="status" aria-live="polite">
         <div class="loading-sigil" aria-hidden="true"></div>
-        <strong data-i18n="loading.title">نشحن صدع الظلام ونبني الميدان</strong>
+        <strong data-i18n="loading.title">نشحن صدع الظلام</strong>
         <span id="loading-detail" data-i18n="loading.detail">توليد الخامات ومحرك القتال المحلي…</span>
         <div class="loading-track"><span id="loading-progress"></span></div>
       </div>

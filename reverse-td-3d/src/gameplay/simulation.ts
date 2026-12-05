@@ -19,6 +19,7 @@ import {
   type TowerArchetype
 } from "../entities/poseMath";
 import { SeededRng } from "../utils/rng";
+import { DEFAULT_UPGRADE_MODIFIERS, type UpgradeModifiers } from "../save/SaveStore";
 import { pathCenterZ, sampleTerrainHeight } from "../world/heightfield";
 import { NavGrid, type NavObstacle } from "./astar";
 
@@ -193,6 +194,7 @@ export class BattleSimulation {
   private readonly obstacleScratch: NavObstacle[];
   private readonly waveTriggered: Uint8Array;
   private accumulator = 0;
+  private upgrades: UpgradeModifiers = { ...DEFAULT_UPGRADE_MODIFIERS };
 
   mode: GameModeId = 1;
   outcome: MatchOutcome = "playing";
@@ -383,6 +385,10 @@ export class BattleSimulation {
     this.reset(1);
   }
 
+  setUpgradeModifiers(modifiers: UpgradeModifiers): void {
+    this.upgrades = { ...modifiers };
+  }
+
   reset(mode: GameModeId, seedSalt = 0): void {
     this.mode = mode;
     const modeSalt = mode === "endless" ? 9999 : mode * 733;
@@ -418,8 +424,8 @@ export class BattleSimulation {
       this.setupEndlessStage(1, true);
     } else {
       const levelSpec = this.getCampaignLevel(mode);
-      this.mana = levelSpec.startingMana;
-      this.manaRegenPerSec = levelSpec.manaRegenPerSec;
+      this.mana = Math.min(this.balance.economy.maxManaCap, levelSpec.startingMana + this.upgrades.startingManaBonus);
+      this.manaRegenPerSec = levelSpec.manaRegenPerSec * this.upgrades.manaRegenMultiplier;
       this.timeLimitSeconds = levelSpec.timeLimitSeconds;
       this.gateHp = levelSpec.gateHp;
       this.gateMaxHp = levelSpec.gateHp;
@@ -542,14 +548,14 @@ export class BattleSimulation {
     slot.z = spawnZ;
     slot.y = groundY + (spec.flying ? 1.45 : 0);
     slot.headingY = Math.PI / 2;
-    slot.maxHp = spec.maxHp;
-    slot.hp = spec.maxHp;
-    slot.armor = spec.armor;
+    slot.maxHp = Math.round(spec.maxHp * this.upgrades.monsterHpMultiplier);
+    slot.hp = slot.maxHp;
+    slot.armor = spec.armor + this.upgrades.monsterArmorBonus;
     slot.baseSpeed = spec.moveSpeed;
     slot.attackRange = spec.attackRange;
     slot.attackInterval = spec.attackInterval;
     slot.attackCooldown = 0.15;
-    slot.damage = spec.damage;
+    slot.damage = Math.round(spec.damage * this.upgrades.monsterDamageMultiplier);
     slot.structureMultiplier = spec.structureMultiplier;
     slot.cleaveRadius = spec.cleaveRadius;
     slot.flying = spec.flying;
@@ -580,8 +586,10 @@ export class BattleSimulation {
   castSpell(spellId: SpellId, targetX?: number, targetZ?: number): boolean {
     if (!this.canCastSpell(spellId)) return false;
     const spec = this.balance.spells[spellId];
+    const spellDmg = spec.damage * this.upgrades.spellPowerMultiplier;
+    const spellHeal = spec.allyHeal * this.upgrades.spellPowerMultiplier;
     this.mana -= spec.manaCost;
-    this.spellCooldowns[spellId] = spec.cooldownSeconds;
+    this.spellCooldowns[spellId] = spec.cooldownSeconds * this.upgrades.spellCooldownMultiplier;
     this.portalSurgeTimer = 1.6;
     this.spellsCast++;
 
@@ -601,7 +609,7 @@ export class BattleSimulation {
         if (!d.active || d.hp <= 0) continue;
         const distSq = (d.x - cx) * (d.x - cx) + (d.z - cz) * (d.z - cz);
         if (distSq <= rSq) {
-          this.damageDefender(d, spec.damage);
+          this.damageDefender(d, spellDmg);
           d.slowTimer = Math.max(d.slowTimer, spec.durationSeconds);
           d.slowMultiplier = Math.min(d.slowMultiplier, spec.enemySlowMultiplier);
         }
@@ -610,7 +618,7 @@ export class BattleSimulation {
         if (!t.active || t.hp <= 0) continue;
         const distSq = (t.x - cx) * (t.x - cx) + (t.z - cz) * (t.z - cz);
         if (distSq <= (spec.radius + 2.4) * (spec.radius + 2.4)) {
-          this.damageTower(t, spec.damage * 1.15);
+          this.damageTower(t, spellDmg * 1.15);
           t.slowTimer = Math.max(t.slowTimer, spec.durationSeconds);
           t.slowMultiplier = spec.enemySlowMultiplier;
         }
@@ -619,7 +627,7 @@ export class BattleSimulation {
         if (!b.active || b.hp <= 0) continue;
         const distSq = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
         if (distSq <= rSq) {
-          this.damageBarricade(b, spec.damage * 1.4);
+          this.damageBarricade(b, spellDmg * 1.4);
         }
       }
       const gateZ = pathCenterZ(this.balance.simulation.gateX);
@@ -627,7 +635,7 @@ export class BattleSimulation {
         this.gateHp > 0 &&
         (this.balance.simulation.gateX - cx) * (this.balance.simulation.gateX - cx) + (gateZ - cz) * (gateZ - cz) <= rSq
       ) {
-        this.damageGate(spec.damage * 0.85);
+        this.damageGate(spellDmg * 0.85);
       }
       const keepZ = pathCenterZ(this.balance.simulation.keepX);
       if (
@@ -636,13 +644,13 @@ export class BattleSimulation {
         (this.balance.simulation.keepX - cx) * (this.balance.simulation.keepX - cx) + (keepZ - cz) * (keepZ - cz) <=
           (spec.radius + 4) * (spec.radius + 4)
       ) {
-        this.damageKeep(spec.damage * 0.75);
+        this.damageKeep(spellDmg * 0.75);
       }
     } else if (spellId === "darkHaste") {
       for (const m of this.monsters) {
         if (!m.active || m.hp <= 0) continue;
         m.hasteTimer = Math.max(m.hasteTimer, spec.durationSeconds);
-        m.hp = Math.min(m.maxHp, m.hp + spec.allyHeal);
+        m.hp = Math.min(m.maxHp, m.hp + spellHeal);
       }
     } else {
       // necroticNova: استنزاف الأعداء وتبطيئهم وعلاج الوحوش القريبة
@@ -651,7 +659,7 @@ export class BattleSimulation {
         if (!m.active || m.hp <= 0) continue;
         const distSq = (m.x - cx) * (m.x - cx) + (m.z - cz) * (m.z - cz);
         if (distSq <= rSq * 1.35) {
-          m.hp = Math.min(m.maxHp, m.hp + spec.allyHeal);
+          m.hp = Math.min(m.maxHp, m.hp + spellHeal);
           m.slowTimer = 0;
           m.slowMultiplier = 1;
         }
@@ -660,7 +668,7 @@ export class BattleSimulation {
         if (!d.active || d.hp <= 0) continue;
         const distSq = (d.x - cx) * (d.x - cx) + (d.z - cz) * (d.z - cz);
         if (distSq <= rSq) {
-          this.damageDefender(d, spec.damage);
+          this.damageDefender(d, spellDmg);
           d.slowTimer = Math.max(d.slowTimer, spec.durationSeconds);
           d.slowMultiplier = spec.enemySlowMultiplier;
         }
@@ -669,7 +677,7 @@ export class BattleSimulation {
         if (!t.active || t.hp <= 0) continue;
         const distSq = (t.x - cx) * (t.x - cx) + (t.z - cz) * (t.z - cz);
         if (distSq <= (spec.radius + 2.5) * (spec.radius + 2.5)) {
-          this.damageTower(t, spec.damage * 0.75);
+          this.damageTower(t, spellDmg * 0.75);
           t.slowTimer = Math.max(t.slowTimer, spec.durationSeconds);
           t.slowMultiplier = spec.enemySlowMultiplier;
         }
@@ -1593,15 +1601,16 @@ export class BattleSimulation {
     const dmgMult = 1 + (wave - 1) * endless.damageGrowthPerWave;
 
     if (initial) {
-      this.mana = endless.startingMana;
-      this.manaRegenPerSec = endless.manaRegenPerSec;
+      this.mana = Math.min(this.balance.economy.maxManaCap, endless.startingMana + this.upgrades.startingManaBonus);
+      this.manaRegenPerSec = endless.manaRegenPerSec * this.upgrades.manaRegenMultiplier;
       this.timeLimitSeconds = endless.initialTimeSeconds;
     } else {
       const remaining = Math.max(0, this.timeLimitSeconds - this.elapsedSeconds);
       this.elapsedSeconds = 0;
       this.timeLimitSeconds = Math.min(endless.maxTimeCapSeconds, remaining + endless.stageTimeBonusSeconds);
       this.awardMana(endless.stageManaBonus);
-      this.manaRegenPerSec = endless.manaRegenPerSec + Math.min(12, (wave - 1) * 1.4);
+      this.manaRegenPerSec =
+        (endless.manaRegenPerSec + Math.min(12, (wave - 1) * 1.4)) * this.upgrades.manaRegenMultiplier;
     }
 
     this.gateMaxHp = Math.round(endless.baseGateHp * hpMult);

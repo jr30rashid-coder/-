@@ -15,10 +15,18 @@ import {
   type Texture
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import type { SoundCueId } from "../audio/SoundEngine";
 import { CameraRig, type CameraMode } from "../camera/CameraRig";
-import { balanceConfig, validateBalance, type BossId, type GameModeId, type SpellId } from "../config/balance";
+import {
+  balanceConfig,
+  SPELL_IDS,
+  validateBalance,
+  type BossId,
+  type GameModeId,
+  type SpellId
+} from "../config/balance";
 import { getQualitySettings, sceneConfig, type QualityLevel, type QualitySettings } from "../config/scene";
-import type { FocusPreset, MonsterArchetype, PortalState } from "../entities/poseMath";
+import { MONSTER_ARCHETYPES, type FocusPreset, type MonsterArchetype, type PortalState } from "../entities/poseMath";
 import { createStage2Palette } from "../entities/Stage2Palette";
 import { createTowers, type TowersBundle } from "../entities/Towers";
 import { createBattleRenderer, type BattleRendererBundle } from "../gameplay/BattleRenderer";
@@ -26,6 +34,7 @@ import { TacticalDarkBot } from "../gameplay/bot";
 import { BattleSimulation, type MatchOutcome } from "../gameplay/simulation";
 import { createMaterialLibrary, type LoadProgress, type MaterialLibrary } from "../materials/textures";
 import { createPostPipeline, renderPipeline, type PostPipeline } from "../rendering/PostProcessing";
+import type { UpgradeModifiers } from "../save/SaveStore";
 import { createFortress, type FortressBundle } from "../world/Fortress";
 import { createPortal, PORTAL_SHARD_COUNT, type PortalBundle } from "../world/Portal";
 import { createProps, type PropBundle } from "../world/Props";
@@ -33,7 +42,7 @@ import { configureRenderer, createLighting, type LightingRig } from "../world/Sk
 import { createRiverbankPatch, createTerrain, type TerrainBundle } from "../world/Terrain";
 import { disposeBundles, disposeObject } from "./dispose";
 
-export interface Stage3EntityCounts {
+export interface Stage4EntityCounts {
   monstersPool: number;
   defendersPool: number;
   towers: number;
@@ -41,7 +50,7 @@ export interface Stage3EntityCounts {
   portalShards: number;
 }
 
-export interface Stage3CombatTelemetry {
+export interface Stage4CombatTelemetry {
   mode: GameModeId;
   outcome: MatchOutcome;
   mana: number;
@@ -63,13 +72,18 @@ export interface Stage3CombatTelemetry {
   bossMaxHp: number;
   totalSummoned: number;
   towersDestroyed: number;
+  bossesDefeated: number;
   spellsCast: number;
   botEnabled: boolean;
+  unitCooldowns: Record<MonsterArchetype, number>;
+  unitCooldownRatios: Record<MonsterArchetype, number>;
+  spellCooldowns: Record<SpellId, number>;
+  spellCooldownRatios: Record<SpellId, number>;
 }
 
 export interface EngineSnapshot {
   ready: boolean;
-  stage: 3;
+  stage: 4;
   version: string;
   seed: number;
   balanceValid: boolean;
@@ -77,8 +91,8 @@ export interface EngineSnapshot {
   cameraMode: CameraMode;
   focus: FocusPreset;
   portalState: PortalState;
-  counts: Stage3EntityCounts;
-  combat: Stage3CombatTelemetry;
+  counts: Stage4EntityCounts;
+  combat: Stage4CombatTelemetry;
   cameraTime: number;
   cinematicDuration: number;
   fps: number;
@@ -101,11 +115,14 @@ export interface EngineOptions {
   initialMode?: GameModeId | undefined;
   initialFocus?: FocusPreset | undefined;
   initialBotEnabled?: boolean | undefined;
+  initialUpgrades?: UpgradeModifiers | undefined;
   onProgress?: LoadProgress | undefined;
   onReady?: ((snapshot: EngineSnapshot) => void) | undefined;
   onCameraMode?: ((mode: CameraMode) => void) | undefined;
   onStats?: ((snapshot: EngineSnapshot) => void) | undefined;
   onHudTick?: ((snapshot: EngineSnapshot) => void) | undefined;
+  onSoundCue?: ((cue: SoundCueId, pan?: number) => void) | undefined;
+  onMatchEnd?: ((snapshot: EngineSnapshot) => void) | undefined;
   onContextLost?: (() => void) | undefined;
 }
 
@@ -141,6 +158,10 @@ export class Engine {
   private readonly groundPlane = new Plane(new Vector3(0, 1, 0), -1.2);
   private readonly rayHit = new Vector3();
   private readonly disposableBundles: DisposableWorld[] = [];
+  private spellCdMul = 1;
+  private prevTowersDestroyed = 0;
+  private prevBossId: BossId | null = null;
+  private prevOutcome: MatchOutcome = "playing";
   private elapsed = 0;
   private shadowElapsed = 0;
   private hudElapsed = 0;
@@ -188,12 +209,13 @@ export class Engine {
     this.sandGeometry = sandGeometry;
     this.sandMaterial = sandMaterial;
     this.environmentTarget = environmentTarget;
+    this.spellCdMul = options.initialUpgrades?.spellCooldownMultiplier ?? 1;
 
     const botEnabled = options.initialBotEnabled ?? true;
 
     this.snapshot = {
       ready: false,
-      stage: 3,
+      stage: 4,
       version: options.version,
       seed: sceneConfig.seed,
       balanceValid,
@@ -230,8 +252,13 @@ export class Engine {
         bossMaxHp: 0,
         totalSummoned: 0,
         towersDestroyed: 0,
+        bossesDefeated: 0,
         spellsCast: 0,
-        botEnabled
+        botEnabled,
+        unitCooldowns: { imp: 0, gargoyle: 0, juggernaut: 0, necromancer: 0, behemoth: 0 },
+        unitCooldownRatios: { imp: 0, gargoyle: 0, juggernaut: 0, necromancer: 0, behemoth: 0 },
+        spellCooldowns: { abyssalMeteor: 0, darkHaste: 0, necroticNova: 0 },
+        spellCooldownRatios: { abyssalMeteor: 0, darkHaste: 0, necroticNova: 0 }
       },
       cameraTime: 0,
       cinematicDuration: cameraRig.duration,
@@ -282,7 +309,7 @@ export class Engine {
     renderer.setSize(options.container.clientWidth, options.container.clientHeight, false);
 
     const scene = new Scene();
-    scene.name = "reverse-td-stage-3";
+    scene.name = "reverse-td-stage-4";
     scene.fog = new FogExp2(sceneConfig.fogColor, sceneConfig.fogDensity);
 
     const cameraRig = new CameraRig({
@@ -323,6 +350,9 @@ export class Engine {
     scene.add(fortress.group, portal.group, towers.group, battleRenderer.group);
 
     const simulation = new BattleSimulation(sceneConfig.seed, balanceConfig);
+    if (options.initialUpgrades) {
+      simulation.setUpgradeModifiers(options.initialUpgrades);
+    }
     simulation.reset(options.initialMode ?? 1);
     const bot = new TacticalDarkBot(sceneConfig.seed);
 
@@ -368,8 +398,14 @@ export class Engine {
     this.renderer.setAnimationLoop(this.frame);
   }
 
+  setUpgradeModifiers(modifiers: UpgradeModifiers): void {
+    this.spellCdMul = modifiers.spellCooldownMultiplier;
+    this.simulation.setUpgradeModifiers(modifiers);
+  }
+
   selectMode(mode: GameModeId): void {
     this.simulation.reset(mode);
+    this.resetEventTrackers();
     this.syncDynamicEntities(0);
     this.renderer.shadowMap.needsUpdate = true;
     this.options.onHudTick?.(this.snapshot);
@@ -377,6 +413,7 @@ export class Engine {
 
   restartMode(): void {
     this.simulation.reset(this.simulation.mode);
+    this.resetEventTrackers();
     this.syncDynamicEntities(0);
     this.renderer.shadowMap.needsUpdate = true;
     this.options.onHudTick?.(this.snapshot);
@@ -390,6 +427,7 @@ export class Engine {
   summonMonster(archetype: MonsterArchetype): boolean {
     const ok = this.simulation.summonMonster(archetype);
     if (ok) {
+      this.options.onSoundCue?.("summon", -0.55);
       this.syncDynamicEntities(0);
       this.renderer.shadowMap.needsUpdate = true;
       this.options.onHudTick?.(this.snapshot);
@@ -400,6 +438,10 @@ export class Engine {
   castSpell(spellId: SpellId, worldX?: number, worldZ?: number): boolean {
     const ok = this.simulation.castSpell(spellId, worldX, worldZ);
     if (ok) {
+      const cue: SoundCueId =
+        spellId === "abyssalMeteor" ? "spellMeteor" : spellId === "darkHaste" ? "spellHaste" : "spellNova";
+      const pan = worldX !== undefined ? worldX / 75 : 0.1;
+      this.options.onSoundCue?.(cue, pan);
       this.syncDynamicEntities(0);
       this.renderer.shadowMap.needsUpdate = true;
       this.options.onHudTick?.(this.snapshot);
@@ -450,10 +492,14 @@ export class Engine {
     this.snapshot.focus = this.cameraRig.currentFocus;
   }
 
-  togglePause(): boolean {
-    this.snapshot.paused = !this.snapshot.paused;
+  setPaused(paused: boolean): boolean {
+    this.snapshot.paused = paused;
     this.lastFrameTime = performance.now();
     return this.snapshot.paused;
+  }
+
+  togglePause(): boolean {
+    return this.setPaused(!this.snapshot.paused);
   }
 
   resize(): void {
@@ -465,20 +511,28 @@ export class Engine {
     this.renderer.setSize(width, height, false);
     this.pipeline.setSize(width, height, ratio);
     this.renderer.getDrawingBufferSize(this.drawingBufferSize);
+    if (this.ready && this.snapshot.paused) {
+      this.renderer.shadowMap.needsUpdate = true;
+      renderPipeline(this.pipeline, 0);
+    }
   }
 
-  captureFrame(): string {
+  renderFrame(): void {
+    this.resize();
     this.cameraRig.snapFocus();
     this.syncDynamicEntities(0);
     this.cameraRig.update(0);
     this.renderer.shadowMap.needsUpdate = true;
     renderPipeline(this.pipeline, 0);
+  }
+
+  captureFrame(): string {
+    this.renderFrame();
     return this.renderer.domElement.toDataURL("image/png");
   }
 
   async finishStartup(): Promise<void> {
     await document.fonts.ready;
-    // خطوة افتتاحية قصيرة لظهور طليعة المدافعين واستعداد البوابة منذ الإطار الأول
     this.advanceSimulation(2.2);
     this.renderer.info.reset();
     this.renderer.shadowMap.autoUpdate = false;
@@ -517,6 +571,12 @@ export class Engine {
     this.renderer.domElement.remove();
   }
 
+  private resetEventTrackers(): void {
+    this.prevTowersDestroyed = 0;
+    this.prevBossId = null;
+    this.prevOutcome = "playing";
+  }
+
   private syncDynamicEntities(dt: number): void {
     if (dt > 0) {
       if (this.snapshot.combat.botEnabled) {
@@ -550,8 +610,39 @@ export class Engine {
     c.bossMaxHp = boss?.maxHp ?? 0;
     c.totalSummoned = this.simulation.totalMonstersSummoned;
     c.towersDestroyed = this.simulation.towersDestroyed;
+    c.bossesDefeated = this.simulation.bossesDefeated;
     c.spellsCast = this.simulation.spellsCast;
+
+    for (const arch of MONSTER_ARCHETYPES) {
+      const cd = Math.max(0, this.simulation.unitCooldowns[arch]);
+      const maxCd = Math.max(0.01, balanceConfig.monsters[arch].cooldownSeconds);
+      c.unitCooldowns[arch] = cd;
+      c.unitCooldownRatios[arch] = Math.min(1, cd / maxCd);
+    }
+    for (const sp of SPELL_IDS) {
+      const cd = Math.max(0, this.simulation.spellCooldowns[sp]);
+      const maxCd = Math.max(0.01, balanceConfig.spells[sp].cooldownSeconds * this.spellCdMul);
+      c.spellCooldowns[sp] = cd;
+      c.spellCooldownRatios[sp] = Math.min(1, cd / maxCd);
+    }
+
     this.snapshot.portalState = this.simulation.portalState;
+
+    if (this.ready) {
+      if (c.towersDestroyed > this.prevTowersDestroyed) {
+        this.options.onSoundCue?.("towerBreak", 0.25);
+      }
+      if (c.activeBossId && c.activeBossId !== this.prevBossId) {
+        this.options.onSoundCue?.("bossSpawn", 0.5);
+      }
+      if (c.outcome !== "playing" && this.prevOutcome === "playing") {
+        this.options.onSoundCue?.(c.outcome === "victory" ? "victory" : "defeat", 0);
+        this.options.onMatchEnd?.(this.snapshot);
+      }
+    }
+    this.prevTowersDestroyed = c.towersDestroyed;
+    this.prevBossId = c.activeBossId;
+    this.prevOutcome = c.outcome;
   }
 
   private frame = (timestamp: number): void => {
@@ -589,7 +680,7 @@ export class Engine {
     this.snapshot.drawCalls = this.renderer.info.render.calls;
     this.snapshot.triangles = this.renderer.info.render.triangles;
 
-    if (this.hudElapsed >= 0.16) {
+    if (this.hudElapsed >= 0.1) {
       this.hudElapsed = 0;
       if (this.ready) this.options.onHudTick?.(this.snapshot);
     }
