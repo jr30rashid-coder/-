@@ -33,3 +33,6 @@ OurFreeModel-source-*.zip
 
 # Connector downloads (transient)
 google_drive/
+
+# حزم المصدر المرفوعة إلى Drive (لا تُتبع في Git)
+OurFreeModel-source-*.zip
