@@ -510,12 +510,65 @@ private fun AppSettingsPanel(
     var proxyDraft by remember(settings.proxyUrl) { mutableStateOf(settings.proxyUrl) }
     var maxOutDraft by remember(settings.maxOutputTokens) { mutableStateOf(settings.maxOutputTokens.toString()) }
     var gwPortDraft by remember(settings.gatewayPort) { mutableStateOf(settings.gatewayPort.toString()) }
+    val notifPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    fun pickKeepAlive(mode: String) {
+        onUpdateSettings { it.copy(keepAliveMode = mode) }
+        if (mode != "off" && Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Background keep-alive (foreground service)
+        item {
+            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = if (isAr) "العمل في الخلفية" else "Background work",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isAr) {
+                            "يمنع النظام من إيقاف الرد الطويل أو البوابة عند إطفاء الشاشة (يظهر إشعار ثابت)"
+                        } else {
+                            "Stops Android from killing long replies or the gateway when the screen turns off (shows an ongoing notification)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.keepAliveMode == "off",
+                            onClick = { pickKeepAlive("off") },
+                            label = { Text(if (isAr) "إيقاف" else "Off") }
+                        )
+                        FilterChip(
+                            selected = settings.keepAliveMode == "tasks",
+                            onClick = { pickKeepAlive("tasks") },
+                            label = { Text(if (isAr) "أثناء الردود" else "During replies") }
+                        )
+                        FilterChip(
+                            selected = settings.keepAliveMode == "always",
+                            onClick = { pickKeepAlive("always") },
+                            label = { Text(if (isAr) "دائماً مع البوابة" else "Always + gateway") }
+                        )
+                    }
+                }
+            }
+        }
+
         // Language & Theme
         item {
             Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {

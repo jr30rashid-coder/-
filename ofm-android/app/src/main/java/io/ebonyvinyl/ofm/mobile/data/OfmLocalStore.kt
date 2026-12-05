@@ -152,6 +152,9 @@ class OfmLocalStore(private val context: Context) {
                 lanRelayEnabled = raw.optBoolean("lanRelayEnabled", false),
                 lanPort = raw.optInt("lanPort", 18901).coerceIn(1024, 65535),
                 lanKey = lanKey,
+                keepAliveMode = raw.optString("keepAliveMode", "tasks").let {
+                    if (it == "off" || it == "tasks" || it == "always") it else "tasks"
+                },
                 favoriteModelIds = favs
             )
         }
@@ -182,6 +185,7 @@ class OfmLocalStore(private val context: Context) {
             .put("lanRelayEnabled", settings.lanRelayEnabled)
             .put("lanPort", settings.lanPort)
             .put("lanKey", OfmSecretVault.encrypt(safeLanKey))
+            .put("keepAliveMode", settings.keepAliveMode)
             .put("favoriteModelIds", favArr)
         atomicWrite(settingsFile, obj.toString(2))
     }

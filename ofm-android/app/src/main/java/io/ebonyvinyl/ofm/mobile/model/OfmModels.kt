@@ -195,6 +195,8 @@ data class AppSettings(
     val lanRelayEnabled: Boolean = false,
     val lanPort: Int = 18901,
     val lanKey: String = "",
+    /** "off" | "tasks" (only while a reply streams) | "always" (also while the local gateway runs). */
+    val keepAliveMode: String = "tasks",
     val favoriteModelIds: Set<String> = emptySet()
 )
 

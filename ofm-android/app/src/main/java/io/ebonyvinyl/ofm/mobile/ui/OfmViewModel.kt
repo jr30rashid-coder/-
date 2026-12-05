@@ -43,6 +43,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.NetworkInterface
 import java.util.Collections
+import io.ebonyvinyl.ofm.mobile.service.KeepAlivePolicy
+import io.ebonyvinyl.ofm.mobile.service.OfmKeepAliveService
 
 data class OfmUiState(
     val settings: AppSettings = AppSettings(),
@@ -201,6 +203,46 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
 
         startGatewayInternal(loadedSettings)
         refreshCatalog(silent = true)
+        observeKeepAlive()
+    }
+
+    /**
+     * Runs the keep-alive foreground service only while work must survive the screen turning off:
+     * a streaming reply ("tasks") or a streaming reply plus the running gateway ("always").
+     * The stop is debounced by 3 s so a start is never immediately followed by a stop.
+     */
+    private fun observeKeepAlive() {
+        viewModelScope.launch {
+            var running = false
+            var stopJob: Job? = null
+            fun wanted(): Boolean {
+                val s = _uiState.value
+                return KeepAlivePolicy.shouldRun(s.settings.keepAliveMode, s.isStreamingChat, s.gatewayRunning)
+            }
+            _uiState.collect { st ->
+                if (wanted()) {
+                    stopJob?.cancel()
+                    stopJob = null
+                    if (!running) {
+                        running = true
+                        val isAr = st.settings.language == "ar"
+                        val text = when {
+                            st.isStreamingChat -> if (isAr) "جارٍ توليد الرد…" else "Generating a reply…"
+                            else -> if (isAr) "البوابة المحلية تعمل" else "Local gateway is running"
+                        }
+                        runCatching { OfmKeepAliveService.start(getApplication(), text) }
+                    }
+                } else if (running && stopJob == null) {
+                    stopJob = launch {
+                        delay(3_000)
+                        if (!wanted()) {
+                            runCatching { OfmKeepAliveService.stop(getApplication()) }
+                            running = false
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun pickDefaultModelId(allModels: List<ModelEntry>): String {
