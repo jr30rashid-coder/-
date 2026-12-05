@@ -10,6 +10,7 @@ import io.ebonyvinyl.ofm.mobile.model.OfmExtensionEntry
 import io.ebonyvinyl.ofm.mobile.model.ProviderConfig
 import io.ebonyvinyl.ofm.mobile.model.StreamEvent
 import io.ebonyvinyl.ofm.mobile.model.UsageRecord
+import io.ebonyvinyl.ofm.mobile.security.GatewayAuthThrottle
 import io.ebonyvinyl.ofm.mobile.security.SecurityGuards
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -144,7 +145,9 @@ class LocalGatewayServer(
 
     private fun handleClient(socket: Socket, isLanPort: Boolean) {
         socket.use { sock ->
-            sock.soTimeout = 160_000
+            // Short timeout while reading the request headers (anti slow-loris); the long timeout
+            // is only applied after a complete request has been received.
+            sock.soTimeout = HEADER_READ_TIMEOUT_MS
             val input = BufferedInputStream(sock.getInputStream())
             val output = sock.getOutputStream()
 
@@ -169,6 +172,18 @@ class LocalGatewayServer(
                     return
                 }
                 HttpReadOutcome.Closed -> return
+            }
+
+            sock.soTimeout = 160_000 // long read timeout only once a complete request arrived
+
+            if (parsed.headers.containsKey("transfer-encoding")) {
+                writeJsonResponse(
+                    output,
+                    501,
+                    """{"error":{"message":"Chunked request bodies are not supported","type":"invalid_request_error"}}""",
+                    corsOrigin = null
+                )
+                return
             }
 
             // DNS-Rebinding defense on loopback interface
@@ -203,7 +218,18 @@ class LocalGatewayServer(
 
             // Fail-closed authentication check (never bypasses when key is empty)
             val expectedKey = if (isLanPort) snap.settings.lanKey else snap.settings.gatewayKey
+            val peerIp = sock.inetAddress?.hostAddress ?: "unknown"
+            if (isAuthThrottled(peerIp, System.currentTimeMillis())) {
+                writeJsonResponse(
+                    output,
+                    429,
+                    """{"error":{"message":"Too many failed authentication attempts, retry in a minute","type":"rate_limit_error"}}""",
+                    corsOrigin
+                )
+                return
+            }
             if (expectedKey.isBlank() || !checkRequestAuth(parsed.headers, expectedKey)) {
+                noteAuthFailure(peerIp, System.currentTimeMillis())
                 val err = JSONObject().put(
                     "error",
                     JSONObject()
@@ -214,7 +240,17 @@ class LocalGatewayServer(
                 return
             }
 
+            clearAuthFailures(peerIp)
+            recordTrace(parsed.method, cleanPath, isLanPort)
+
             when {
+                parsed.method.equals("GET", true) && cleanPath == "/v1/ofm/trace" -> {
+                    val arr = JSONArray()
+                    for (entry in trace) arr.put(entry)
+                    val body = JSONObject().put("object", "list").put("data", arr)
+                    writeJsonResponse(output, 200, body.toString(), corsOrigin)
+                }
+
                 parsed.method.equals("GET", true) && (cleanPath == "/v1/models" || cleanPath == "/models") -> {
                     val data = JSONArray()
                     val nowSec = System.currentTimeMillis() / 1000L
@@ -738,6 +774,29 @@ class LocalGatewayServer(
             .put("choices", JSONArray().put(choice))
     }
 
+    // Failed-authentication throttle: 10 failures per 60 s window => 60 s block per peer.
+    private val authThrottle = GatewayAuthThrottle()
+
+    internal fun isAuthThrottled(ip: String, nowMs: Long): Boolean = authThrottle.isThrottled(ip, nowMs)
+
+    internal fun noteAuthFailure(ip: String, nowMs: Long) = authThrottle.noteFailure(ip, nowMs)
+
+    internal fun clearAuthFailures(ip: String) = authThrottle.clear(ip)
+
+    // --- developer trace: last 200 authenticated requests (no bodies, no keys) ---
+    private val trace = java.util.concurrent.ConcurrentLinkedDeque<JSONObject>()
+
+    private fun recordTrace(method: String, path: String, lan: Boolean) {
+        trace.addFirst(
+            JSONObject()
+                .put("t", System.currentTimeMillis())
+                .put("method", method.take(16))
+                .put("path", path.take(200))
+                .put("lan", lan)
+        )
+        while (trace.size > MAX_TRACE_ENTRIES) trace.pollLast()
+    }
+
     internal fun checkRequestAuth(headers: Map<String, String>, expectedKey: String): Boolean {
         if (expectedKey.isBlank()) return false
         val auth = headers["authorization"].orEmpty()
@@ -751,6 +810,8 @@ class LocalGatewayServer(
 
     companion object {
         private const val MAX_CONCURRENT_CLIENTS = 16
+        private const val HEADER_READ_TIMEOUT_MS = 10_000
+        private const val MAX_TRACE_ENTRIES = 200
         private const val MAX_HEADER_BYTES = 32_768
         private const val MAX_BODY_BYTES = 4 * 1024 * 1024
 
