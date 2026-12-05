@@ -127,12 +127,12 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out dist-apk/OurFreeModel-Android-v2.9.9.apk \
+            --out dist-apk/OurFreeModel-Android-v2.9.10.apk \
             "$APK_SRC"
 
-          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.9.apk
+          "$BUILD_TOOLS_DIR/zipalign" -c 4 dist-apk/OurFreeModel-Android-v2.9.10.apk
 
-          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.9.apk)
+          SIGN_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose --print-certs dist-apk/OurFreeModel-Android-v2.9.10.apk)
           echo "$SIGN_OUT" | grep -qi "v1 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v2 scheme.*true"
           echo "$SIGN_OUT" | grep -qi "v3 scheme.*true"
@@ -143,9 +143,9 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.9.apk)
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging dist-apk/OurFreeModel-Android-v2.9.10.apk)
           echo "$BADGING" | head -3
-          echo "$BADGING" | grep -q "package: name='io.ebonyvinyl.ofm.mobile' versionCode='20909' versionName='2.9.9'"
+          echo "$BADGING" | grep -q "package: name='io.ebonyvinyl.ofm.mobile' versionCode='20910' versionName='2.9.10'"
           LAUNCHABLE_LINE=$(echo "$BADGING" | grep "launchable-activity: name='io.ebonyvinyl.ofm.mobile.MainActivity'")
           echo "::notice title=LaunchableActivityVerified::$LAUNCHABLE_LINE"
           echo "$BADGING" | grep -q "android:allowBackup='false'" || echo "::warning title=BackupFlag::allowBackup flag not visible in badging output"
@@ -153,20 +153,20 @@ jobs:
       - name: Unpack Signed APK into Review ZIP
         run: |
           set -euo pipefail
-          UNPACK_DIR=dist-apk/unpacked-v2.9.9
+          UNPACK_DIR=dist-apk/unpacked-v2.9.10
           rm -rf "$UNPACK_DIR"
           mkdir -p "$UNPACK_DIR"
-          unzip -q -o dist-apk/OurFreeModel-Android-v2.9.9.apk -d "$UNPACK_DIR"
-          ( cd "$UNPACK_DIR" && zip -q -r ../OurFreeModel-Android-v2.9.9-unpacked.zip . )
-          sha256sum dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip > dist-apk/SHA256SUMS-unpacked.txt
-          unzip -l dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip | head -20
+          unzip -q -o dist-apk/OurFreeModel-Android-v2.9.10.apk -d "$UNPACK_DIR"
+          ( cd "$UNPACK_DIR" && zip -q -r ../OurFreeModel-Android-v2.9.10-unpacked.zip . )
+          sha256sum dist-apk/OurFreeModel-Android-v2.9.10-unpacked.zip > dist-apk/SHA256SUMS-unpacked.txt
+          unzip -l dist-apk/OurFreeModel-Android-v2.9.10-unpacked.zip | head -20
           ls -lh dist-apk/
 
       - name: Package source archive (no keystore, no build output)
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix="OurFreeModel-source-v2.9.9/" \
-            -o dist-apk/OurFreeModel-source-v2.9.9.zip HEAD ofm-android
+          git archive --format=zip --prefix="OurFreeModel-source-v2.9.10/" \
+            -o dist-apk/OurFreeModel-source-v2.9.10.zip HEAD ofm-android
           sha256sum dist-apk/*.apk dist-apk/*.zip > dist-apk/SHA256SUMS.txt
           cat dist-apk/SHA256SUMS.txt
           ls -lh dist-apk/
@@ -190,11 +190,11 @@ jobs:
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: OurFreeModel-Android-v2.9.9-APK
+          name: OurFreeModel-Android-v2.9.10-APK
           path: |
-            dist-apk/OurFreeModel-Android-v2.9.9.apk
-            dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip
-            dist-apk/OurFreeModel-source-v2.9.9.zip
+            dist-apk/OurFreeModel-Android-v2.9.10.apk
+            dist-apk/OurFreeModel-Android-v2.9.10-unpacked.zip
+            dist-apk/OurFreeModel-source-v2.9.10.zip
             dist-apk/SHA256SUMS.txt
             dist-apk/SHA256SUMS-unpacked.txt
           if-no-files-found: error
@@ -205,12 +205,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="ofm-mobile-v2.9.9"
-          TITLE="OFM — نماذجنا المجانية v2.9.9 (تصليب سلسلة الإصدار: مفتاح توقيع جديد، R8، نشر بالوسم فقط)"
+          TAG="ofm-mobile-v2.9.10"
+          TITLE="OFM — نماذجنا المجانية v2.9.10 (تصليب سلسلة الإصدار: مفتاح توقيع جديد، R8، نشر بالوسم فقط)"
           NOTES=$(printf '%s\n' \
             "✅ مفحوص عبر اختبارات الوحدات و \`aapt2\` وتوقيع V1+V2+V3 ومحاكي أندرويد 14 الحقيقي." \
             "" \
-            "### 🔐 أمن سلسلة الإصدار في \`v2.9.9\`:" \
+            "### 🔐 أمن سلسلة الإصدار في \`v2.9.10\`:" \
             "1. **مفتاح توقيع جديد (Rotated):** أُزيل مفتاح الإصدار القديم \`ofm-release.p12\` وكلمة مروره من المستودع نهائياً. التوقيع يعتمد الآن على GitHub Secrets فقط (\`OFM_KEYSTORE_BASE64\`, \`OFM_STORE_PASSWORD\`, \`OFM_KEY_PASSWORD\`, \`OFM_KEY_ALIAS\`)، وإذا غابت الأسرار يُبنى APK موقّعاً بمفتاح مؤقت **ولا يُنشر**." \
             "2. **النشر بالوسم فقط:** لم يبقَ أي دفعة على فرع عادي قادرة على استبدال الـ APK الرسمي؛ النشر يحدث عند دفع وسم \`ofm-mobile-v*\` أو تشغيل يدوي فقط." \
             "3. **تفعيل R8:** \`isMinifyEnabled\` و\`isShrinkResources\` مع قواعد keep محافظة — تقليص الحجم وإخفاء الأسماء." \
@@ -218,19 +218,26 @@ jobs:
             "5. **حدود استيراد \`.tgz\`:** حد أقصى \`20,000\` مدخل tar و\`64\` حزمة داخل الأرشيف." \
             "6. **كشف فقدان مفاتيح التشفير:** إذا تعذّر فك تشفير مفتاح محفوظ (تغيّر مفتاح AndroidKeyStore) يظهر تنبيه يطلب إعادة إدخال مفاتيح المزوّدين بدل الفقدان الصامت." \
             "" \
+            "### 🚀 جديد v2.9.10:" \
+            "- **العمل في الخلفية:** خدمة أمامية تُبقي الرد الطويل والبوابة أحياءً عند إطفاء الشاشة، بثلاثة أوضاع (إيقاف / أثناء الردود / دائماً مع البوابة)." \
+            "- **فرض أصول الإضافات:** لا يُرسل أي مفتاح إلى endpoint خارج الأصول التي أعلنتها الإضافة، وملحقات التطبيق المدمجة محصّنة ضد تغيير السجل البعيد." \
+            "- **تحصين البوابة:** مهلة 10ث لقراءة الطلب (ضد slow-loris)، رفض chunked بـ501، حظر 60ث بعد 10 محاولات فاشلة، ونقطة `GET /v1/ofm/trace` للمصادقين فقط." \
+            "- **حارس التحويلات:** حذف كل ترويسات المفاتيح عند تحويل HTTP إلى مضيف/منفذ آخر." \
+            "- **حماية ملفات الحالة:** الملف التالف يُحفظ باسم `<name>.corrupt-<ts>` بدل دهسه، مع `fsync` و`.bak`." \
+            "" \
             "### 📦 الأصول:" \
-            "- \`OurFreeModel-Android-v2.9.9.apk\` — الحزمة الموقّعة." \
-            "- \`OurFreeModel-Android-v2.9.9-unpacked.zip\` — محتوى الـ APK مفكوكاً للمراجعة." \
-            "- \`OurFreeModel-source-v2.9.9.zip\` — الكود المصدري الكامل (بدون مفاتيح)." \
+            "- \`OurFreeModel-Android-v2.9.10.apk\` — الحزمة الموقّعة." \
+            "- \`OurFreeModel-Android-v2.9.10-unpacked.zip\` — محتوى الـ APK مفكوكاً للمراجعة." \
+            "- \`OurFreeModel-source-v2.9.10.zip\` — الكود المصدري الكامل (بدون مفاتيح)." \
             "- \`SHA256SUMS.txt\` — بصمات كل الأصول." \
             "" \
             "> ⚠️ **تنبيه:** بسبب تدوير مفتاح التوقيع تغيّرت شهادة التطبيق، لذا يجب **إزالة الإصدار القديم وتثبيت هذه النسخة تثبيتاً نظيفاً** (لا يمكن التحديث فوق إصدار موقّع بالمفتاح القديم)." \
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.9.apk dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip dist-apk/OurFreeModel-source-v2.9.9.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt --clobber
+            gh release upload "$TAG" dist-apk/OurFreeModel-Android-v2.9.10.apk dist-apk/OurFreeModel-Android-v2.9.10-unpacked.zip dist-apk/OurFreeModel-source-v2.9.10.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt --clobber
           else
-            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.9.apk dist-apk/OurFreeModel-Android-v2.9.9-unpacked.zip dist-apk/OurFreeModel-source-v2.9.9.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt \
+            gh release create "$TAG" dist-apk/OurFreeModel-Android-v2.9.10.apk dist-apk/OurFreeModel-Android-v2.9.10-unpacked.zip dist-apk/OurFreeModel-source-v2.9.10.zip dist-apk/SHA256SUMS.txt dist-apk/SHA256SUMS-unpacked.txt \
               --target "${{ github.sha }}" \
               --title "$TITLE" \
               --latest \
@@ -241,7 +248,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### OFM v2.9.9 build summary"
+            echo "### OFM v2.9.10 build summary"
             echo ""
             echo "| item | value |"
             echo "|---|---|"

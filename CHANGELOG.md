@@ -1,5 +1,19 @@
 # سجل التغييرات (CHANGELOG)
 
+## [v2.9.10-android] — 2026-12-05
+
+### المضاف (Added)
+- **العمل في الخلفية (Foreground Service):** `OfmKeepAliveService` يمنع النظام من قتل الرد الطويل أو البوابة عند إطفاء الشاشة، بثلاثة أوضاع `keepAliveMode` (`off` / `tasks` / `always`) محفوظة في الإعدادات وبطاقة تحكّم في تبويب الإعدادات، مع طلب إذن الإشعارات على API 33+، وWakeLock مؤقت 3 ساعات، ومعالجة حد أندرويد 15 عبر `onTimeout`، وزر إيقاف في الإشعار. أذونات جديدة: `FOREGROUND_SERVICE`، `FOREGROUND_SERVICE_DATA_SYNC`، `POST_NOTIFICATIONS`، `WAKE_LOCK`.
+- **`GET /v1/ofm/trace`:** آخر 200 طلب مصادق عليه (الطريقة، المسار، الزمن، هل عبر LAN) بلا أجسام ولا مفاتيح.
+- **فرض أصول الإضافات:** `SecurityGuards.isUrlCoveredByOrigins` + `isExtensionEndpointAllowed`؛ أي endpoint يأتي من السجل البعيد ويقع خارج أصول الإضافة يُرفض قبل إرفاق أي مفتاح، وأي `baseUrl` يكتبه المستخدم يبقى موثوقاً. وملحقات التطبيق المدمجة تُثبَّت حقولها (origins/baseUrl/secretKeys/wire/sha256) ضد تغيير السجل البعيد، وتُرفض المعرّفات غير الآمنة.
+
+### الأمن (Security)
+- **البوابة:** مهلة 10 ثوانٍ لقراءة ترويسات الطلب فقط (ضد slow-loris) ثم 160 ثانية بعد اكتمال الطلب، ورفض `Transfer-Encoding` بـ501، وحظر 60 ثانية بعد 10 محاولات مصادقة فاشلة لكل IP (429) عبر `GatewayAuthThrottle` بمحدودية آمنة لا تُلغي الحظر النشط عند إغراق الجدول.
+
+### الاختبارات (Tests)
+- إجمالي **39** اختبار وحدة: 18 الأساسية + 6 (تحويلات/حجر صحي) + 6 `GatewayAuthThrottleTest` + 5 `SecurityGuardsOriginsTest` + 4 `KeepAlivePolicyTest`.
+- تم التحقق ببناء Release (R8) و`aapt2` واختبار المحاكي Android 14 لكل دفعة على حدة.
+
 ## [v2.9.9-android] — 2026-12-05
 
 ### الأمن (Security)
