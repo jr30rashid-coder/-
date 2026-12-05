@@ -570,6 +570,8 @@ object ExtensionEngine {
             val p = plugins.optJSONObject(i) ?: continue
             val id = p.optString("id", "").trim()
             if (id.isEmpty()) continue
+            // The remote registry is untrusted input: reject IDs unsafe for storage/routing.
+            if (!SecurityGuards.isValidExtensionId(id)) continue
             val name = p.optString("name", id).trim()
             val version = p.optString("version", "1.0.0").trim()
             val rawType = p.optString("type", "").trim().ifEmpty {
@@ -651,7 +653,12 @@ object ExtensionEngine {
                 "anthropic-compatible" -> "https://api.anthropic.com/v1"
                 "openai-compatible" -> "https://api.openai.com/v1"
                 "ai-studio", "deepseek-web", "gemini-web", "muse-web" -> "http://127.0.0.1:19281/providers/$id"
-                else -> configFields.firstOrNull { it.key == "baseUrl" }?.defaultValue.orEmpty()
+                else -> configFields.firstOrNull { it.key == "baseUrl" }?.defaultValue.orEmpty().let { candidate ->
+                    // Never keep a default endpoint that sits outside the entry's own declared origins.
+                    if (candidate.isNotBlank() && origins.isNotEmpty() &&
+                        !SecurityGuards.isUrlCoveredByOrigins(candidate, origins)
+                    ) "" else candidate
+                }
             }
 
             val meta = ARABIC_META[id]

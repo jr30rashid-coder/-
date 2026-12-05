@@ -482,7 +482,26 @@ class OfmLocalStore(private val context: Context) {
         val bundledJson = remoteRegistryJson
             ?: runCatching { loadAssetText("extensions_registry.json") }.getOrDefault("{}")
         val nativeV293Json = runCatching { loadAssetText("ofm_native_v293_bundle.json") }.getOrDefault("{}")
-        val marketplace = ExtensionEngine.parseRegistryJson(bundledJson)
+        val marketplaceRaw = ExtensionEngine.parseRegistryJson(bundledJson)
+        // A remote registry is untrusted: for extensions that ship inside the app, keep the bundled
+        // endpoint/origins/secret keys/wire so a changed registry cannot redirect API keys elsewhere.
+        val marketplace = if (remoteRegistryJson != null) {
+            val pinned = runCatching {
+                ExtensionEngine.parseRegistryJson(loadAssetText("extensions_registry.json"))
+            }.getOrDefault(emptyList()).associateBy { it.id }
+            marketplaceRaw.map { entry ->
+                val base = pinned[entry.id] ?: return@map entry
+                entry.copy(
+                    networkOrigins = base.networkOrigins,
+                    defaultBaseUrl = base.defaultBaseUrl,
+                    secretKeys = base.secretKeys,
+                    defaultWire = base.defaultWire,
+                    sha256 = base.sha256
+                )
+            }
+        } else {
+            marketplaceRaw
+        }
         val nativeV293 = ExtensionEngine.parseNativeV293BundleJson(nativeV293Json)
         val builtIns = ExtensionEngine.builtInCoreExtensions()
         val combinedDefaults = ExtensionEngine.combineCatalogExtensions(builtIns, nativeV293, marketplace)

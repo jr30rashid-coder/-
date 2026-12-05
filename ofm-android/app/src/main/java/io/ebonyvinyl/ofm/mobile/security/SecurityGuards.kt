@@ -126,6 +126,30 @@ object SecurityGuards {
         return clean
     }
 
+    /**
+     * True when [rawUrl] has the same scheme and a host equal to (or a subdomain of) one of the
+     * declared [origins]. Used so a remote registry entry cannot point a provider's default
+     * endpoint (which receives the user's API key) at a host it never declared.
+     */
+    fun isUrlCoveredByOrigins(rawUrl: String, origins: List<String>): Boolean {
+        val uri = runCatching { java.net.URI(rawUrl.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase()?.trim('[', ']') ?: return false
+        return origins.any { origin ->
+            val declared = runCatching { java.net.URI(origin.trim()) }.getOrNull() ?: return@any false
+            val declaredHost = declared.host?.lowercase()?.trim('[', ']') ?: return@any false
+            declared.scheme?.lowercase() == scheme && (host == declaredHost || host.endsWith(".$declaredHost"))
+        }
+    }
+
+    /**
+     * Policy for an extension's outbound endpoint. An endpoint the USER typed is trusted; an
+     * endpoint that came from registry defaults must stay inside the origins the extension
+     * declared. Extensions that declare no origins keep the legacy behaviour.
+     */
+    fun isExtensionEndpointAllowed(userChoseEndpoint: Boolean, base: String, origins: List<String>): Boolean =
+        userChoseEndpoint || origins.isEmpty() || isUrlCoveredByOrigins(base, origins)
+
     fun isLoopbackOrPrivateLanHost(rawHost: String): Boolean {
         val host = rawHost.trim().lowercase().trim('[', ']')
         if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "10.0.2.2") {

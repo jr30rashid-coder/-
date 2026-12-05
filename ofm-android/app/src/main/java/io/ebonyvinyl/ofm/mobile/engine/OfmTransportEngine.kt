@@ -881,6 +881,18 @@ class OfmTransportEngine(
                 }.trim().trimEnd('/')
                 val configuredBase = requireSafeBaseUrl(rawBase)
 
+                // A registry-provided default endpoint may only be used inside the origins the
+                // extension declared; a base URL the user typed themselves is trusted as-is.
+                val userChoseEndpoint = ext.configValues["baseUrl"]?.isNotBlank() == true ||
+                    ext.configValues["bridgeUrl"]?.isNotBlank() == true
+                if (!SecurityGuards.isExtensionEndpointAllowed(userChoseEndpoint, configuredBase, ext.networkOrigins)) {
+                    throw UpstreamException(
+                        "Extension '${ext.id}' endpoint is outside its declared network origins",
+                        "client",
+                        400
+                    )
+                }
+
                 // 1. Vercel v0 (`v0-private-chat/1` wire from v2.9.3 `vendor/ofm-native`)
                 if (ext.id == "v0" || ext.defaultWire == "v0-private-chat/1") {
                     val v0Key = ext.secretValues["apiKey"]?.trim().orEmpty()
