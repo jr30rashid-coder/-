@@ -17,7 +17,9 @@ class UiLocaleTest {
 
     @Test
     fun `left to right languages`() {
-        listOf("en", "en-US", "fr", "zh", "ru", "tr", "").forEach {
+        // A blank setting means "no explicit choice", which falls back to Arabic (see below), so it
+        // is not part of the LTR set.
+        listOf("en", "en-US", "fr", "zh", "ru", "tr", "am", "hi").forEach {
             assertFalse("expected LTR for $it", UiLocale.isRtl(it))
         }
     }
