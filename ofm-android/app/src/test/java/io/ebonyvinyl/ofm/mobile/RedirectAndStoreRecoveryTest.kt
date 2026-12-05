@@ -4,6 +4,7 @@ import io.ebonyvinyl.ofm.mobile.data.StoreFileRecovery
 import io.ebonyvinyl.ofm.mobile.engine.CrossHostRedirectGuard
 import io.ebonyvinyl.ofm.mobile.engine.OfmTransportEngine
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -22,6 +23,8 @@ import java.nio.file.Files
  *  - corrupt JSON state files are preserved instead of being overwritten.
  */
 class RedirectAndStoreRecoveryTest {
+
+    private fun testClient() = OfmTransportEngine("", "").buildClient("")
 
     private fun credentialHeaders(): Map<String, String> = mapOf(
         "Authorization" to "Bearer bearer-token-123",
@@ -44,7 +47,7 @@ class RedirectAndStoreRecoveryTest {
                     .setHeader("Location", target.url("/v1/chat/completions").toString())
             )
 
-            val client = OfmTransportEngine.buildClient("")
+            val client = testClient()
             val builder = Request.Builder().url(origin.url("/v1/chat/completions"))
             credentialHeaders().forEach { (name, value) -> builder.header(name, value) }
             client.newCall(builder.build()).execute().use { response ->
@@ -77,7 +80,7 @@ class RedirectAndStoreRecoveryTest {
             )
             server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
 
-            val client = OfmTransportEngine.buildClient("")
+            val client = testClient()
             val request = Request.Builder()
                 .url(server.url("/v1/original"))
                 .header("x-api-key", "keep-me")
@@ -106,10 +109,10 @@ class RedirectAndStoreRecoveryTest {
                     .setResponseCode(303)
                     .setHeader("Location", target.url("/done").toString())
             )
-            val client = OfmTransportEngine.buildClient("")
+            val client = testClient()
             val request = Request.Builder()
                 .url(origin.url("/submit"))
-                .post(okhttp3.RequestBody.create(null, "payload"))
+                .post("payload".toRequestBody())
                 .header("x-api-key", "secret")
                 .header("Content-Type", "application/json")
                 .build()
