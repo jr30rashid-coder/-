@@ -41,9 +41,17 @@ class OfmTransportEngine(
     private val officialToolsRaw: String
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    // Written from the sync/IO dispatchers and read from UI-triggered calls.
+    @Volatile
     private var cachedProxySpec: String = ""
+
+    @Volatile
     private var httpClient: OkHttpClient = buildClient("")
+
+    @Volatile
     private var kiloEtag: String? = null
+
+    @Volatile
     private var kiloCachedModels: List<ModelEntry>? = null
 
     /**
@@ -130,12 +138,17 @@ class OfmTransportEngine(
         return httpClient
     }
 
-    private fun buildClient(proxySpec: String): OkHttpClient {
+    internal fun buildClient(proxySpec: String): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(16, TimeUnit.SECONDS)
             .readTimeout(150, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
+            // Redirects are followed by CrossHostRedirectGuard, which drops credential headers
+            // (x-api-key, Api-Key, x-auth-key, X-Authorization, …) on any cross-host hop.
+            // OkHttp's own follower only removes `Authorization`.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(CrossHostRedirectGuard())
 
         if (proxySpec.isNotEmpty()) {
             val parsed = runCatching { parseProxySpec(proxySpec) }

@@ -196,7 +196,7 @@ class LocalGatewayServer(
                 val health = JSONObject()
                     .put("status", "ok")
                     .put("service", "our-free-model-android")
-                    .put("version", "2.9.8-mobile")
+                    .put("version", "${io.ebonyvinyl.ofm.mobile.BuildConfig.VERSION_NAME}-mobile")
                 writeJsonResponse(output, 200, health.toString(), corsOrigin)
                 return
             }

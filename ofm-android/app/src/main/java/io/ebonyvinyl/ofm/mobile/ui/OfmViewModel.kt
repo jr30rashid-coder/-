@@ -150,18 +150,38 @@ class OfmViewModel(application: Application) : AndroidViewModel(application) {
             usageRecords = loadedUsage
         )
 
-        val secretFailures = store.lastSecretDecryptFailures
-        if (secretFailures > 0) {
-            val isAr = loadedSettings.language == "ar"
-            _uiState.update {
-                it.copy(
-                    statusBanner = if (isAr) {
-                        "تعذّر فك تشفير $secretFailures مفتاحاً محفوظاً (تغيّر مفتاح التشفير على الجهاز) — أعد إدخال مفاتيح المزوّدين من تبويب المزوّدين."
+        val isArabic = loadedSettings.language == "ar"
+        val warnings = buildList {
+            val secretFailures = store.lastSecretDecryptFailures
+            if (secretFailures > 0) {
+                add(
+                    if (isArabic) {
+                        "تعذّر فك تشفير $secretFailures مفتاحاً محفوظاً (تغيّر مفتاح التشفير على الجهاز) — أعد إدخال مفاتيح المزوّدين."
                     } else {
                         "Could not decrypt $secretFailures saved secret(s) — the device encryption key changed. Re-enter your provider keys."
                     }
                 )
             }
+            if (store.secretStorageDegraded) {
+                add(
+                    if (isArabic) "تشفير المفاتيح غير متاح على هذا الجهاز — حُفظت المفاتيح دون تشفير، تحقّق من قفل الشاشة/الـ Keystore."
+                    else "Key encryption is unavailable on this device — secrets were stored unencrypted. Check the lock screen / Keystore."
+                )
+            }
+            val quarantined = store.lastQuarantinedFiles
+            if (quarantined.isNotEmpty()) {
+                add(
+                    if (isArabic) {
+                        "ملفات حالة تالفة أُبقيت جانباً: ${quarantined.joinToString(", ")} (تمت الاستعادة الافتراضية بدل الكتابة فوقها)."
+                    } else {
+                        "Corrupt state files preserved: ${quarantined.joinToString(", ")} (defaults applied instead of overwriting them)."
+                    }
+                )
+            }
+        }
+        if (warnings.isNotEmpty()) {
+            val banner = warnings.joinToString("  ·  ")
+            _uiState.update { it.copy(statusBanner = banner) }
         }
 
         gatewayServer = LocalGatewayServer(

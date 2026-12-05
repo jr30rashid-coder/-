@@ -52,6 +52,16 @@ class OfmLocalStore(private val context: Context) {
     var lastSecretDecryptFailures: Int = 0
         private set
 
+    /** Names of state files that were found corrupt and preserved as `<name>.corrupt-<ts>`. */
+    @Volatile
+    var lastQuarantinedFiles: List<String> = emptyList()
+        private set
+
+    /** True when at least one secret had to be stored WITHOUT AndroidKeyStore encryption. */
+    @Volatile
+    var secretStorageDegraded: Boolean = false
+        private set
+
     private fun decryptSecret(stored: String): String {
         if (stored.isBlank()) return ""
         val plain = OfmSecretVault.decrypt(stored)
@@ -166,7 +176,9 @@ class OfmLocalStore(private val context: Context) {
             .put("opencodeBaseUrl", settings.opencodeBaseUrl)
             .put("proxyUrl", settings.proxyUrl)
             .put("gatewayPort", settings.gatewayPort)
-            .put("gatewayKey", OfmSecretVault.encrypt(safeGwKey))
+            .put("gatewayKey", OfmSecretVault.encrypt(safeGwKey).also {
+                if (safeGwKey.isNotBlank() && it == safeGwKey) secretStorageDegraded = true
+            })
             .put("lanRelayEnabled", settings.lanRelayEnabled)
             .put("lanPort", settings.lanPort)
             .put("lanKey", OfmSecretVault.encrypt(safeLanKey))
@@ -251,6 +263,7 @@ class OfmLocalStore(private val context: Context) {
         for (p in providers) {
             val discArr = JSONArray().apply { p.discoveredModelIds.forEach { put(it) } }
             val encryptedKey = OfmSecretVault.encrypt(p.apiKey)
+            if (p.apiKey.isNotBlank() && encryptedKey == p.apiKey) secretStorageDegraded = true
             if (p.id in builtInIds) {
                 if (p.apiKey.isNotBlank() || p.customBaseUrl.isNotBlank() || p.enabled || p.discoveredModelIds.isNotEmpty()) {
                     mapObj.put(
@@ -802,14 +815,33 @@ class OfmLocalStore(private val context: Context) {
 
     private fun readJsonObject(file: File): JSONObject? = synchronized(ioLock) {
         if (!file.exists()) return null
-        return runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull()
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+        val parsed = StoreFileRecovery.parseObject(raw)
+        if (parsed == null) {
+            // Preserve the damaged bytes instead of letting the next save overwrite them.
+            val quarantined = StoreFileRecovery.quarantine(file)
+            if (quarantined != null) {
+                lastQuarantinedFiles = lastQuarantinedFiles + quarantined.name
+            }
+        }
+        return parsed
     }
 
     private fun atomicWrite(target: File, content: String) = synchronized(ioLock) {
         val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        // Write + fsync the temporary file first so a crash cannot leave a half-written state file.
+        java.io.FileOutputStream(tmp).use { out ->
+            out.write(bytes)
+            out.flush()
+            runCatching { out.fd.sync() }
+        }
+        if (target.isFile) {
+            // Keep the previous good revision: a single bad write is never fatal.
+            runCatching { target.copyTo(File(target.parentFile, "${target.name}.bak"), overwrite = true) }
+        }
         if (!tmp.renameTo(target)) {
-            target.writeText(content, Charsets.UTF_8)
+            runCatching { target.writeText(content, Charsets.UTF_8) }
             tmp.delete()
         }
     }

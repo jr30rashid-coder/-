@@ -27,3 +27,6 @@ ofm-android/app/build
 *.jks
 *.keystore
 ofm-android/keystore/
+
+# Delivered source archives (built artefacts, not source)
+OurFreeModel-source-*.zip
