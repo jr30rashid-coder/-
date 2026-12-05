@@ -32,11 +32,14 @@ internal class CrossHostRedirectGuard : Interceptor {
             }
             response.close()
 
-            val crossHost = !nextUrl.host.equals(request.url.host, ignoreCase = true)
-            val crossedScheme = !nextUrl.scheme.equals(request.url.scheme, ignoreCase = true)
+            // Origin = scheme + host + port. A different port on the same host is a different
+            // origin too (e.g. localhost:8080 redirecting to localhost:9090).
+            val sameOrigin = nextUrl.scheme.equals(request.url.scheme, ignoreCase = true) &&
+                nextUrl.host.equals(request.url.host, ignoreCase = true) &&
+                nextUrl.port == request.url.port
 
             val builder = request.newBuilder().url(nextUrl)
-            if (crossHost || crossedScheme) {
+            if (!sameOrigin) {
                 SENSITIVE_HEADERS.forEach(builder::removeHeader)
             }
             // 301/302/303 downgrade the method to GET and drop the body; body headers go with it.
