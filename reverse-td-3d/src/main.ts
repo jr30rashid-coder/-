@@ -5,7 +5,7 @@ import type { CameraMode } from "./camera/CameraRig";
 import { balanceConfig, SPELL_IDS, type BossId, type GameModeId, type SpellId } from "./config/balance";
 import { resolveQuality, type QualityChoice, type QualityLevel } from "./config/scene";
 import { Engine, type EngineSnapshot } from "./engine/Engine";
-import { MONSTER_ARCHETYPES, type FocusPreset, type MonsterArchetype } from "./entities/poseMath";
+import { FOCUS_PRESETS, MONSTER_ARCHETYPES, type FocusPreset, type MonsterArchetype } from "./entities/poseMath";
 import {
   applyTranslations,
   readStoredLocale,
@@ -20,8 +20,23 @@ import { applyTokens } from "./ui/tokens";
 
 const VERSION = "4.0.0-stage4";
 const QUALITY_KEY = "rtd3d.quality";
+const TUTORIAL_KEY = "rtd3d.tutorialSeen";
+const LONG_PRESS_MS = 350;
+const CRITICAL_HP_PERCENT = 35;
 
 type ModalTabId = "campaign" | "upgrades" | "achievements" | "settings";
+
+interface UnitTooltipSubject {
+  kind: "unit";
+  id: MonsterArchetype;
+}
+
+interface SpellTooltipSubject {
+  kind: "spell";
+  id: SpellId;
+}
+
+type TooltipSubject = UnitTooltipSubject | SpellTooltipSubject;
 
 const root = document.documentElement;
 const loading = document.querySelector<HTMLElement>("#loading");
@@ -31,16 +46,35 @@ const errorPanel = document.querySelector<HTMLElement>("#error");
 const retryButton = document.querySelector<HTMLButtonElement>("#retry");
 const sceneElement = document.querySelector<HTMLElement>("#scene");
 
+const pillGate = document.querySelector<HTMLElement>("#pill-gate");
+const hudGateBar = document.querySelector<HTMLElement>("#hud-gate-bar");
+const hudGateVal = document.querySelector<HTMLElement>("#hud-gate-val");
+const pillCitadel = document.querySelector<HTMLElement>("#pill-citadel");
 const hudCitadelBar = document.querySelector<HTMLElement>("#hud-citadel-bar");
 const hudCitadelVal = document.querySelector<HTMLElement>("#hud-citadel-val");
 const hudManaVal = document.querySelector<HTMLElement>("#hud-mana-val");
 const hudTimerVal = document.querySelector<HTMLElement>("#hud-timer-val");
+const cameraBtn = document.querySelector<HTMLButtonElement>("#camera-btn");
+const cameraStrip = document.querySelector<HTMLElement>("#camera-strip");
+const camChips = [...document.querySelectorAll<HTMLButtonElement>(".cam-chip[data-focus]")];
 const menuBtn = document.querySelector<HTMLButtonElement>("#menu-btn");
 
 const bossPill = document.querySelector<HTMLElement>("#boss-pill");
 const bossName = document.querySelector<HTMLElement>("#boss-name");
 const bossHpBar = document.querySelector<HTMLElement>("#boss-hp-bar");
 const bossHpVal = document.querySelector<HTMLElement>("#boss-hp-val");
+
+const cardTooltip = document.querySelector<HTMLElement>("#card-tooltip");
+const tipTitleAr = document.querySelector<HTMLElement>("#tip-title-ar");
+const tipTitleEn = document.querySelector<HTMLElement>("#tip-title-en");
+const tipCloseBtn = document.querySelector<HTMLButtonElement>("#tip-close");
+const tipCost = document.querySelector<HTMLElement>("#tip-cost");
+const tipCd = document.querySelector<HTMLElement>("#tip-cd");
+const tipCap = document.querySelector<HTMLElement>("#tip-cap");
+const tipRole = document.querySelector<HTMLElement>("#tip-role");
+const tipTraits = document.querySelector<HTMLElement>("#tip-traits");
+const tipStats = document.querySelector<HTMLElement>("#tip-stats");
+const tipCappedNote = document.querySelector<HTMLElement>("#tip-capped-note");
 
 const unitCards = [...document.querySelectorAll<HTMLButtonElement>(".action-card[data-unit]")];
 const spellCards = [...document.querySelectorAll<HTMLButtonElement>(".action-card[data-spell]")];
@@ -62,10 +96,17 @@ const achievementsList = document.querySelector<HTMLElement>("#achievements-list
 const botToggleBtn = document.querySelector<HTMLButtonElement>("#bot-toggle");
 const audioToggleBtn = document.querySelector<HTMLButtonElement>("#audio-toggle");
 const qualityButtons = [...document.querySelectorAll<HTMLButtonElement>("#quality-group .seg-btn")];
+const qualityConfirmBox = document.querySelector<HTMLElement>("#quality-confirm-box");
+const qualityConfirmApplyBtn = document.querySelector<HTMLButtonElement>("#quality-confirm-apply");
+const qualityConfirmCancelBtn = document.querySelector<HTMLButtonElement>("#quality-confirm-cancel");
 const langArBtn = document.querySelector<HTMLButtonElement>("#lang-ar");
 const langEnBtn = document.querySelector<HTMLButtonElement>("#lang-en");
 const restartBtn = document.querySelector<HTMLButtonElement>("#restart-btn");
 const cameraReplayBtn = document.querySelector<HTMLButtonElement>("#camera-replay-btn");
+const tutorialReplayBtn = document.querySelector<HTMLButtonElement>("#tutorial-replay-btn");
+
+const tutorialModal = document.querySelector<HTMLElement>("#tutorial-modal");
+const tutorialSkipBtn = document.querySelector<HTMLButtonElement>("#tutorial-skip");
 
 const resultModal = document.querySelector<HTMLElement>("#result-modal");
 const resultStars = document.querySelector<HTMLElement>("#result-stars");
@@ -92,14 +133,31 @@ let locale: Locale = readStoredLocale(storage);
 let currentMode: GameModeId = 1;
 let currentFocus: FocusPreset = "overview";
 let currentBot = true;
+let isDebugMode = false;
 let activeSpellForGroundCast: SpellId = "abyssalMeteor";
 let activeTab: ModalTabId = "campaign";
+let pendingQualityChoice: QualityChoice | null = null;
+let activeTooltipSubject: TooltipSubject | null = null;
 let pausedBeforeModal = false;
+let pausedBeforeTutorial = false;
 let pausedBeforeAd = false;
 let lastEarnedEssence = 0;
 let doubleClaimed = false;
 let engine: Engine | null = null;
 let debugPanel: HTMLDivElement | null = null;
+
+// حالة اللمس المطول (350ms) واللمس المزدوج لتوجيه التعاويذ
+let longPressTimer: number | null = null;
+let suppressNextClick = false;
+let pressStartX = 0;
+let pressStartY = 0;
+let sceneDownX = 0;
+let sceneDownY = 0;
+let sceneDownTime = 0;
+let lastSceneTapTime = 0;
+let lastSceneTapX = 0;
+let lastSceneTapY = 0;
+let lastGroundCastMs = 0;
 
 const rawAdProvider: unknown = import.meta.env.VITE_AD_PROVIDER;
 const adProviderEnv = typeof rawAdProvider === "string" ? rawAdProvider : undefined;
@@ -111,7 +169,12 @@ const adService = new AdService(adProviderEnv, {
   },
   onAfterAd: () => {
     soundEngine.setAdSuspended(false);
-    if (!pausedBeforeAd && commandModal?.hidden !== false && resultModal?.hidden !== false) {
+    if (
+      !pausedBeforeAd &&
+      commandModal?.hidden !== false &&
+      resultModal?.hidden !== false &&
+      tutorialModal?.hidden !== false
+    ) {
       engine?.setPaused(false);
     }
   }
@@ -138,6 +201,22 @@ function persistQuality(choice: QualityChoice): void {
   }
 }
 
+function hasSeenTutorial(): boolean {
+  try {
+    return storage?.getItem(TUTORIAL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markTutorialSeen(): void {
+  try {
+    storage?.setItem(TUTORIAL_KEY, "1");
+  } catch {
+    // تجاهل بيئات التصفح المقيدة.
+  }
+}
+
 function syncStageUrl(): void {
   try {
     const nextSearch = buildStage3Search(window.location.search, {
@@ -145,7 +224,11 @@ function syncStageUrl(): void {
       focus: currentFocus,
       bot: currentBot
     });
-    const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+    const url = new URL(`${window.location.pathname}${nextSearch}`, window.location.origin);
+    if (isDebugMode) {
+      url.searchParams.set("debug", "1");
+    }
+    const nextUrl = `${url.pathname}${url.search}${window.location.hash}`;
     window.history.replaceState(null, "", nextUrl);
   } catch {
     // تجاهل بيئات العرض المقيدة التي لا تسمح بتعديل سجل التصفح.
@@ -171,16 +254,136 @@ function isSpellIdValue(value: string | undefined): value is SpellId {
   return value !== undefined && (SPELL_IDS as readonly string[]).includes(value);
 }
 
+function isFocusPresetValue(value: string | undefined): value is FocusPreset {
+  return value !== undefined && (FOCUS_PRESETS as readonly string[]).includes(value);
+}
+
+function syncCameraChips(): void {
+  for (const chip of camChips) {
+    chip.classList.toggle("is-selected", chip.dataset.focus === currentFocus);
+  }
+}
+
+function setCameraStripOpen(open: boolean): void {
+  if (!cameraStrip) return;
+  cameraStrip.hidden = !open;
+  cameraBtn?.classList.toggle("is-open", open);
+  document.body.dataset.camstrip = open ? "open" : "closed";
+}
+
+function createStatChip(text: string): HTMLSpanElement {
+  const chip = document.createElement("span");
+  chip.className = "tip-chip";
+  chip.textContent = text;
+  return chip;
+}
+
+function renderCardTooltip(subject: TooltipSubject): void {
+  if (!cardTooltip) return;
+  const mods = saveStore.modifiers;
+  const c = engine?.snapshot.combat;
+
+  if (subject.kind === "unit") {
+    const id = subject.id;
+    const spec = balanceConfig.monsters[id];
+    const curCount = c?.unitCounts[id] ?? 0;
+    const totalCount = c?.activeMonsters ?? 0;
+    const atCap = curCount >= spec.poolCap || totalCount >= balanceConfig.simulation.maxMonstersActive;
+
+    if (tipTitleAr) tipTitleAr.textContent = translate("ar", `unit.${id}`);
+    if (tipTitleEn) tipTitleEn.textContent = translate("en", `unit.${id}`);
+    if (tipCost) tipCost.textContent = translate(locale, "tip.mana", { cost: spec.manaCost });
+    if (tipCd) tipCd.textContent = translate(locale, "tip.cooldown", { sec: spec.cooldownSeconds.toFixed(1) });
+    if (tipCap) {
+      tipCap.hidden = false;
+      tipCap.textContent = translate(locale, "tip.cap", { cur: curCount, max: spec.poolCap });
+    }
+    if (tipRole) tipRole.textContent = translate(locale, `unit.${id}.role`);
+    if (tipTraits) tipTraits.textContent = translate(locale, `unit.${id}.traits`);
+
+    if (tipStats) {
+      const hp = Math.round(spec.maxHp * mods.monsterHpMultiplier);
+      const armor = Math.round((spec.armor + mods.monsterArmorBonus) * 10) / 10;
+      const dmg = Math.round(spec.damage * mods.monsterDamageMultiplier);
+      tipStats.replaceChildren(
+        createStatChip(translate(locale, "tip.hp", { hp })),
+        createStatChip(translate(locale, "tip.armor", { armor })),
+        createStatChip(translate(locale, "tip.damage", { dmg }))
+      );
+    }
+
+    if (tipCappedNote) {
+      tipCappedNote.hidden = !atCap;
+      if (atCap) {
+        tipCappedNote.textContent = translate(locale, "tip.capped", { max: spec.poolCap });
+      }
+    }
+  } else {
+    const id = subject.id;
+    activeSpellForGroundCast = id;
+    const spec = balanceConfig.spells[id];
+    const effCd = Math.max(0.5, spec.cooldownSeconds * mods.spellCooldownMultiplier);
+
+    if (tipTitleAr) tipTitleAr.textContent = translate("ar", `spell.${id}`);
+    if (tipTitleEn) tipTitleEn.textContent = translate("en", `spell.${id}`);
+    if (tipCost) tipCost.textContent = translate(locale, "tip.mana", { cost: spec.manaCost });
+    if (tipCd) tipCd.textContent = translate(locale, "tip.cooldown", { sec: effCd.toFixed(1) });
+    if (tipCap) tipCap.hidden = true;
+    if (tipRole) tipRole.textContent = translate(locale, `spell.${id}.role`);
+    if (tipTraits) tipTraits.textContent = translate(locale, `spell.${id}.traits`);
+
+    if (tipStats) {
+      const chips: HTMLSpanElement[] = [];
+      if (spec.damage > 0) {
+        const dmg = Math.round(spec.damage * mods.spellPowerMultiplier);
+        chips.push(createStatChip(translate(locale, "tip.damage", { dmg })));
+      }
+      chips.push(createStatChip(translate(locale, "tip.radius", { r: spec.radius })));
+      chips.push(createStatChip(translate(locale, "tip.duration", { sec: spec.durationSeconds.toFixed(1) })));
+      tipStats.replaceChildren(...chips);
+    }
+
+    if (tipCappedNote) {
+      tipCappedNote.hidden = true;
+    }
+  }
+}
+
+function openCardTooltip(subject: TooltipSubject): void {
+  activeTooltipSubject = subject;
+  renderCardTooltip(subject);
+  if (cardTooltip) {
+    cardTooltip.hidden = false;
+  }
+}
+
+function closeCardTooltip(): void {
+  activeTooltipSubject = null;
+  if (cardTooltip) {
+    cardTooltip.hidden = true;
+  }
+}
+
 function updateHud(snapshot: EngineSnapshot): void {
   const c = snapshot.combat;
   document.body.dataset.mode = String(c.mode);
   document.body.dataset.outcome = c.outcome;
 
-  const totalHp = Math.max(0, c.gateHp + c.keepHp);
-  const totalMaxHp = Math.max(1, c.gateMaxHp + c.keepMaxHp);
-  const citadelPct = Math.max(0, Math.min(100, Math.round((totalHp / totalMaxHp) * 100)));
-  if (hudCitadelBar) hudCitadelBar.style.width = `${citadelPct}%`;
-  if (hudCitadelVal) hudCitadelVal.textContent = `${citadelPct}%`;
+  // فصل مؤشر صحة البوابة عن مؤشر صحة القلعة مع التنبيه البصري عند الانخفاض
+  const gatePct = Math.max(0, Math.min(100, Math.round((Math.max(0, c.gateHp) / Math.max(1, c.gateMaxHp)) * 100)));
+  if (hudGateBar) hudGateBar.style.width = `${gatePct}%`;
+  if (hudGateVal) hudGateVal.textContent = `${gatePct}%`;
+  if (pillGate) {
+    pillGate.classList.toggle("is-breached", c.gateHp <= 0);
+    pillGate.classList.toggle("is-critical", c.gateHp > 0 && gatePct <= CRITICAL_HP_PERCENT);
+  }
+
+  const keepPct = Math.max(0, Math.min(100, Math.round((Math.max(0, c.keepHp) / Math.max(1, c.keepMaxHp)) * 100)));
+  if (hudCitadelBar) hudCitadelBar.style.width = `${keepPct}%`;
+  if (hudCitadelVal) hudCitadelVal.textContent = `${keepPct}%`;
+  if (pillCitadel) {
+    pillCitadel.classList.toggle("is-critical", c.keepHp > 0 && keepPct <= CRITICAL_HP_PERCENT);
+  }
 
   if (hudManaVal) hudManaVal.textContent = String(c.mana);
 
@@ -201,17 +404,31 @@ function updateHud(snapshot: EngineSnapshot): void {
     }
   }
 
-  // تحديث بطاقات الاستدعاء بلمسة واحدة (الوهج + التبريد الدائري)
+  // تحديث بطاقات الوحوش (العدادات 2/3 + حالة بلوغ السقف + التبريد الدائري)
+  const poolFull = c.activeMonsters >= balanceConfig.simulation.maxMonstersActive;
   for (const card of unitCards) {
     const arch = card.dataset.unit;
     if (!isMonsterArchetypeValue(arch)) continue;
-    const cost = balanceConfig.monsters[arch].manaCost;
+    const spec = balanceConfig.monsters[arch];
+    const cost = spec.manaCost;
+    const curCount = c.unitCounts[arch];
+    const atCap = curCount >= spec.poolCap || poolFull;
     const cd = c.unitCooldowns[arch];
     const ratio = c.unitCooldownRatios[arch];
-    const ready = c.outcome === "playing" && c.mana >= cost && cd <= 0.02;
+    const ready = c.outcome === "playing" && !atCap && c.mana >= cost && cd <= 0.02;
+
     card.style.setProperty("--cd", ratio.toFixed(3));
     card.classList.toggle("is-ready", ready);
-    card.classList.toggle("is-locked", !ready);
+    card.classList.toggle("is-capped", atCap);
+    card.classList.toggle("is-locked", !ready && !atCap);
+    card.setAttribute("aria-disabled", String(!ready));
+
+    const capBadge = card.querySelector<HTMLElement>(".cap-badge");
+    if (capBadge) {
+      capBadge.textContent = `${curCount}/${spec.poolCap}`;
+      capBadge.classList.toggle("is-full", atCap);
+    }
+
     const cdText = card.querySelector<HTMLElement>(".cd-text");
     if (cdText) {
       cdText.textContent = cd > 0.08 ? cd.toFixed(1) : "";
@@ -229,10 +446,15 @@ function updateHud(snapshot: EngineSnapshot): void {
     card.style.setProperty("--cd", ratio.toFixed(3));
     card.classList.toggle("is-ready", ready);
     card.classList.toggle("is-locked", !ready);
+    card.setAttribute("aria-disabled", String(!ready));
     const cdText = card.querySelector<HTMLElement>(".cd-text");
     if (cdText) {
       cdText.textContent = cd > 0.08 ? cd.toFixed(1) : "";
     }
+  }
+
+  if (activeTooltipSubject && cardTooltip && !cardTooltip.hidden) {
+    renderCardTooltip(activeTooltipSubject);
   }
 }
 
@@ -351,16 +573,23 @@ function renderModalContents(): void {
     audioToggleBtn.textContent = translate(locale, unmuted ? "audio.on" : "audio.off");
   }
 
-  const activeQuality = readQualityChoice();
+  const displayedQuality = pendingQualityChoice ?? readQualityChoice();
   for (const btn of qualityButtons) {
-    btn.classList.toggle("is-selected", btn.dataset.quality === activeQuality);
+    btn.classList.toggle("is-selected", btn.dataset.quality === displayedQuality);
   }
+  if (qualityConfirmBox) {
+    qualityConfirmBox.hidden = pendingQualityChoice === null;
+  }
+
   langArBtn?.classList.toggle("is-selected", locale === "ar");
   langEnBtn?.classList.toggle("is-selected", locale === "en");
 }
 
 function switchTab(tab: ModalTabId): void {
   activeTab = tab;
+  if (tab !== "settings") {
+    pendingQualityChoice = null;
+  }
   for (const btn of tabButtons) {
     const selected = btn.dataset.tab === tab;
     btn.classList.toggle("is-selected", selected);
@@ -375,7 +604,10 @@ function switchTab(tab: ModalTabId): void {
 
 function openCommandModal(tab: ModalTabId = activeTab): void {
   if (!commandModal) return;
+  closeCardTooltip();
   if (resultModal) resultModal.hidden = true;
+  if (tutorialModal) tutorialModal.hidden = true;
+  pendingQualityChoice = null;
   if (commandModal.hidden) {
     pausedBeforeModal = engine?.snapshot.paused ?? false;
     engine?.setPaused(true);
@@ -387,6 +619,8 @@ function openCommandModal(tab: ModalTabId = activeTab): void {
 
 function closeCommandModal(): void {
   if (!commandModal || commandModal.hidden) return;
+  pendingQualityChoice = null;
+  if (qualityConfirmBox) qualityConfirmBox.hidden = true;
   commandModal.hidden = true;
   if (!pausedBeforeModal) {
     engine?.setPaused(false);
@@ -394,8 +628,34 @@ function closeCommandModal(): void {
   }
 }
 
+function openTutorialModal(): void {
+  if (!tutorialModal) return;
+  closeCardTooltip();
+  const inheritedPause = commandModal && !commandModal.hidden ? pausedBeforeModal : (engine?.snapshot.paused ?? false);
+  if (commandModal && !commandModal.hidden) {
+    commandModal.hidden = true;
+  }
+  if (tutorialModal.hidden) {
+    pausedBeforeTutorial = inheritedPause;
+    engine?.setPaused(true);
+    document.body.dataset.paused = "true";
+  }
+  tutorialModal.hidden = false;
+}
+
+function closeTutorialModal(): void {
+  if (!tutorialModal || tutorialModal.hidden) return;
+  markTutorialSeen();
+  tutorialModal.hidden = true;
+  if (!pausedBeforeTutorial && commandModal?.hidden !== false && resultModal?.hidden !== false) {
+    engine?.setPaused(false);
+    document.body.dataset.paused = "false";
+  }
+}
+
 function handleMatchEnd(snapshot: EngineSnapshot): void {
   const c = snapshot.combat;
+  closeCardTooltip();
   const { earnedEssence } = saveStore.recordMatch({
     mode: c.mode,
     victory: c.outcome === "victory",
@@ -411,7 +671,6 @@ function handleMatchEnd(snapshot: EngineSnapshot): void {
   doubleClaimed = false;
 
   if (!resultModal) return;
-  // في حال إيقاف المحرك أثناء الفحص الحتمي السريع، نحدّث عناصر النتيجة مع إبقائها متاحة
   if (resultStars) {
     resultStars.textContent = c.outcome === "victory" ? "★".repeat(c.stars) + "☆".repeat(3 - c.stars) : "☆☆☆";
   }
@@ -439,6 +698,9 @@ function updateLocale(next: Locale): void {
   document.title = translate(next, "app.title");
   applyTranslations(document, next);
   renderModalContents();
+  if (activeTooltipSubject && cardTooltip && !cardTooltip.hidden) {
+    renderCardTooltip(activeTooltipSubject);
+  }
   if (window.__RTD3D__) {
     updateHud(window.__RTD3D__);
     updateDebug(window.__RTD3D__);
@@ -477,8 +739,9 @@ function updateDebug(snapshot: EngineSnapshot): void {
     `Textures ${snapshot.textureCount} · Shadow ${snapshot.shadowMapSize}`,
     `Mode ${String(c.mode)} · ${c.outcome} · Stars ${c.stars}`,
     `Units M:${c.activeMonsters} D:${c.activeDefenders} T:${c.activeTowers}`,
+    `Gate ${c.gateHp}/${c.gateMaxHp} · Keep ${c.keepHp}/${c.keepMaxHp}`,
     `Mana ${c.mana} · Essence ${saveStore.state.darkEssence}`,
-    `Camera ${snapshot.cameraMode}${snapshot.paused ? " · paused" : ""}`
+    `Camera ${snapshot.cameraMode} (${snapshot.focus})${snapshot.paused ? " · paused" : ""}`
   ];
   debugPanel.textContent = lines.join("\n");
 }
@@ -490,6 +753,7 @@ function updateCameraState(mode: CameraMode): void {
 function selectFocus(focus: FocusPreset): void {
   currentFocus = focus;
   document.body.dataset.focus = focus;
+  syncCameraChips();
   syncStageUrl();
   engine?.setFocus(focus);
   if (window.__RTD3D__) updateDebug(window.__RTD3D__);
@@ -497,6 +761,7 @@ function selectFocus(focus: FocusPreset): void {
 
 function selectMode(mode: GameModeId): void {
   currentMode = mode;
+  closeCardTooltip();
   if (resultModal) resultModal.hidden = true;
   syncStageUrl();
   engine?.selectMode(mode);
@@ -520,15 +785,82 @@ function toggleFullscreen(): void {
   }
 }
 
+function castGroundSpellAt(clientX: number, clientY: number): void {
+  const now = performance.now();
+  if (now - lastGroundCastMs < 120) return;
+  lastGroundCastMs = now;
+  soundEngine.unlock();
+  closeCardTooltip();
+  engine?.castSpellAtClientPoint(activeSpellForGroundCast, clientX, clientY);
+}
+
+function bindCardInteractions(card: HTMLButtonElement, subject: TooltipSubject, onTap: () => void): void {
+  const clearHold = (): void => {
+    if (longPressTimer !== null) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  card.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    clearHold();
+    suppressNextClick = false;
+    pressStartX = event.clientX;
+    pressStartY = event.clientY;
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = null;
+      suppressNextClick = true;
+      soundEngine.unlock();
+      soundEngine.play("uiTap");
+      openCardTooltip(subject);
+    }, LONG_PRESS_MS);
+  });
+
+  card.addEventListener("pointermove", (event) => {
+    if (longPressTimer === null) return;
+    if (Math.hypot(event.clientX - pressStartX, event.clientY - pressStartY) > 12) {
+      clearHold();
+    }
+  });
+
+  card.addEventListener("pointerup", clearHold);
+  card.addEventListener("pointercancel", () => {
+    clearHold();
+    suppressNextClick = false;
+  });
+  card.addEventListener("pointerleave", clearHold);
+
+  card.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+  });
+
+  card.addEventListener("click", (event) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    closeCardTooltip();
+    onTap();
+  });
+}
+
 async function bootstrap(): Promise<void> {
   if (!sceneElement) throw new Error("عنصر المشهد ثلاثي الأبعاد غير موجود");
   applyTokens();
   const choice = readQualityChoice();
+  const urlParams = new URL(window.location.href).searchParams;
   const initialQuery = parseStage3Query(window.location.search);
   currentMode = initialQuery.mode;
   currentFocus = initialQuery.focus;
   currentBot = initialQuery.bot;
+  isDebugMode = urlParams.get("debug") === "1";
+
   document.body.dataset.focus = currentFocus;
+  document.body.dataset.camstrip = "closed";
+  syncCameraChips();
   updateLocale(locale);
 
   const quality: QualityLevel = resolveQuality(choice, {
@@ -536,9 +868,8 @@ async function bootstrap(): Promise<void> {
     deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory
   });
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches || initialQuery.skipIntro;
-  const debug = new URL(window.location.href).searchParams.get("debug") === "1";
 
-  if (debug) {
+  if (isDebugMode) {
     debugPanel = document.createElement("div");
     debugPanel.className = "debug-panel";
     debugPanel.setAttribute("aria-hidden", "true");
@@ -589,17 +920,37 @@ async function bootstrap(): Promise<void> {
   await engine.finishStartup();
   engine.start();
 
-  if (new URL(window.location.href).searchParams.get("menu") === "1") {
+  const forceTutorial = urlParams.get("tutorial") === "1";
+  if (urlParams.get("menu") === "1") {
     openCommandModal("campaign");
+  } else if (forceTutorial || (!initialQuery.skipIntro && !hasSeenTutorial())) {
+    openTutorialModal();
   }
 }
 
 // تفعيل محرك الصوت المحلي عند أول تفاعل من اللاعب
 window.addEventListener("pointerdown", () => soundEngine.unlock(), { passive: true });
 
-// الاستدعاء الفوري بلمسة واحدة من شريط البطاقات السفلي
+// إخفاء بطاقة التلميح عند النقر خارجها وخارج شريط البطاقات
+document.addEventListener("pointerdown", (event) => {
+  if (!cardTooltip || cardTooltip.hidden) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (cardTooltip.contains(target)) return;
+  if (target instanceof Element && target.closest(".action-card")) return;
+  closeCardTooltip();
+});
+
+tipCloseBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  closeCardTooltip();
+});
+
+// الاستدعاء الفوري بلمسة واحدة + تلميح الضغط المطول (350ms) لبطاقات الوحوش
 for (const card of unitCards) {
-  card.addEventListener("click", () => {
+  const arch = card.dataset.unit;
+  if (!isMonsterArchetypeValue(arch)) continue;
+  bindCardInteractions(card, { kind: "unit", id: arch }, () => {
     soundEngine.unlock();
     if (!engine) return;
     if (engine.snapshot.combat.outcome !== "playing") {
@@ -607,31 +958,68 @@ for (const card of unitCards) {
       engine.restartMode();
       return;
     }
-    const arch = card.dataset.unit;
-    if (isMonsterArchetypeValue(arch)) {
-      engine.summonMonster(arch);
-    }
+    engine.summonMonster(arch);
   });
 }
 
-// إلقاء التعاويذ الفوري بلمسة واحدة من شريط البطاقات السفلي
+// الإلقاء الفوري بلمسة واحدة + تلميح الضغط المطول (350ms) لبطاقات التعاويذ
 for (const card of spellCards) {
-  card.addEventListener("click", () => {
+  const sp = card.dataset.spell;
+  if (!isSpellIdValue(sp)) continue;
+  bindCardInteractions(card, { kind: "spell", id: sp }, () => {
     soundEngine.unlock();
     if (!engine) return;
-    const sp = card.dataset.spell;
-    if (isSpellIdValue(sp)) {
-      activeSpellForGroundCast = sp;
-      engine.castSpell(sp);
-    }
+    activeSpellForGroundCast = sp;
+    engine.castSpell(sp);
   });
 }
 
-// النقر المزدوج على الميدان لإسقاط التعويذة على نقطة محددة ثلاثية الأبعاد
+// توجيه التعويذة لموقع محدد على الأرض عبر النقر المزدوج (حاسوب) أو اللمس المزدوج (هاتف)
 sceneElement?.addEventListener("dblclick", (event) => {
-  soundEngine.unlock();
-  engine?.castSpellAtClientPoint(activeSpellForGroundCast, event.clientX, event.clientY);
+  castGroundSpellAt(event.clientX, event.clientY);
 });
+
+sceneElement?.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse") return;
+  sceneDownX = event.clientX;
+  sceneDownY = event.clientY;
+  sceneDownTime = performance.now();
+});
+
+sceneElement?.addEventListener("pointerup", (event) => {
+  if (event.pointerType === "mouse") return;
+  const now = performance.now();
+  const pressDuration = now - sceneDownTime;
+  const dragDist = Math.hypot(event.clientX - sceneDownX, event.clientY - sceneDownY);
+  if (pressDuration > 320 || dragDist > 16) return;
+
+  if (now - lastSceneTapTime <= 380 && Math.hypot(event.clientX - lastSceneTapX, event.clientY - lastSceneTapY) <= 32) {
+    lastSceneTapTime = 0;
+    castGroundSpellAt(event.clientX, event.clientY);
+    return;
+  }
+  lastSceneTapTime = now;
+  lastSceneTapX = event.clientX;
+  lastSceneTapY = event.clientY;
+});
+
+// زر الكاميرا المخصص للهاتف والحاسوب للتبديل بين الزوايا الست
+cameraBtn?.addEventListener("click", () => {
+  soundEngine.unlock();
+  soundEngine.play("uiTap");
+  const isOpen = cameraStrip?.hidden === false;
+  setCameraStripOpen(!isOpen);
+});
+
+for (const chip of camChips) {
+  chip.addEventListener("click", () => {
+    const preset = chip.dataset.focus;
+    if (!isFocusPresetValue(preset)) return;
+    soundEngine.unlock();
+    soundEngine.play("uiTap");
+    selectFocus(preset);
+  });
+}
 
 menuBtn?.addEventListener("click", () => {
   soundEngine.unlock();
@@ -652,6 +1040,23 @@ commandModal?.addEventListener("click", (event) => {
   if (event.target === commandModal) {
     closeCommandModal();
   }
+});
+
+tutorialSkipBtn?.addEventListener("click", () => {
+  soundEngine.unlock();
+  soundEngine.play("uiTap");
+  closeTutorialModal();
+});
+
+tutorialModal?.addEventListener("click", (event) => {
+  if (event.target === tutorialModal) {
+    closeTutorialModal();
+  }
+});
+
+tutorialReplayBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  openTutorialModal();
 });
 
 for (const btn of tabButtons) {
@@ -686,15 +1091,39 @@ audioToggleBtn?.addEventListener("click", () => {
   renderModalContents();
 });
 
+// تغيير جودة الرسوم مع رسالة تأكيد واضحة قبل إعادة تشغيل المرحلة
 for (const btn of qualityButtons) {
   btn.addEventListener("click", () => {
     const q = btn.dataset.quality;
-    if (q === "auto" || q === "low" || q === "medium" || q === "high") {
-      persistQuality(q);
-      window.location.reload();
-    }
+    if (q !== "auto" && q !== "low" && q !== "medium" && q !== "high") return;
+    soundEngine.play("uiTap");
+    const currentChoice = readQualityChoice();
+    pendingQualityChoice = q === currentChoice ? null : q;
+    renderModalContents();
   });
 }
+
+qualityConfirmApplyBtn?.addEventListener("click", () => {
+  if (!pendingQualityChoice) return;
+  soundEngine.play("uiTap");
+  persistQuality(pendingQualityChoice);
+  // إزالة معامل quality من الرابط إن وُجد لكي يُعتمد اختيار اللاعب الجديد
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("quality");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // تجاهل بيئات التصفح المقيدة.
+  }
+  syncStageUrl();
+  window.location.reload();
+});
+
+qualityConfirmCancelBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  pendingQualityChoice = null;
+  renderModalContents();
+});
 
 langArBtn?.addEventListener("click", () => {
   soundEngine.play("uiTap");
@@ -718,6 +1147,7 @@ cameraReplayBtn?.addEventListener("click", () => {
   soundEngine.play("uiTap");
   currentFocus = "overview";
   document.body.dataset.focus = "overview";
+  syncCameraChips();
   syncStageUrl();
   closeCommandModal();
   engine?.replayCamera();
@@ -765,6 +1195,14 @@ window.addEventListener("keydown", (event) => {
 
   if (event.code === "Escape") {
     event.preventDefault();
+    if (cardTooltip?.hidden === false) {
+      closeCardTooltip();
+      return;
+    }
+    if (tutorialModal?.hidden === false) {
+      closeTutorialModal();
+      return;
+    }
     if (commandModal?.hidden === false) {
       closeCommandModal();
     } else {
@@ -773,13 +1211,14 @@ window.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (commandModal?.hidden === false || resultModal?.hidden === false) return;
+  if (commandModal?.hidden === false || resultModal?.hidden === false || tutorialModal?.hidden === false) return;
 
   if (event.code.startsWith("Digit")) {
     const index = Number(event.code.slice(5)) - 1;
     const archetype = MONSTER_ARCHETYPES[index];
     if (archetype && engine) {
       event.preventDefault();
+      closeCardTooltip();
       engine.summonMonster(archetype);
     }
     return;
@@ -787,14 +1226,17 @@ window.addEventListener("keydown", (event) => {
 
   if (event.code === "KeyQ" && engine) {
     event.preventDefault();
+    closeCardTooltip();
     activeSpellForGroundCast = "abyssalMeteor";
     engine.castSpell("abyssalMeteor");
   } else if (event.code === "KeyW" && engine) {
     event.preventDefault();
+    closeCardTooltip();
     activeSpellForGroundCast = "darkHaste";
     engine.castSpell("darkHaste");
   } else if (event.code === "KeyE" && engine) {
     event.preventDefault();
+    closeCardTooltip();
     activeSpellForGroundCast = "necroticNova";
     engine.castSpell("necroticNova");
   } else if (event.code === "BracketRight") {
@@ -807,12 +1249,15 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     currentFocus = "overview";
     document.body.dataset.focus = "overview";
+    syncCameraChips();
     syncStageUrl();
     engine.replayCamera();
   } else if (event.code === "KeyB") {
     event.preventDefault();
     setBot(!currentBot);
   } else if (event.code === "KeyN") {
+    // حصر اختصار تجاوز المرحلة في وضع المطور فقط (?debug=1)
+    if (!isDebugMode) return;
     event.preventDefault();
     selectMode(cycleGameMode(currentMode, 1));
   } else if (event.code === "KeyR" && engine) {

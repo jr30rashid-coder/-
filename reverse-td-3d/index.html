@@ -22,8 +22,36 @@
 
       <!-- الشريط الكبسولي العلوي النحيف (<= 38px) — يترك أكثر من 90% من الشاشة مفتوحاً للمعركة -->
       <header class="hud-top">
+        <button
+          id="camera-btn"
+          class="hud-menu-btn"
+          type="button"
+          aria-label="تبديل زاوية الكاميرا"
+          data-i18n-aria="camera.switch"
+        >
+          <span class="hud-menu-disc" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M9 4l1.8 2H15l1.8-2H19a3 3 0 013 3v10a3 3 0 01-3 3H5a3 3 0 01-3-3V7a3 3 0 013-3h4zm3 4.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9zm0 2a2.5 2.5 0 110 5 2.5 2.5 0 010-5z"
+                fill="currentColor"
+              />
+            </svg>
+          </span>
+        </button>
+
         <div class="top-pill" aria-live="polite">
-          <div class="pill-segment pill-citadel" aria-label="صمود القلعة" data-i18n-aria="hud.citadel">
+          <div id="pill-gate" class="pill-segment pill-gate" aria-label="صحة البوابة" data-i18n-aria="hud.gate">
+            <svg class="pill-icon icon-gate" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M5 21V9a7 7 0 0114 0v12h-3v-9h-2v9h-4v-9H8v9H5zm5-14.2V10h4V6.8a5 5 0 00-4 0z"
+                fill="currentColor"
+              />
+            </svg>
+            <div class="mini-track"><span id="hud-gate-bar" class="mini-fill fill-gate"></span></div>
+            <strong id="hud-gate-val">100%</strong>
+          </div>
+          <span class="pill-sep" aria-hidden="true"></span>
+          <div id="pill-citadel" class="pill-segment pill-citadel" aria-label="صحة القلعة" data-i18n-aria="hud.citadel">
             <svg class="pill-icon icon-citadel" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 20V8l3-2v3h3V5h4v4h3V6l3 2v12H4zm6-5v5h4v-5h-4z" fill="currentColor" />
             </svg>
@@ -60,11 +88,51 @@
         </button>
       </header>
 
+      <!-- شريط الكاميرا السريع للهاتف والحاسوب (يفتح بزر الكاميرا للتنقل بين الزوايا الست) -->
+      <div id="camera-strip" class="camera-strip" role="toolbar" aria-label="تبديل زاوية الكاميرا" hidden>
+        <button type="button" class="cam-chip is-selected" data-focus="overview" data-i18n="focus.overview">
+          النظرة الشاملة
+        </button>
+        <button type="button" class="cam-chip" data-focus="portal" data-i18n="focus.portal">بوابة الظلام</button>
+        <button type="button" class="cam-chip" data-focus="monsters" data-i18n="focus.monsters">جيش الوحوش</button>
+        <button type="button" class="cam-chip" data-focus="towers" data-i18n="focus.towers">الأبراج</button>
+        <button type="button" class="cam-chip" data-focus="paladins" data-i18n="focus.paladins">الفرسان</button>
+        <button type="button" class="cam-chip" data-focus="castle" data-i18n="focus.castle">قلعة الفجر</button>
+      </div>
+
       <!-- كبسولة الزعيم المصغرة (تظهر فقط عند نزول الزعيم للميدان) -->
       <div id="boss-pill" class="boss-pill" hidden>
         <span id="boss-name">★ الزعيم</span>
         <div class="boss-mini-track"><span id="boss-hp-bar"></span></div>
         <strong id="boss-hp-val">1850</strong>
+      </div>
+
+      <!-- بطاقة التلميح اللمسية عند الضغط المطول 350ms (بدون استدعاء أو إلقاء) -->
+      <div id="card-tooltip" class="card-tooltip" role="dialog" aria-live="polite" hidden>
+        <div class="tip-header">
+          <div class="tip-titles">
+            <strong id="tip-title-ar">عفريت الجمر</strong>
+            <small id="tip-title-en">Ember Imp</small>
+          </div>
+          <button
+            id="tip-close"
+            class="tip-close-btn"
+            type="button"
+            aria-label="إغلاق البطاقة"
+            data-i18n-aria="tip.close"
+          >
+            ×
+          </button>
+        </div>
+        <div class="tip-meta">
+          <span id="tip-cost" class="tip-chip tip-chip-mana">24 مانا</span>
+          <span id="tip-cd" class="tip-chip">تبريد 0.8ث</span>
+          <span id="tip-cap" class="tip-chip">العدد 0/6</span>
+        </div>
+        <div id="tip-role" class="tip-role">مهاجم اشتباك سريع</div>
+        <p id="tip-traits" class="tip-traits"></p>
+        <div id="tip-stats" class="tip-stats"></div>
+        <div id="tip-capped-note" class="tip-capped-note" hidden></div>
       </div>
 
       <!-- شريط القيادة السفلي العائم بلمسة واحدة (One-Tap Action Command Dock — صفر قوائم منسدلة) -->
@@ -78,6 +146,7 @@
         >
           <span class="cd-sweep" aria-hidden="true"></span>
           <span class="key-hint" aria-hidden="true">1</span>
+          <span class="cap-badge" aria-hidden="true">0/6</span>
           <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
             <path
               d="M9 6l4 6h6l4-6-1 8 3 4-4 2-2 6h-6l-2-6-4-2 3-4-1-8zm4 10a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z"
@@ -97,6 +166,7 @@
         >
           <span class="cd-sweep" aria-hidden="true"></span>
           <span class="key-hint" aria-hidden="true">2</span>
+          <span class="cap-badge" aria-hidden="true">0/5</span>
           <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
             <path d="M3 9l9 4 2-4 2 3 2-3 2 4 9-4-3 10-5-2-3 8h-4l-3-8-5 2L3 9z" fill="currentColor" />
           </svg>
@@ -113,6 +183,7 @@
         >
           <span class="cd-sweep" aria-hidden="true"></span>
           <span class="key-hint" aria-hidden="true">3</span>
+          <span class="cap-badge" aria-hidden="true">0/5</span>
           <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
             <path d="M11 5h10l4 6-2 14H9L7 11l4-6zm1 6v3h8v-3h-8zm2 6v5h4v-5h-4z" fill="currentColor" />
           </svg>
@@ -129,6 +200,7 @@
         >
           <span class="cd-sweep" aria-hidden="true"></span>
           <span class="key-hint" aria-hidden="true">4</span>
+          <span class="cap-badge" aria-hidden="true">0/3</span>
           <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
             <path
               d="M16 4l5 5-2 4 5 13H8l5-13-2-4 5-5zm0 4.2L13.8 11h4.4L16 8.2zM24 6l2 2-3 18h-2l3-20z"
@@ -148,6 +220,7 @@
         >
           <span class="cd-sweep" aria-hidden="true"></span>
           <span class="key-hint" aria-hidden="true">5</span>
+          <span class="cap-badge" aria-hidden="true">0/3</span>
           <svg class="card-icon" viewBox="0 0 32 32" aria-hidden="true">
             <path
               d="M4 8c3-3 7-2 9 2h6c2-4 6-5 9-2-1 5-4 8-7 9l2 9H9l2-9C8 16 5 13 4 8zm9 6v3h6v-3h-6z"
@@ -311,6 +384,29 @@
                   <button type="button" class="seg-btn" data-quality="high" data-i18n="quality.high">مرتفع</button>
                 </div>
               </div>
+              <div id="quality-confirm-box" class="quality-confirm-box" role="alert" hidden>
+                <p id="quality-confirm-text" data-i18n="quality.confirm.body">
+                  تغيير جودة الرسوم سيعيد تحميل المشهد وتشغيل المرحلة الحالية من البداية. هل تريد المتابعة؟
+                </p>
+                <div class="quality-confirm-actions">
+                  <button
+                    id="quality-confirm-apply"
+                    class="setting-pill is-accent"
+                    type="button"
+                    data-i18n="quality.confirm.apply"
+                  >
+                    تأكيد وإعادة التشغيل
+                  </button>
+                  <button
+                    id="quality-confirm-cancel"
+                    class="setting-pill"
+                    type="button"
+                    data-i18n="quality.confirm.cancel"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
               <div class="setting-row">
                 <span data-i18n="language.switch">اللغة</span>
                 <div class="segmented-group">
@@ -325,9 +421,49 @@
                 <button id="camera-replay-btn" class="setting-pill" type="button" data-i18n="camera.replay">
                   إعادة الجولة السينمائية
                 </button>
+                <button id="tutorial-replay-btn" class="setting-pill" type="button" data-i18n="tutorial.replay">
+                  دليل اللعب السريع
+                </button>
               </div>
             </div>
           </section>
+        </div>
+      </div>
+
+      <!-- نافذة التعليم الأولي المختصرة عند أول تشغيل (قابلة للتخطي والإعادة من الإعدادات) -->
+      <div
+        id="tutorial-modal"
+        class="modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tutorial-heading"
+        hidden
+      >
+        <div class="modal-sheet tutorial-sheet">
+          <header class="modal-header">
+            <strong id="tutorial-heading" data-i18n="tutorial.title">دليل القيادة السريع</strong>
+            <button id="tutorial-skip" class="modal-close" type="button" data-i18n="tutorial.skip">
+              تخطي وبدء المعركة
+            </button>
+          </header>
+          <div class="tutorial-grid">
+            <article class="tutorial-card">
+              <strong data-i18n="tutorial.step1.title">1 · استدعاء وحوش الظلام</strong>
+              <p data-i18n="tutorial.step1.body"></p>
+            </article>
+            <article class="tutorial-card">
+              <strong data-i18n="tutorial.step2.title">2 · إطلاق التعاويذ المظلمة</strong>
+              <p data-i18n="tutorial.step2.body"></p>
+            </article>
+            <article class="tutorial-card">
+              <strong data-i18n="tutorial.step3.title">3 · توجيه التعويذة لموقع محدد</strong>
+              <p data-i18n="tutorial.step3.body"></p>
+            </article>
+            <article class="tutorial-card">
+              <strong data-i18n="tutorial.step4.title">4 · البوابة والقلعة والمانا والتبريد</strong>
+              <p data-i18n="tutorial.step4.body"></p>
+            </article>
+          </div>
         </div>
       </div>
 

@@ -75,6 +75,7 @@ export interface Stage4CombatTelemetry {
   bossesDefeated: number;
   spellsCast: number;
   botEnabled: boolean;
+  unitCounts: Record<MonsterArchetype, number>;
   unitCooldowns: Record<MonsterArchetype, number>;
   unitCooldownRatios: Record<MonsterArchetype, number>;
   spellCooldowns: Record<SpellId, number>;
@@ -255,6 +256,7 @@ export class Engine {
         bossesDefeated: 0,
         spellsCast: 0,
         botEnabled,
+        unitCounts: { imp: 0, gargoyle: 0, juggernaut: 0, necromancer: 0, behemoth: 0 },
         unitCooldowns: { imp: 0, gargoyle: 0, juggernaut: 0, necromancer: 0, behemoth: 0 },
         unitCooldownRatios: { imp: 0, gargoyle: 0, juggernaut: 0, necromancer: 0, behemoth: 0 },
         spellCooldowns: { abyssalMeteor: 0, darkHaste: 0, necroticNova: 0 },
@@ -614,10 +616,16 @@ export class Engine {
     c.spellsCast = this.simulation.spellsCast;
 
     for (const arch of MONSTER_ARCHETYPES) {
+      c.unitCounts[arch] = 0;
       const cd = Math.max(0, this.simulation.unitCooldowns[arch]);
       const maxCd = Math.max(0.01, balanceConfig.monsters[arch].cooldownSeconds);
       c.unitCooldowns[arch] = cd;
       c.unitCooldownRatios[arch] = Math.min(1, cd / maxCd);
+    }
+    for (const m of this.simulation.monsters) {
+      if (m.active && m.hp > 0) {
+        c.unitCounts[m.archetype] += 1;
+      }
     }
     for (const sp of SPELL_IDS) {
       const cd = Math.max(0, this.simulation.spellCooldowns[sp]);

@@ -167,6 +167,10 @@ button:focus-visible {
   flex: 0 0 auto;
 }
 
+.icon-gate {
+  color: #ffd36b;
+}
+
 .icon-citadel {
   color: #ff9c63;
 }
@@ -180,7 +184,7 @@ button:focus-visible {
 }
 
 .mini-track {
-  inline-size: 56px;
+  inline-size: 42px;
   block-size: 6px;
   overflow: hidden;
   border-radius: 999px;
@@ -195,8 +199,43 @@ button:focus-visible {
   transition: width 150ms ease;
 }
 
+.fill-gate {
+  background: linear-gradient(90deg, #e09132, #ffe07d);
+}
+
 .fill-citadel {
   background: linear-gradient(90deg, #ff475e, #ffb457);
+}
+
+.pill-segment.is-critical strong {
+  color: #ff6b6b;
+  text-shadow: 0 0 8px rgba(255, 68, 68, 0.65);
+  animation: pulse-alert 0.95s ease-in-out infinite alternate;
+}
+
+.pill-segment.is-critical .mini-fill {
+  background: linear-gradient(90deg, #ff2a44, #ff7b54);
+}
+
+.pill-segment.is-critical .mini-track {
+  box-shadow: 0 0 8px rgba(255, 58, 76, 0.65);
+}
+
+.pill-segment.is-breached {
+  opacity: 0.52;
+}
+
+.pill-segment.is-breached strong {
+  color: var(--color-muted);
+}
+
+@keyframes pulse-alert {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .pill-mana strong {
@@ -250,6 +289,62 @@ button:focus-visible {
 
 .hud-menu-btn:active .hud-menu-disc {
   transform: scale(0.92);
+}
+
+.hud-menu-btn.is-open .hud-menu-disc {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: rgba(20, 36, 26, 0.9);
+}
+
+/* شريط زوايا الكاميرا الست العائم */
+.camera-strip {
+  position: fixed;
+  z-index: 6;
+  inset-block-start: calc(max(8px, env(safe-area-inset-top)) + 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100vw - 12px);
+  padding: 4px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 245, 238, 0.2);
+  background: rgba(8, 13, 19, 0.78);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(14px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.camera-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.camera-strip[hidden] {
+  display: none;
+}
+
+.cam-chip {
+  flex: 0 0 auto;
+  min-block-size: 32px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(18, 26, 35, 0.85);
+}
+
+.cam-chip.is-selected {
+  border-color: var(--color-accent);
+  color: var(--color-ink);
+  background: var(--color-accent);
+}
+
+body[data-camstrip="open"] .boss-pill {
+  inset-block-start: calc(max(8px, env(safe-area-inset-top)) + 88px);
 }
 
 /* كبسولة الزعيم المصغرة */
@@ -345,6 +440,10 @@ button:focus-visible {
   overflow: hidden;
   border: 1.5px solid rgba(255, 255, 255, 0.16);
   background: radial-gradient(circle at 50% 28%, rgba(44, 30, 26, 0.9), rgba(11, 15, 21, 0.94));
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 .card-spell {
@@ -368,6 +467,13 @@ button:focus-visible {
 .action-card.is-locked {
   opacity: 0.56;
   border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+
+.action-card.is-capped {
+  opacity: 0.68;
+  border-color: rgba(255, 118, 92, 0.48);
+  background: radial-gradient(circle at 50% 28%, rgba(36, 20, 22, 0.92), rgba(9, 12, 17, 0.96));
   box-shadow: none;
 }
 
@@ -423,6 +529,130 @@ button:focus-visible {
   font-size: 9px;
   font-weight: 700;
   line-height: 1;
+}
+
+.cap-badge {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 2px;
+  inset-inline-end: 3px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(6, 10, 16, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #d6e8dc;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.cap-badge.is-full {
+  border-color: rgba(255, 112, 88, 0.72);
+  background: rgba(58, 16, 20, 0.92);
+  color: #ffb2a2;
+}
+
+/* بطاقة التلميح اللمسي المطول (350ms) */
+.card-tooltip {
+  position: fixed;
+  z-index: 12;
+  inset-block-end: calc(max(10px, env(safe-area-inset-bottom)) + 76px);
+  left: 50%;
+  transform: translateX(-50%);
+  inline-size: min(350px, calc(100vw - 20px));
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(232, 245, 238, 0.24);
+  background: rgba(8, 13, 20, 0.94);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.card-tooltip[hidden] {
+  display: none;
+}
+
+.tip-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tip-titles strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.tip-titles small {
+  display: block;
+  color: var(--color-muted);
+  font-size: 11.5px;
+}
+
+.tip-close-btn {
+  flex: 0 0 auto;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.tip-meta,
+.tip-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tip-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 28, 38, 0.88);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-chip-mana {
+  border-color: rgba(206, 140, 255, 0.45);
+  color: #ebd0ff;
+}
+
+.tip-role {
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tip-traits {
+  margin: 0;
+  color: #dce8e0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.tip-capped-note {
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 112, 88, 0.55);
+  background: rgba(58, 16, 20, 0.72);
+  color: #ffb8a8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tip-capped-note[hidden] {
+  display: none;
 }
 
 .cd-sweep {
@@ -748,6 +978,65 @@ button:focus-visible {
   flex: 1 1 180px;
 }
 
+.quality-confirm-box {
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 198, 92, 0.55);
+  background: rgba(42, 28, 12, 0.82);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quality-confirm-box[hidden] {
+  display: none;
+}
+
+.quality-confirm-box p {
+  margin: 0;
+  color: #ffe4b5;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.quality-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tutorial-sheet {
+  inline-size: min(620px, 100%);
+}
+
+.tutorial-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.tutorial-card {
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: rgba(15, 22, 30, 0.88);
+}
+
+.tutorial-card strong {
+  display: block;
+  color: var(--color-accent);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.tutorial-card p {
+  margin: 0;
+  color: #dce8e0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
 /* نافذة النتيجة */
 .result-sheet {
   inline-size: min(400px, 100%);
@@ -895,19 +1184,44 @@ button:focus-visible {
    4. التكيف الكامل مع الهواتف العمودية (Portrait) والأفقية (Landscape)
    ========================================================================= */
 @media (max-width: 640px) {
+  .hud-top {
+    gap: 4px;
+  }
+
   .top-pill {
-    gap: 8px;
+    gap: 6px;
     block-size: 34px;
-    padding-inline: 11px;
+    padding-inline: 9px;
   }
 
   .mini-track {
-    inline-size: 42px;
+    inline-size: 24px;
   }
 
   .pill-segment {
-    font-size: 11.5px;
-    gap: 5px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .pill-icon {
+    inline-size: 13px;
+    block-size: 13px;
+  }
+
+  .cap-badge {
+    inset-block-start: 1px;
+    inset-inline-end: 2px;
+    padding: 0 3px;
+    font-size: 8px;
+  }
+
+  .card-tooltip {
+    inset-block-end: calc(max(10px, env(safe-area-inset-bottom)) + 64px);
+    padding: 10px 12px;
+  }
+
+  .tutorial-grid {
+    grid-template-columns: 1fr;
   }
 
   .action-dock {
@@ -995,6 +1309,19 @@ button:focus-visible {
 
   .key-hint {
     display: none;
+  }
+
+  .cap-badge {
+    inset-block-start: 1px;
+    inset-inline-end: 2px;
+    padding: 0 3px;
+    font-size: 8px;
+  }
+
+  .card-tooltip {
+    inset-block-end: calc(max(6px, env(safe-area-inset-bottom)) + 56px);
+    padding: 9px 11px;
+    gap: 5px;
   }
 
   .card-icon {

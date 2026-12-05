@@ -2,16 +2,16 @@
   "stage": 4,
   "version": "4.0.0-stage4",
   "project": "desktop-chromium",
-  "capturedAt": "2026-12-05T19:32:40.790Z",
-  "loadMs": 25105,
+  "capturedAt": "2026-12-05T23:24:19.731Z",
+  "loadMs": 11347,
   "quality": "high",
   "viewport": {
     "width": 1440,
     "height": 900
   },
   "webgl": "WebGL2",
-  "fps": 1,
-  "frameMs": 1282.8,
+  "fps": 8,
+  "frameMs": 127,
   "drawCalls": 94,
   "triangles": 125620,
   "proceduralTextures": 27,
@@ -20,6 +20,8 @@
     "selectDropdownCount": 0,
     "topPillHeightPx": 36,
     "actionDockCards": 8,
+    "cameraPresetsVerified": 6,
+    "separateGateAndCitadelHp": true,
     "minTouchTargetPx": 44
   },
   "persistenceSample": {
@@ -28,16 +30,12 @@
     "powerUpgradeTier": 1,
     "unlockedAchievements": ["first_breach"]
   },
-  "endlessSample": {
-    "wave": 2,
-    "score": 16197
-  },
   "image": {
-    "bytes": 1288334,
+    "bytes": 1355446,
     "width": 1440,
     "height": 900,
-    "uniqueColors": 216,
-    "luminanceRange": 215
+    "uniqueColors": 222,
+    "luminanceRange": 220
   },
   "consoleErrors": [],
   "note": "SwiftShader/CI software rendering is not real-device performance evidence."
