@@ -1,5 +1,22 @@
 # سجل التغييرات (CHANGELOG)
 
+## [v2.9.11-android] — 2026-11-30
+
+### الأمن (Security)
+- **تنقيح الأسرار في كل رسالة خطأ:** `SecurityGuards.redactSecrets` يزيل رموز `Bearer`، ومفاتيح `sk-…`، وقيم `?key=…`/`&token=…`، وأزواج `api_key|apikey|token|secret|password|authorization` → `***`. يُطبَّق في `OfmTransportEngine.classifyHttpError` **قبل** عرض الرسالة وقبل كتابتها في `usage_log`، وفي مسار خطأ `OfmViewModel`. سبب التغيير: نص الخطأ القادم من مزوّد كان يُحفظ في سجل الاستخدام ويُعرض كاملاً، وقد يحوي المفتاح نفسه.
+- **حافظة حسّاسة:** `ui/SensitiveClipboard` ينسخ مفتاح البوابة ومفتاح الشبكة وأمر curl عبر `ClipboardManager` مع `ClipDescription.EXTRA_IS_SENSITIVE` (أندرويد 13+)، فلا يظهر النص في معاينة الحافظة ولا في سجل لوحة المفاتيح. (حافظة Compose لا تسمح بوسم العنصر كحسّاس.)
+- **البصمة المحسوبة هي المرجع:** في `TgzPackageImporter` تُخزَّن دائماً بصمة SHA-256 المحسوبة من بايتات الأرشيف؛ `bundleDigest` المعلن داخله يُقارن فقط، وأي تعارض يُسجَّل في السجل ويُكشف عبر `TgzPackageImporter.lastDigestMismatch` بدل تبنّي القيمة المعلنة.
+- **إزالة الانعكاس من `OfmSecretVault`:** بناء `KeyGenParameterSpec` مباشرة (API 23+، و`minSdk` 24) بدل `Class.forName` — أقل هشاشة أمام R8 وأسهل مراجعة.
+- **`StrictMode` في نسخ التصحيح فقط:** `detectAll()` مع `penaltyLog()` يكشف القراءة/الكتابة على الخيط الرئيسي وتسريب الموارد أثناء التطوير، ولا أثر له في الإصدار.
+
+### التغيير (Changed)
+- **`ui/UiLocale`:** قواعد اللغة والاتجاه صارت دالة نقية قابلة للاختبار (`normalize`, `isRtl`) تغطي `ar`, `fa`, `he/iw`, `ur`, `yi`, `ps`, `sd`, `ug`, `dv`, `ckb` عبر المقطع الأساسي، فصارت `ar-SA` و`ar_EG` تُعرض RTL كما يجب. القيمة الفارغة/غير المعروفة تعود إلى العربية (سلوك التطبيق الافتراضي).
+- **حزمة الإصدار:** تُستثنى `DebugProbesKt.bin` و`kotlin-tooling-metadata.json` و`version-control-info.textproto` من الـ APK.
+
+### الاختبارات (Tests)
+- إجمالي **48** اختبار وحدة: 39 السابقة + 5 `SecretRedactionTest` + 4 `UiLocaleTest`.
+- بناء Release (R8) + `aapt2` + محاكي أندرويد: ناجح.
+
 ## [v2.9.10-android] — 2026-12-05
 
 ### المضاف (Added)

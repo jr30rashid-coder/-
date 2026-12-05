@@ -14,8 +14,8 @@ android {
         applicationId = "io.ebonyvinyl.ofm.mobile"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20910
-        versionName = "2.9.10"
+        versionCode = 20911
+        versionName = "2.9.11"
 
         vectorDrawables {
             useSupportLibrary = true
