@@ -22,6 +22,10 @@ export default defineConfig({
         "src/gameplay/simulation.ts",
         "src/gameplay/bot.ts",
         "src/gameplay/BattleRenderer.ts",
+        "src/camera/**/*.ts",
+        "src/save/**/*.ts",
+        "src/ads/**/*.ts",
+        "src/audio/**/*.ts",
         "src/ui/showcaseUrl.ts",
         "src/i18n/**/*.ts",
         "src/config/**/*.ts"

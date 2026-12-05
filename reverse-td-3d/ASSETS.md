@@ -38,6 +38,8 @@
 | Banner 256×384                                     | Canvas 2D procedural sun emblem               | مشروع خاص               |
 | Sky gradient, sun disc, forest motes               | `src/world/Sky.ts`, `Props.ts` (GLSL)         | مشروع خاص               |
 | Local IBL                                          | Three.js `RoomEnvironment` + `PMREMGenerator` | MIT (مكتبة) / ناتج محلي |
+| Procedural Web Audio SFX (9 stereo cues)           | `src/audio/SoundEngine.ts` (Web Audio API)    | مشروع خاص               |
+| Inline HUD Vector Icons (Units, Spells, Citadel)   | `index.html` (Zero-URL inline `<svg>`)        | مشروع خاص               |
 
 ## fonts
 
@@ -51,8 +53,9 @@
 
 ## generated evidence
 
-- `docs/screenshots/stage-2-scene.png` — لقطة الميدان الكامل على سطح المكتب.
-- `docs/screenshots/stage-2-mobile.png` — لقطة الميدان الكامل على الجوال.
-- `docs/screenshots/stage-2-monsters.png` — لقطة تفصيلية للوحوش الخمسة وبوابة الصدع في وضعية الهجوم.
-- `docs/screenshots/stage-2-towers-destroyed.png` — لقطة تفصيلية للأبراج والقلعة في حالة التدمير الكامل.
-- `docs/reports/stage-2-metrics*.json` — قياسات وقت الالتقاط المولدة آليًا.
+- `docs/screenshots/stage-4-mobile-portrait-hud.png` — واجهة اللعب النحيفة على الجوال العمودي (`412×915`) مع كبسولة الحالة العلوية وشريط الأوامر السفلي بلمسة واحدة.
+- `docs/screenshots/stage-4-mobile-landscape-hud.png` — واجهة اللعب المستجيبة على الجوال الأفقي (`915×412`) مع كبسولة الزعيم والواجهة الإنجليزية.
+- `docs/screenshots/stage-4-desktop-hud.png` — واجهة اللعب النحيفة على سطح المكتب (`1440×900`) مع بقاء أكثر من 90% من الميدان مفتوحًا.
+- `docs/screenshots/stage-4-campaign-modal.png` — خريطة الحملة المستقلة (`1–10` + الطور اللانهائي).
+- `docs/screenshots/stage-4-upgrades-modal.png` — نافذة الترقيات الدائمة باستخدام جوهر الظلام.
+- `docs/reports/stage-4-metrics*.json` — قياسات وقت الالتقاط والتحقق الآلي لبوابة المرحلة الرابعة.

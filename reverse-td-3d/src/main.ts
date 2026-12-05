@@ -1,6 +1,8 @@
 import "./styles/main.css";
+import { AdService } from "./ads/AdService";
+import { SoundEngine } from "./audio/SoundEngine";
 import type { CameraMode } from "./camera/CameraRig";
-import { SPELL_IDS, type BossId, type GameModeId, type SpellId } from "./config/balance";
+import { balanceConfig, SPELL_IDS, type BossId, type GameModeId, type SpellId } from "./config/balance";
 import { resolveQuality, type QualityChoice, type QualityLevel } from "./config/scene";
 import { Engine, type EngineSnapshot } from "./engine/Engine";
 import { MONSTER_ARCHETYPES, type FocusPreset, type MonsterArchetype } from "./entities/poseMath";
@@ -12,55 +14,67 @@ import {
   type Locale,
   type TranslationKey
 } from "./i18n/translations";
-import {
-  buildStage3Search,
-  cycleFocusPreset,
-  cycleGameMode,
-  parseGameModeParam,
-  parseStage3Query
-} from "./ui/showcaseUrl";
+import { evaluateAchievements, getUpgradeCost, MAX_UPGRADE_TIER, SaveStore, UPGRADE_TRACK_IDS } from "./save/SaveStore";
+import { buildStage3Search, cycleFocusPreset, cycleGameMode, parseStage3Query } from "./ui/showcaseUrl";
 import { applyTokens } from "./ui/tokens";
 
-const VERSION = "3.0.0-stage3";
+const VERSION = "4.0.0-stage4";
 const QUALITY_KEY = "rtd3d.quality";
+
+type ModalTabId = "campaign" | "upgrades" | "achievements" | "settings";
+
 const root = document.documentElement;
 const loading = document.querySelector<HTMLElement>("#loading");
 const loadingDetail = document.querySelector<HTMLElement>("#loading-detail");
 const loadingProgress = document.querySelector<HTMLElement>("#loading-progress");
 const errorPanel = document.querySelector<HTMLElement>("#error");
-const qualitySelect = document.querySelector<HTMLSelectElement>("#quality");
-const botButton = document.querySelector<HTMLButtonElement>("#bot-toggle");
-const languageButton = document.querySelector<HTMLButtonElement>("#language");
 const retryButton = document.querySelector<HTMLButtonElement>("#retry");
-const modeSelect = document.querySelector<HTMLSelectElement>("#mode-select");
-const unitSelect = document.querySelector<HTMLSelectElement>("#unit-select");
-const summonButton = document.querySelector<HTMLButtonElement>("#summon-btn");
-const spellSelect = document.querySelector<HTMLSelectElement>("#spell-select");
-const castButton = document.querySelector<HTMLButtonElement>("#cast-btn");
-const sceneEyebrow = document.querySelector<HTMLElement>("#scene-eyebrow");
-const sceneHeading = document.querySelector<HTMLElement>("#scene-heading");
-const hudManaVal = document.querySelector<HTMLElement>("#hud-mana-val");
-const hudManaBar = document.querySelector<HTMLElement>("#hud-mana-bar");
-const hudTimerLabel = document.querySelector<HTMLElement>("#hud-timer-label");
-const hudTimerVal = document.querySelector<HTMLElement>("#hud-timer-val");
-const hudTimerBar = document.querySelector<HTMLElement>("#hud-timer-bar");
-const hudGateVal = document.querySelector<HTMLElement>("#hud-gate-val");
-const hudGateBar = document.querySelector<HTMLElement>("#hud-gate-bar");
-const hudKeepVal = document.querySelector<HTMLElement>("#hud-keep-val");
-const hudKeepBar = document.querySelector<HTMLElement>("#hud-keep-bar");
-const bossBanner = document.querySelector<HTMLElement>("#boss-banner");
-const bossName = document.querySelector<HTMLElement>("#boss-name");
-const bossHpVal = document.querySelector<HTMLElement>("#boss-hp-val");
-const bossHpBar = document.querySelector<HTMLElement>("#boss-hp-bar");
 const sceneElement = document.querySelector<HTMLElement>("#scene");
-const stageChip = document.querySelector<HTMLElement>(".stage-chip");
 
-let locale: Locale = readStoredLocale(safeStorage());
-let currentMode: GameModeId = 1;
-let currentFocus: FocusPreset = "overview";
-let currentBot = true;
-let engine: Engine | null = null;
-let debugPanel: HTMLDivElement | null = null;
+const hudCitadelBar = document.querySelector<HTMLElement>("#hud-citadel-bar");
+const hudCitadelVal = document.querySelector<HTMLElement>("#hud-citadel-val");
+const hudManaVal = document.querySelector<HTMLElement>("#hud-mana-val");
+const hudTimerVal = document.querySelector<HTMLElement>("#hud-timer-val");
+const menuBtn = document.querySelector<HTMLButtonElement>("#menu-btn");
+
+const bossPill = document.querySelector<HTMLElement>("#boss-pill");
+const bossName = document.querySelector<HTMLElement>("#boss-name");
+const bossHpBar = document.querySelector<HTMLElement>("#boss-hp-bar");
+const bossHpVal = document.querySelector<HTMLElement>("#boss-hp-val");
+
+const unitCards = [...document.querySelectorAll<HTMLButtonElement>(".action-card[data-unit]")];
+const spellCards = [...document.querySelectorAll<HTMLButtonElement>(".action-card[data-spell]")];
+
+const commandModal = document.querySelector<HTMLElement>("#command-modal");
+const modalCloseBtn = document.querySelector<HTMLButtonElement>("#modal-close");
+const essenceCountEl = document.querySelector<HTMLElement>("#essence-count");
+const tabButtons = [...document.querySelectorAll<HTMLButtonElement>(".tab-btn[data-tab]")];
+const panelCampaign = document.querySelector<HTMLElement>("#panel-campaign");
+const panelUpgrades = document.querySelector<HTMLElement>("#panel-upgrades");
+const panelAchievements = document.querySelector<HTMLElement>("#panel-achievements");
+const panelSettings = document.querySelector<HTMLElement>("#panel-settings");
+const campaignGrid = document.querySelector<HTMLElement>("#campaign-grid");
+const endlessCard = document.querySelector<HTMLButtonElement>("#endless-card");
+const endlessBestLabel = document.querySelector<HTMLElement>("#endless-best-label");
+const upgradesList = document.querySelector<HTMLElement>("#upgrades-list");
+const achievementsList = document.querySelector<HTMLElement>("#achievements-list");
+
+const botToggleBtn = document.querySelector<HTMLButtonElement>("#bot-toggle");
+const audioToggleBtn = document.querySelector<HTMLButtonElement>("#audio-toggle");
+const qualityButtons = [...document.querySelectorAll<HTMLButtonElement>("#quality-group .seg-btn")];
+const langArBtn = document.querySelector<HTMLButtonElement>("#lang-ar");
+const langEnBtn = document.querySelector<HTMLButtonElement>("#lang-en");
+const restartBtn = document.querySelector<HTMLButtonElement>("#restart-btn");
+const cameraReplayBtn = document.querySelector<HTMLButtonElement>("#camera-replay-btn");
+
+const resultModal = document.querySelector<HTMLElement>("#result-modal");
+const resultStars = document.querySelector<HTMLElement>("#result-stars");
+const resultHeading = document.querySelector<HTMLElement>("#result-heading");
+const resultEssence = document.querySelector<HTMLElement>("#result-essence");
+const resultDoubleBtn = document.querySelector<HTMLButtonElement>("#result-double");
+const resultNextBtn = document.querySelector<HTMLButtonElement>("#result-next");
+const resultReplayBtn = document.querySelector<HTMLButtonElement>("#result-replay");
+const resultLevelsBtn = document.querySelector<HTMLButtonElement>("#result-levels");
 
 function safeStorage(): Storage | null {
   try {
@@ -70,12 +84,45 @@ function safeStorage(): Storage | null {
   }
 }
 
+const storage = safeStorage();
+const saveStore = new SaveStore(storage);
+const soundEngine = new SoundEngine(saveStore.state.settings.muted, saveStore.state.settings.volume);
+
+let locale: Locale = readStoredLocale(storage);
+let currentMode: GameModeId = 1;
+let currentFocus: FocusPreset = "overview";
+let currentBot = true;
+let activeSpellForGroundCast: SpellId = "abyssalMeteor";
+let activeTab: ModalTabId = "campaign";
+let pausedBeforeModal = false;
+let pausedBeforeAd = false;
+let lastEarnedEssence = 0;
+let doubleClaimed = false;
+let engine: Engine | null = null;
+let debugPanel: HTMLDivElement | null = null;
+
+const rawAdProvider: unknown = import.meta.env.VITE_AD_PROVIDER;
+const adProviderEnv = typeof rawAdProvider === "string" ? rawAdProvider : undefined;
+const adService = new AdService(adProviderEnv, {
+  onBeforeAd: () => {
+    pausedBeforeAd = engine?.snapshot.paused ?? false;
+    engine?.setPaused(true);
+    soundEngine.setAdSuspended(true);
+  },
+  onAfterAd: () => {
+    soundEngine.setAdSuspended(false);
+    if (!pausedBeforeAd && commandModal?.hidden !== false && resultModal?.hidden !== false) {
+      engine?.setPaused(false);
+    }
+  }
+});
+
 function readQualityChoice(): QualityChoice {
   const url = new URL(window.location.href);
   const query = url.searchParams.get("quality");
   if (query === "low" || query === "medium" || query === "high" || query === "auto") return query;
   try {
-    const stored = safeStorage()?.getItem(QUALITY_KEY);
+    const stored = storage?.getItem(QUALITY_KEY);
     if (stored === "low" || stored === "medium" || stored === "high" || stored === "auto") return stored;
   } catch {
     return "auto";
@@ -85,13 +132,13 @@ function readQualityChoice(): QualityChoice {
 
 function persistQuality(choice: QualityChoice): void {
   try {
-    safeStorage()?.setItem(QUALITY_KEY, choice);
+    storage?.setItem(QUALITY_KEY, choice);
   } catch {
     // يبقى الاختيار للجلسة الحالية فقط.
   }
 }
 
-function syncStage3Url(): void {
+function syncStageUrl(): void {
   try {
     const nextSearch = buildStage3Search(window.location.search, {
       mode: currentMode,
@@ -112,18 +159,16 @@ function formatClock(totalSeconds: number): string {
   return `${mins}:${secs}`;
 }
 
-function modeTranslationKey(mode: GameModeId): TranslationKey {
-  return `mode.${String(mode)}` as TranslationKey;
-}
-
 function bossTranslationKey(bossId: BossId): TranslationKey {
   return `boss.${bossId}`;
 }
 
-function updateBotButton(): void {
-  if (!botButton) return;
-  botButton.classList.toggle("is-active", currentBot);
-  botButton.textContent = translate(locale, currentBot ? "bot.on" : "bot.off");
+function isMonsterArchetypeValue(value: string | undefined): value is MonsterArchetype {
+  return value !== undefined && (MONSTER_ARCHETYPES as readonly string[]).includes(value);
+}
+
+function isSpellIdValue(value: string | undefined): value is SpellId {
+  return value !== undefined && (SPELL_IDS as readonly string[]).includes(value);
 }
 
 function updateHud(snapshot: EngineSnapshot): void {
@@ -131,61 +176,259 @@ function updateHud(snapshot: EngineSnapshot): void {
   document.body.dataset.mode = String(c.mode);
   document.body.dataset.outcome = c.outcome;
 
-  if (hudManaVal) hudManaVal.textContent = `${c.mana} / ${c.maxMana}`;
-  if (hudManaBar) hudManaBar.style.width = `${Math.min(100, Math.round((c.mana / c.maxMana) * 100))}%`;
+  const totalHp = Math.max(0, c.gateHp + c.keepHp);
+  const totalMaxHp = Math.max(1, c.gateMaxHp + c.keepMaxHp);
+  const citadelPct = Math.max(0, Math.min(100, Math.round((totalHp / totalMaxHp) * 100)));
+  if (hudCitadelBar) hudCitadelBar.style.width = `${citadelPct}%`;
+  if (hudCitadelVal) hudCitadelVal.textContent = `${citadelPct}%`;
 
-  if (c.mode === "endless") {
-    if (hudTimerLabel) hudTimerLabel.textContent = translate(locale, "hud.wave");
-    if (hudTimerVal) hudTimerVal.textContent = `#${c.endlessWave} · ${c.score.toLocaleString("en-US")}`;
-    if (hudTimerBar) hudTimerBar.style.width = "100%";
-  } else {
-    if (hudTimerLabel) hudTimerLabel.textContent = translate(locale, "hud.timer");
-    if (hudTimerVal) hudTimerVal.textContent = formatClock(c.remainingSeconds);
-    const ratio = c.timeLimitSeconds > 0 ? (c.remainingSeconds / c.timeLimitSeconds) * 100 : 0;
-    if (hudTimerBar) hudTimerBar.style.width = `${Math.max(0, Math.min(100, Math.round(ratio)))}%`;
+  if (hudManaVal) hudManaVal.textContent = String(c.mana);
+
+  if (hudTimerVal) {
+    hudTimerVal.textContent = c.mode === "endless" ? `W${c.endlessWave}` : formatClock(c.remainingSeconds);
   }
 
-  const gateRatio = c.gateMaxHp > 0 ? Math.round((c.gateHp / c.gateMaxHp) * 100) : 0;
-  if (hudGateVal) hudGateVal.textContent = `${c.gateHp}`;
-  if (hudGateBar) hudGateBar.style.width = `${Math.max(0, Math.min(100, gateRatio))}%`;
-
-  const keepRatio = c.keepMaxHp > 0 ? Math.round((c.keepHp / c.keepMaxHp) * 100) : 0;
-  if (hudKeepVal) hudKeepVal.textContent = `${c.keepHp}`;
-  if (hudKeepBar) hudKeepBar.style.width = `${Math.max(0, Math.min(100, keepRatio))}%`;
-
-  if (bossBanner) {
+  if (bossPill) {
     if (c.activeBossId && c.bossMaxHp > 0) {
-      bossBanner.hidden = false;
+      bossPill.hidden = false;
       if (bossName) bossName.textContent = `★ ${translate(locale, bossTranslationKey(c.activeBossId))}`;
-      if (bossHpVal) bossHpVal.textContent = `${c.bossHp} / ${c.bossMaxHp}`;
+      if (bossHpVal) bossHpVal.textContent = String(c.bossHp);
       if (bossHpBar) {
         bossHpBar.style.width = `${Math.max(0, Math.min(100, Math.round((c.bossHp / c.bossMaxHp) * 100)))}%`;
       }
     } else {
-      bossBanner.hidden = true;
+      bossPill.hidden = true;
     }
   }
 
-  if (sceneEyebrow) {
-    delete sceneEyebrow.dataset.i18n;
-    sceneEyebrow.textContent = translate(locale, modeTranslationKey(c.mode));
-  }
-
-  if (sceneHeading) {
-    delete sceneHeading.dataset.i18n;
-    if (c.outcome === "victory") {
-      const starsText = "★".repeat(c.stars) + "☆".repeat(3 - c.stars);
-      sceneHeading.textContent = `${starsText} ${translate(locale, "outcome.victory")}`;
-    } else if (c.outcome === "defeat") {
-      sceneHeading.textContent = translate(locale, "outcome.defeat");
-    } else {
-      sceneHeading.textContent = translate(locale, "scene.name");
+  // تحديث بطاقات الاستدعاء بلمسة واحدة (الوهج + التبريد الدائري)
+  for (const card of unitCards) {
+    const arch = card.dataset.unit;
+    if (!isMonsterArchetypeValue(arch)) continue;
+    const cost = balanceConfig.monsters[arch].manaCost;
+    const cd = c.unitCooldowns[arch];
+    const ratio = c.unitCooldownRatios[arch];
+    const ready = c.outcome === "playing" && c.mana >= cost && cd <= 0.02;
+    card.style.setProperty("--cd", ratio.toFixed(3));
+    card.classList.toggle("is-ready", ready);
+    card.classList.toggle("is-locked", !ready);
+    const cdText = card.querySelector<HTMLElement>(".cd-text");
+    if (cdText) {
+      cdText.textContent = cd > 0.08 ? cd.toFixed(1) : "";
     }
   }
 
-  if (summonButton) {
-    delete summonButton.dataset.i18n;
-    summonButton.textContent = translate(locale, c.outcome === "playing" ? "action.summon" : "action.replay");
+  // تحديث بطاقات التعاويذ بلمسة واحدة
+  for (const card of spellCards) {
+    const sp = card.dataset.spell;
+    if (!isSpellIdValue(sp)) continue;
+    const cost = balanceConfig.spells[sp].manaCost;
+    const cd = c.spellCooldowns[sp];
+    const ratio = c.spellCooldownRatios[sp];
+    const ready = c.outcome === "playing" && c.mana >= cost && cd <= 0.02;
+    card.style.setProperty("--cd", ratio.toFixed(3));
+    card.classList.toggle("is-ready", ready);
+    card.classList.toggle("is-locked", !ready);
+    const cdText = card.querySelector<HTMLElement>(".cd-text");
+    if (cdText) {
+      cdText.textContent = cd > 0.08 ? cd.toFixed(1) : "";
+    }
+  }
+}
+
+function renderModalContents(): void {
+  const save = saveStore.state;
+  if (essenceCountEl) essenceCountEl.textContent = String(save.darkEssence);
+
+  if (campaignGrid) {
+    campaignGrid.replaceChildren();
+    for (let lvl = 1; lvl <= 10; lvl++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `level-card${currentMode === lvl ? " is-current" : ""}`;
+      btn.dataset.level = String(lvl);
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "level-title";
+      titleSpan.textContent = translate(locale, `mode.${lvl}` as TranslationKey);
+
+      const starsCount = save.levelStars[String(lvl)] ?? 0;
+      const starsSpan = document.createElement("span");
+      starsSpan.className = "level-stars";
+      starsSpan.textContent = "★".repeat(starsCount) + "☆".repeat(3 - starsCount);
+
+      btn.append(titleSpan, starsSpan);
+      btn.addEventListener("click", () => {
+        soundEngine.play("uiTap");
+        selectMode(lvl as GameModeId);
+        closeCommandModal();
+      });
+      campaignGrid.append(btn);
+    }
+  }
+
+  if (endlessCard) {
+    endlessCard.classList.toggle("is-current", currentMode === "endless");
+  }
+  if (endlessBestLabel) {
+    endlessBestLabel.textContent = translate(locale, "endless.best", {
+      wave: save.bestEndlessWave,
+      score: save.bestEndlessScore.toLocaleString("en-US")
+    });
+  }
+
+  if (upgradesList) {
+    upgradesList.replaceChildren();
+    for (const track of UPGRADE_TRACK_IDS) {
+      const tier = save.upgrades[track];
+      const cost = getUpgradeCost(tier);
+      const row = document.createElement("div");
+      row.className = "upgrade-row";
+
+      const info = document.createElement("div");
+      info.className = "upgrade-info";
+      const title = document.createElement("strong");
+      title.textContent = translate(locale, `upg.${track}.title`);
+      const desc = document.createElement("small");
+      desc.textContent = translate(locale, `upg.${track}.desc`);
+      const pips = document.createElement("div");
+      pips.className = "tier-pips";
+      for (let i = 0; i < MAX_UPGRADE_TIER; i++) {
+        const pip = document.createElement("span");
+        pip.className = `tier-pip${i < tier ? " is-filled" : ""}`;
+        pips.append(pip);
+      }
+      info.append(title, desc, pips);
+
+      const buyBtn = document.createElement("button");
+      buyBtn.type = "button";
+      buyBtn.dataset.upgrade = track;
+      const maxed = tier >= MAX_UPGRADE_TIER;
+      const affordable = !maxed && save.darkEssence >= cost;
+      buyBtn.className = `setting-pill${affordable ? " is-active" : ""}`;
+      buyBtn.disabled = maxed || !affordable;
+      buyBtn.textContent = maxed ? translate(locale, "upg.max") : translate(locale, "upg.buy", { cost });
+      buyBtn.addEventListener("click", () => {
+        if (saveStore.purchaseUpgrade(track)) {
+          soundEngine.play("uiTap");
+          engine?.setUpgradeModifiers(saveStore.modifiers);
+          renderModalContents();
+        }
+      });
+
+      row.append(info, buyBtn);
+      upgradesList.append(row);
+    }
+  }
+
+  if (achievementsList) {
+    achievementsList.replaceChildren();
+    const list = evaluateAchievements(save);
+    for (const item of list) {
+      const row = document.createElement("div");
+      row.className = `ach-row${item.unlocked ? " is-unlocked" : ""}`;
+      const info = document.createElement("div");
+      info.className = "ach-info";
+      const title = document.createElement("strong");
+      title.textContent = translate(locale, `ach.${item.id}`);
+      info.append(title);
+
+      const badge = document.createElement("span");
+      badge.className = "ach-badge";
+      badge.textContent = item.unlocked ? "✓" : `${item.current}/${item.target}`;
+      row.append(info, badge);
+      achievementsList.append(row);
+    }
+  }
+
+  if (botToggleBtn) {
+    botToggleBtn.classList.toggle("is-active", currentBot);
+    botToggleBtn.textContent = translate(locale, currentBot ? "bot.on" : "bot.off");
+  }
+  if (audioToggleBtn) {
+    const unmuted = !save.settings.muted;
+    audioToggleBtn.classList.toggle("is-active", unmuted);
+    audioToggleBtn.textContent = translate(locale, unmuted ? "audio.on" : "audio.off");
+  }
+
+  const activeQuality = readQualityChoice();
+  for (const btn of qualityButtons) {
+    btn.classList.toggle("is-selected", btn.dataset.quality === activeQuality);
+  }
+  langArBtn?.classList.toggle("is-selected", locale === "ar");
+  langEnBtn?.classList.toggle("is-selected", locale === "en");
+}
+
+function switchTab(tab: ModalTabId): void {
+  activeTab = tab;
+  for (const btn of tabButtons) {
+    const selected = btn.dataset.tab === tab;
+    btn.classList.toggle("is-selected", selected);
+    btn.setAttribute("aria-selected", String(selected));
+  }
+  if (panelCampaign) panelCampaign.hidden = tab !== "campaign";
+  if (panelUpgrades) panelUpgrades.hidden = tab !== "upgrades";
+  if (panelAchievements) panelAchievements.hidden = tab !== "achievements";
+  if (panelSettings) panelSettings.hidden = tab !== "settings";
+  renderModalContents();
+}
+
+function openCommandModal(tab: ModalTabId = activeTab): void {
+  if (!commandModal) return;
+  if (resultModal) resultModal.hidden = true;
+  if (commandModal.hidden) {
+    pausedBeforeModal = engine?.snapshot.paused ?? false;
+    engine?.setPaused(true);
+    document.body.dataset.paused = "true";
+  }
+  commandModal.hidden = false;
+  switchTab(tab);
+}
+
+function closeCommandModal(): void {
+  if (!commandModal || commandModal.hidden) return;
+  commandModal.hidden = true;
+  if (!pausedBeforeModal) {
+    engine?.setPaused(false);
+    document.body.dataset.paused = "false";
+  }
+}
+
+function handleMatchEnd(snapshot: EngineSnapshot): void {
+  const c = snapshot.combat;
+  const { earnedEssence } = saveStore.recordMatch({
+    mode: c.mode,
+    victory: c.outcome === "victory",
+    stars: c.stars,
+    endlessWave: c.endlessWave,
+    score: c.score,
+    towersDestroyed: c.towersDestroyed,
+    bossesDefeated: c.bossesDefeated,
+    spellsCast: c.spellsCast,
+    monstersSummoned: c.totalSummoned
+  });
+  lastEarnedEssence = earnedEssence;
+  doubleClaimed = false;
+
+  if (!resultModal) return;
+  // في حال إيقاف المحرك أثناء الفحص الحتمي السريع، نحدّث عناصر النتيجة مع إبقائها متاحة
+  if (resultStars) {
+    resultStars.textContent = c.outcome === "victory" ? "★".repeat(c.stars) + "☆".repeat(3 - c.stars) : "☆☆☆";
+  }
+  if (resultHeading) {
+    resultHeading.textContent = translate(locale, c.outcome === "victory" ? "outcome.victory" : "outcome.defeat");
+  }
+  if (resultEssence) {
+    resultEssence.textContent = translate(locale, "result.essence", { amount: earnedEssence });
+  }
+  if (resultDoubleBtn) {
+    resultDoubleBtn.hidden = !adService.isAvailable;
+  }
+  if (resultNextBtn) {
+    resultNextBtn.hidden = c.outcome !== "victory" || c.mode === "endless";
+  }
+  if (!engine?.snapshot.paused) {
+    resultModal.hidden = false;
   }
 }
 
@@ -195,10 +438,7 @@ function updateLocale(next: Locale): void {
   root.dir = next === "ar" ? "rtl" : "ltr";
   document.title = translate(next, "app.title");
   applyTranslations(document, next);
-  if (languageButton) languageButton.textContent = translate(next, "language.code");
-  if (qualitySelect) qualitySelect.value = readQualityChoice();
-  if (modeSelect) modeSelect.value = String(currentMode);
-  updateBotButton();
+  renderModalContents();
   if (window.__RTD3D__) {
     updateHud(window.__RTD3D__);
     updateDebug(window.__RTD3D__);
@@ -224,7 +464,7 @@ function hideLoading(): void {
   loading.classList.add("is-complete");
   window.setTimeout(() => {
     loading.hidden = true;
-  }, 420);
+  }, 380);
 }
 
 function updateDebug(snapshot: EngineSnapshot): void {
@@ -237,7 +477,7 @@ function updateDebug(snapshot: EngineSnapshot): void {
     `Textures ${snapshot.textureCount} · Shadow ${snapshot.shadowMapSize}`,
     `Mode ${String(c.mode)} · ${c.outcome} · Stars ${c.stars}`,
     `Units M:${c.activeMonsters} D:${c.activeDefenders} T:${c.activeTowers}`,
-    `Mana ${c.mana} · Gate ${c.gateHp} · Keep ${c.keepHp}`,
+    `Mana ${c.mana} · Essence ${saveStore.state.darkEssence}`,
     `Camera ${snapshot.cameraMode}${snapshot.paused ? " · paused" : ""}`
   ];
   debugPanel.textContent = lines.join("\n");
@@ -245,32 +485,30 @@ function updateDebug(snapshot: EngineSnapshot): void {
 
 function updateCameraState(mode: CameraMode): void {
   document.body.dataset.camera = mode;
-  if (!stageChip) return;
-  const key: TranslationKey = mode === "cinematic" ? "status.cinematic" : "status.orbit";
-  stageChip.textContent = translate(locale, key);
 }
 
 function selectFocus(focus: FocusPreset): void {
   currentFocus = focus;
   document.body.dataset.focus = focus;
-  syncStage3Url();
+  syncStageUrl();
   engine?.setFocus(focus);
   if (window.__RTD3D__) updateDebug(window.__RTD3D__);
 }
 
 function selectMode(mode: GameModeId): void {
   currentMode = mode;
-  if (modeSelect) modeSelect.value = String(mode);
-  syncStage3Url();
+  if (resultModal) resultModal.hidden = true;
+  syncStageUrl();
   engine?.selectMode(mode);
+  renderModalContents();
   if (window.__RTD3D__) updateDebug(window.__RTD3D__);
 }
 
 function setBot(enabled: boolean): void {
   currentBot = enabled;
-  updateBotButton();
-  syncStage3Url();
+  syncStageUrl();
   engine?.setBotEnabled(enabled);
+  renderModalContents();
   if (window.__RTD3D__) updateDebug(window.__RTD3D__);
 }
 
@@ -282,25 +520,14 @@ function toggleFullscreen(): void {
   }
 }
 
-function isMonsterArchetypeValue(value: string): value is MonsterArchetype {
-  return (MONSTER_ARCHETYPES as readonly string[]).includes(value);
-}
-
-function isSpellIdValue(value: string): value is SpellId {
-  return (SPELL_IDS as readonly string[]).includes(value);
-}
-
 async function bootstrap(): Promise<void> {
-  if (!sceneElement || !qualitySelect) throw new Error("عناصر واجهة المرحلة الثالثة غير مكتملة");
+  if (!sceneElement) throw new Error("عنصر المشهد ثلاثي الأبعاد غير موجود");
   applyTokens();
   const choice = readQualityChoice();
   const initialQuery = parseStage3Query(window.location.search);
   currentMode = initialQuery.mode;
   currentFocus = initialQuery.focus;
   currentBot = initialQuery.bot;
-
-  qualitySelect.value = choice;
-  if (modeSelect) modeSelect.value = String(currentMode);
   document.body.dataset.focus = currentFocus;
   updateLocale(locale);
 
@@ -326,6 +553,7 @@ async function bootstrap(): Promise<void> {
     initialMode: currentMode,
     initialFocus: currentFocus,
     initialBotEnabled: currentBot,
+    initialUpgrades: saveStore.modifiers,
     onProgress: updateLoading,
     onReady: (snapshot) => {
       window.__RTD3D__ = snapshot;
@@ -338,77 +566,220 @@ async function bootstrap(): Promise<void> {
     onCameraMode: updateCameraState,
     onStats: updateDebug,
     onHudTick: updateHud,
+    onSoundCue: (cue, pan) => soundEngine.play(cue, pan),
+    onMatchEnd: handleMatchEnd,
     onContextLost: showError
   });
-  window.__RTD3D__ = engine.snapshot;
-  window.__RTD3D_CAPTURE__ = () => engine?.captureFrame() ?? "";
-  window.__RTD3D_STAGE3__ = {
+
+  const harness = {
     advance: (seconds: number) => engine?.advanceSimulation(seconds),
     selectMode: (mode: GameModeId) => selectMode(mode),
     setBot: (enabled: boolean) => setBot(enabled),
     summon: (archetype: MonsterArchetype) => engine?.summonMonster(archetype) ?? false,
-    cast: (spellId: SpellId, worldX?: number, worldZ?: number) => engine?.castSpell(spellId, worldX, worldZ) ?? false
+    cast: (spellId: SpellId, worldX?: number, worldZ?: number) => engine?.castSpell(spellId, worldX, worldZ) ?? false,
+    render: () => engine?.renderFrame(),
+    getSave: () => saveStore.state
   };
+
+  window.__RTD3D__ = engine.snapshot;
+  window.__RTD3D_CAPTURE__ = () => engine?.captureFrame() ?? "";
+  window.__RTD3D_STAGE3__ = harness;
+  window.__RTD3D_STAGE4__ = harness;
+
   await engine.finishStartup();
   engine.start();
+
+  if (new URL(window.location.href).searchParams.get("menu") === "1") {
+    openCommandModal("campaign");
+  }
 }
 
-qualitySelect?.addEventListener("change", () => {
-  const choice = qualitySelect.value as QualityChoice;
-  persistQuality(choice);
-  window.location.reload();
+// تفعيل محرك الصوت المحلي عند أول تفاعل من اللاعب
+window.addEventListener("pointerdown", () => soundEngine.unlock(), { passive: true });
+
+// الاستدعاء الفوري بلمسة واحدة من شريط البطاقات السفلي
+for (const card of unitCards) {
+  card.addEventListener("click", () => {
+    soundEngine.unlock();
+    if (!engine) return;
+    if (engine.snapshot.combat.outcome !== "playing") {
+      if (resultModal) resultModal.hidden = true;
+      engine.restartMode();
+      return;
+    }
+    const arch = card.dataset.unit;
+    if (isMonsterArchetypeValue(arch)) {
+      engine.summonMonster(arch);
+    }
+  });
+}
+
+// إلقاء التعاويذ الفوري بلمسة واحدة من شريط البطاقات السفلي
+for (const card of spellCards) {
+  card.addEventListener("click", () => {
+    soundEngine.unlock();
+    if (!engine) return;
+    const sp = card.dataset.spell;
+    if (isSpellIdValue(sp)) {
+      activeSpellForGroundCast = sp;
+      engine.castSpell(sp);
+    }
+  });
+}
+
+// النقر المزدوج على الميدان لإسقاط التعويذة على نقطة محددة ثلاثية الأبعاد
+sceneElement?.addEventListener("dblclick", (event) => {
+  soundEngine.unlock();
+  engine?.castSpellAtClientPoint(activeSpellForGroundCast, event.clientX, event.clientY);
 });
 
-modeSelect?.addEventListener("change", () => {
-  selectMode(parseGameModeParam(modeSelect.value));
+menuBtn?.addEventListener("click", () => {
+  soundEngine.unlock();
+  soundEngine.play("uiTap");
+  if (commandModal?.hidden === false) {
+    closeCommandModal();
+  } else {
+    openCommandModal(activeTab);
+  }
 });
 
-botButton?.addEventListener("click", () => {
+modalCloseBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  closeCommandModal();
+});
+
+commandModal?.addEventListener("click", (event) => {
+  if (event.target === commandModal) {
+    closeCommandModal();
+  }
+});
+
+for (const btn of tabButtons) {
+  btn.addEventListener("click", () => {
+    soundEngine.play("uiTap");
+    const tab = btn.dataset.tab as ModalTabId | undefined;
+    if (tab === "campaign" || tab === "upgrades" || tab === "achievements" || tab === "settings") {
+      switchTab(tab);
+    }
+  });
+}
+
+endlessCard?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  selectMode("endless");
+  closeCommandModal();
+});
+
+botToggleBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
   setBot(!currentBot);
 });
 
-summonButton?.addEventListener("click", () => {
-  if (!engine) return;
-  if (engine.snapshot.combat.outcome !== "playing") {
-    engine.restartMode();
-    return;
+audioToggleBtn?.addEventListener("click", () => {
+  const nextMuted = !saveStore.state.settings.muted;
+  saveStore.setMuted(nextMuted);
+  soundEngine.setMuted(nextMuted);
+  if (!nextMuted) {
+    soundEngine.unlock();
+    soundEngine.play("uiTap");
   }
-  const archetype = unitSelect && isMonsterArchetypeValue(unitSelect.value) ? unitSelect.value : "imp";
-  engine.summonMonster(archetype);
+  renderModalContents();
 });
 
-castButton?.addEventListener("click", () => {
-  if (!engine) return;
-  const spellId = spellSelect && isSpellIdValue(spellSelect.value) ? spellSelect.value : "abyssalMeteor";
-  engine.castSpell(spellId);
+for (const btn of qualityButtons) {
+  btn.addEventListener("click", () => {
+    const q = btn.dataset.quality;
+    if (q === "auto" || q === "low" || q === "medium" || q === "high") {
+      persistQuality(q);
+      window.location.reload();
+    }
+  });
+}
+
+langArBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  storeLocale(storage, "ar");
+  updateLocale("ar");
 });
 
-sceneElement?.addEventListener("dblclick", (event) => {
-  if (!engine) return;
-  const spellId = spellSelect && isSpellIdValue(spellSelect.value) ? spellSelect.value : "abyssalMeteor";
-  engine.castSpellAtClientPoint(spellId, event.clientX, event.clientY);
+langEnBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  storeLocale(storage, "en");
+  updateLocale("en");
 });
 
-languageButton?.addEventListener("click", () => {
-  const next: Locale = locale === "ar" ? "en" : "ar";
-  storeLocale(safeStorage(), next);
-  updateLocale(next);
+restartBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  engine?.restartMode();
+  closeCommandModal();
+});
+
+cameraReplayBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  currentFocus = "overview";
+  document.body.dataset.focus = "overview";
+  syncStageUrl();
+  closeCommandModal();
+  engine?.replayCamera();
+});
+
+resultDoubleBtn?.addEventListener("click", () => {
+  if (doubleClaimed || lastEarnedEssence <= 0) return;
+  void adService.showRewarded().then((res) => {
+    if (res.rewarded) {
+      doubleClaimed = true;
+      saveStore.grantBonusEssence(lastEarnedEssence);
+      if (resultEssence) {
+        resultEssence.textContent = translate(locale, "result.essence", {
+          amount: lastEarnedEssence * 2
+        });
+      }
+      resultDoubleBtn.hidden = true;
+      renderModalContents();
+    }
+  });
+});
+
+resultNextBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  if (resultModal) resultModal.hidden = true;
+  selectMode(cycleGameMode(currentMode, 1));
+});
+
+resultReplayBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  if (resultModal) resultModal.hidden = true;
+  engine?.restartMode();
+});
+
+resultLevelsBtn?.addEventListener("click", () => {
+  soundEngine.play("uiTap");
+  openCommandModal("campaign");
 });
 
 retryButton?.addEventListener("click", () => window.location.reload());
 
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.matches("input, textarea, select")) return;
+  soundEngine.unlock();
 
-  const summonOrder: readonly MonsterArchetype[] = ["imp", "gargoyle", "juggernaut", "necromancer", "behemoth"];
+  if (event.code === "Escape") {
+    event.preventDefault();
+    if (commandModal?.hidden === false) {
+      closeCommandModal();
+    } else {
+      openCommandModal("campaign");
+    }
+    return;
+  }
+
+  if (commandModal?.hidden === false || resultModal?.hidden === false) return;
+
   if (event.code.startsWith("Digit")) {
     const index = Number(event.code.slice(5)) - 1;
-    const archetype = summonOrder[index];
+    const archetype = MONSTER_ARCHETYPES[index];
     if (archetype && engine) {
       event.preventDefault();
-      if (unitSelect) unitSelect.value = archetype;
       engine.summonMonster(archetype);
     }
     return;
@@ -416,15 +787,15 @@ window.addEventListener("keydown", (event) => {
 
   if (event.code === "KeyQ" && engine) {
     event.preventDefault();
-    if (spellSelect) spellSelect.value = "abyssalMeteor";
+    activeSpellForGroundCast = "abyssalMeteor";
     engine.castSpell("abyssalMeteor");
   } else if (event.code === "KeyW" && engine) {
     event.preventDefault();
-    if (spellSelect) spellSelect.value = "darkHaste";
+    activeSpellForGroundCast = "darkHaste";
     engine.castSpell("darkHaste");
   } else if (event.code === "KeyE" && engine) {
     event.preventDefault();
-    if (spellSelect) spellSelect.value = "necroticNova";
+    activeSpellForGroundCast = "necroticNova";
     engine.castSpell("necroticNova");
   } else if (event.code === "BracketRight") {
     event.preventDefault();
@@ -436,7 +807,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     currentFocus = "overview";
     document.body.dataset.focus = "overview";
-    syncStage3Url();
+    syncStageUrl();
     engine.replayCamera();
   } else if (event.code === "KeyB") {
     event.preventDefault();
@@ -454,13 +825,11 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     const paused = engine.togglePause();
     document.body.dataset.paused = String(paused);
-    if (stageChip) {
-      stageChip.textContent = paused ? translate(locale, "status.paused") : translate(locale, "status.orbit");
-    }
   }
 });
 
 window.addEventListener("pagehide", () => {
+  soundEngine.destroy();
   engine?.destroy();
   engine = null;
 });

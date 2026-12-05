@@ -26,6 +26,8 @@ export class CameraRig {
   private readonly shotTargets: readonly Vector3[];
   private readonly minTarget = new Vector3(-96, 0, -76);
   private readonly maxTarget = new Vector3(96, 26, 76);
+  private readonly portraitOffset = new Vector3();
+  private portraitScale = 1;
   private elapsed = 0;
   private focusTweenElapsed = 0;
   private focusTweenDuration = 0;
@@ -179,8 +181,21 @@ export class CameraRig {
   }
 
   resize(width: number, height: number): void {
-    this.camera.aspect = width / Math.max(1, height);
+    const aspect = width / Math.max(1, height);
+    this.camera.aspect = aspect;
+    const baseFov = sceneConfig.camera.fov;
+    this.camera.fov =
+      aspect < 1 ? MathUtils.clamp(baseFov / Math.pow(Math.max(0.35, aspect), 0.52), baseFov, 68) : baseFov;
     this.camera.updateProjectionMatrix();
+
+    const nextScale = aspect < 1 ? MathUtils.clamp(1 + (1 - aspect) * 0.58, 1, 1.38) : 1;
+    if (this.mode !== "cinematic" && Math.abs(nextScale - this.portraitScale) > 0.005) {
+      const ratio = nextScale / this.portraitScale;
+      this.portraitOffset.copy(this.camera.position).sub(this.controls.target).multiplyScalar(ratio);
+      this.camera.position.copy(this.controls.target).add(this.portraitOffset);
+      this.controls.update();
+    }
+    this.portraitScale = nextScale;
   }
 
   dispose(): void {
@@ -191,8 +206,12 @@ export class CameraRig {
 
   private finishCinematic(mode: CameraMode, onModeChange?: (mode: CameraMode) => void): void {
     const view = sceneConfig.camera.focusPresets[this.activeFocus];
-    this.camera.position.set(...view.position);
     this.controls.target.set(...view.target);
+    this.portraitOffset
+      .set(...view.position)
+      .sub(this.controls.target)
+      .multiplyScalar(this.portraitScale);
+    this.camera.position.copy(this.controls.target).add(this.portraitOffset);
     this.mode = mode;
     this.controls.enabled = true;
     this.controls.update();
